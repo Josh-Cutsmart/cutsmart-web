@@ -12,7 +12,10 @@ import { useEffect } from "react";
 // - The menus: role="menu" or data-hold-menu, there within a moment of a right-click the app took (the browser's own
 //   menu kept away — defaultPrevented), or of a ⋯ (a button with lucide's ellipsis icon, or marked data-more-menu).
 // - What lifts: the nearest data-context-lift, project card or row (data-project-actions), contact row, table row or
-//   Dashboard column round what was right-clicked — nothing (no darkening either) if none, as in a drawing.
+//   Dashboard column round what was right-clicked — nothing (no darkening either) if none, as in a drawing. One that marks
+//   a part of itself data-lift-surface lifts that part (a Dashboard column its rounded column, not the square slot round it).
+// - The menus stay their own colour over the dark: see-through glass would take on the dark sheet under it and look greyed,
+//   so while it's lifted each is given its colour as it was over the page (backgroundAsSeen), solid.
 // - The lifted one is a copy of it over the dark sheet, bigger by CSS zoom (laid out bigger, so its text stays sharp — a
 //   scaled one blurred), a table row's in a table of its own with the same column widths and the row's background, so the
 //   whole row comes up with it. The page itself isn't touched. The menu's own layer is put over both.
@@ -141,6 +144,7 @@ function liftCopy(el: HTMLElement, rect: DOMRect): HTMLElement {
       margin: "0",
       // (Its own positioning kept — what's placed inside it stays inside it — but not out of the flow.)
       position: getComputedStyle(el).position === "static" ? "static" : "relative",
+      inset: "auto",
       transform: "none",
       translate: "none",
       scale: "none",
@@ -231,6 +235,8 @@ export function ContextLift() {
       sheet: HTMLDivElement;
       holder: HTMLDivElement;
       raised: Array<{ el: HTMLElement; z: string }>;
+      // (Each menu's own background, put back as it goes — it's made solid over the dark meanwhile.)
+      solid: Array<{ el: HTMLElement; background: string }>;
       box: LiftBox;
       // (Each menu put off it, watched: put back if its own placing moves it, placed again if it changes size.)
       watchers: Array<MutationObserver | ResizeObserver>;
@@ -243,10 +249,11 @@ export function ContextLift() {
 
     const release = () => {
       if (!lifted) return;
-      const { sheet, holder, raised, watchers } = lifted;
+      const { sheet, holder, raised, solid, watchers } = lifted;
       lifted = null;
       for (const watcher of watchers) watcher.disconnect();
       for (const item of raised) item.el.style.zIndex = item.z;
+      for (const item of solid) item.el.style.backgroundColor = item.background;
       sheet.setAttribute("data-leaving", "true");
       holder.setAttribute("data-leaving", "true");
       // (Once it's slid back down into its place — globals.css.)
@@ -256,8 +263,18 @@ export function ContextLift() {
       }, 260);
     };
 
-    const lift = (el: HTMLElement, menus: Element[]) => {
+    // A menu over the dark: its colour as it was over the page, solid (its glass would show the dark through it).
+    const keepClear = (menu: HTMLElement, solid: Array<{ el: HTMLElement; background: string }>) => {
+      if (solid.some((item) => item.el === menu)) return;
+      const color = parseColor(getComputedStyle(menu).backgroundColor);
+      if (!color || color[3] >= 1) return;
+      const asSeen = backgroundAsSeen(menu);
+      solid.push({ el: menu, background: menu.style.backgroundColor });
+      menu.style.backgroundColor = asSeen;
+    };
+    const lift = (picked: HTMLElement, menus: Element[]) => {
       release();
+      const el = picked.querySelector<HTMLElement>("[data-lift-surface]") ?? picked;
       const rect = el.getBoundingClientRect();
       const seen = visibleBox(el, rect);
       if (!seen.width || !seen.height) return;
@@ -296,7 +313,9 @@ export function ContextLift() {
       document.body.appendChild(holder);
       // (Each menu's top layer — the portal it's in, on the body — over both, if it isn't already.)
       const raised: Array<{ el: HTMLElement; z: string }> = [];
+      const solid: Array<{ el: HTMLElement; background: string }> = [];
       for (const menu of menus) {
+        if (menu instanceof HTMLElement) keepClear(menu, solid);
         let top = menu as HTMLElement;
         while (top.parentElement && top.parentElement !== document.body) top = top.parentElement;
         const z = Number.parseInt(getComputedStyle(top).zIndex, 10);
@@ -307,7 +326,15 @@ export function ContextLift() {
       }
       const holderLeft = seen.left - (width - seen.width) / 2;
       const holderTop = seen.top - (height - seen.height) / 2;
-      lifted = { sheet, holder, raised, box: { left: holderLeft, top: holderTop, right: holderLeft + width, bottom: holderTop + height }, watchers: [] };
+      lifted = { sheet, holder, raised, solid, box: { left: holderLeft, top: holderTop, right: holderLeft + width, bottom: holderTop + height }, watchers: [] };
+      // (A menu that opens from it afterwards — a sub-menu beside it — kept clear of the dark too.)
+      const current = lifted;
+      const later = new MutationObserver(() => {
+        if (lifted !== current) return;
+        for (const menu of menusNow()) if (menu instanceof HTMLElement) keepClear(menu, current.solid);
+      });
+      later.observe(document.body, { childList: true, subtree: true });
+      current.watchers.push(later);
     };
     // Each menu (not one inside another — a sub-menu goes beside its own) put off the lifted one, where it fits.
     const placeMenusOff = (menus: Element[], anchor: MenuAnchor) => {

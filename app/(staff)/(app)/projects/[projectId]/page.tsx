@@ -52603,8 +52603,10 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                             className="grid transition-[grid-template-rows] duration-300 ease-out"
                             style={{ gridTemplateRows: collapsed ? "0fr" : "1fr" }}
                           >
-                          {/* (Clipped as it folds, but not a scroll box — overflow: clip — so its tables' heading rows can be held.) */}
-                          <div className="overflow-clip">
+                          {/* (Clipped as it folds, but not a scroll box — overflow: clip — so its tables' heading rows can be held.
+                              min-h-0: not being a scroll box, it'd otherwise keep its rows' whole height as its least, and
+                              never fold.) */}
+                          <div className="min-h-0 overflow-clip">
                           {/* Its own rows' table, then its Custom area's (cutlistGroupTableParts) — each with its own columns. */}
                           {cutlistGroupTableParts(group).map(({ group, customArea }) => {
                             // The grain toggle needs one segment per filled dimension (2 for most parts,
@@ -56213,8 +56215,10 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                             className="grid transition-[grid-template-rows] duration-300 ease-out"
                             style={{ gridTemplateRows: collapsed ? "0fr" : "1fr" }}
                           >
-                          {/* (Clipped as it folds, but not a scroll box — overflow: clip — so its tables' heading rows can be held.) */}
-                          <div className="overflow-clip">
+                          {/* (Clipped as it folds, but not a scroll box — overflow: clip — so its tables' heading rows can be held.
+                              min-h-0: not being a scroll box, it'd otherwise keep its rows' whole height as its least, and
+                              never fold.) */}
+                          <div className="min-h-0 overflow-clip">
                           {/* Its own rows' table, then its Custom area's (cutlistGroupTableParts) — each with its own columns. */}
                           {cutlistGroupTableParts(group).map(({ group, customArea }) => {
                             // (The Custom table, or a table's Custom area: its rows each their own part type's pill — its Part

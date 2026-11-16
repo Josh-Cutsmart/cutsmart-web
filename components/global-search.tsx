@@ -51,6 +51,24 @@ let cachedIndex: { key: string; at: number; items: GlobalSearchItem[] } | null =
 
 const itemKey = (item: { kind: string; id: string }) => `${item.kind}:${item.id}`;
 
+// A phone only brings its keyboard up for a box given the cursor during the tap itself — and the search box isn't on the
+// page until a frame or two after it. So on a touch screen an unseen stand-in box takes the cursor straight away (the
+// keyboard comes up for it), and hands it on to the search box once that's there (the keyboard staying up, moving from
+// one box to another). 16px so the phone doesn't zoom in to it; at the top of the screen so it doesn't scroll to it.
+function keyboardStandIn(): HTMLInputElement | null {
+  if (typeof window === "undefined" || !window.matchMedia("(pointer: coarse)").matches) return null;
+  const standIn = document.createElement("input");
+  standIn.type = "text";
+  standIn.tabIndex = -1;
+  standIn.autocomplete = "off";
+  standIn.setAttribute("aria-hidden", "true");
+  standIn.style.cssText =
+    "position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px;pointer-events:none;";
+  document.body.appendChild(standIn);
+  standIn.focus({ preventScroll: true });
+  return standIn;
+}
+
 export function GlobalSearch({ pages, canOpenSettings }: { pages: GlobalSearchPage[]; canOpenSettings: boolean }) {
   const router = useRouter();
   const { user } = useAuth();
@@ -168,8 +186,16 @@ export function GlobalSearch({ pages, canOpenSettings }: { pages: GlobalSearchPa
     return () => window.cancelAnimationFrame(frame);
   }, [access.status, mounted, startLoad]);
 
+  // The stand-in holding the keyboard up while it opens (keyboardStandIn).
+  const standInRef = useRef<HTMLInputElement | null>(null);
+  const dropStandIn = useCallback(() => {
+    standInRef.current?.remove();
+    standInRef.current = null;
+  }, []);
   const open = useCallback(() => {
     if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+    dropStandIn();
+    standInRef.current = keyboardStandIn();
     // What was typed last time stays (selected, so typing over it starts afresh); its results show again.
     setExpanded({});
     setActiveKey("");
@@ -182,9 +208,10 @@ export function GlobalSearch({ pages, canOpenSettings }: { pages: GlobalSearchPa
         setShown(true);
         inputRef.current?.focus({ preventScroll: true });
         inputRef.current?.select();
+        dropStandIn();
       }),
     );
-  }, [startLoad, uid, viewerKey]);
+  }, [dropStandIn, startLoad, uid, viewerKey]);
   const close = useCallback(() => {
     setShown(false);
     if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
@@ -228,8 +255,9 @@ export function GlobalSearch({ pages, canOpenSettings }: { pages: GlobalSearchPa
   useEffect(
     () => () => {
       if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      dropStandIn();
     },
-    [],
+    [dropStandIn],
   );
 
   // What shows: the groups found for what's typed — or, with nothing typed, what was opened from it lately (still

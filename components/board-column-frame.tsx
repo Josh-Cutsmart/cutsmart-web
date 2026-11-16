@@ -43,7 +43,13 @@ export function BoardColumnFrame({
     <div {...slotProps} data-board-column="true" className={`relative ${className}`}>
       <div data-board-column-lift="true" className="pointer-events-none absolute inset-0">
         <div className="board-column-window absolute -left-12 -right-12 -top-12 bottom-0">
-          <div data-board-column-drop="true" className="pointer-events-auto absolute bottom-0 left-12 right-12 top-12" style={{ borderRadius: 16, boxShadow: shadow }}>
+          {/* (data-lift-surface: what a right-click lifts — the column itself, rounded, not its square slot.) */}
+          <div
+            data-board-column-drop="true"
+            data-lift-surface="true"
+            className="pointer-events-auto absolute bottom-0 left-12 right-12 top-12"
+            style={{ borderRadius: 16, boxShadow: shadow }}
+          >
             {children}
           </div>
         </div>
