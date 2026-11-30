@@ -1,14 +1,4 @@
-Version: v0.6.3
+Version: v0.6.4
 
 whatsNew: [
-<u><b>Everywhere</b></u>
-<ul>
-<li>Right-clicking a Dashboard or Leads column lifts it with its rounded corners and shadow</li>
-<li>Right-click menus keep their own light colour while something's lifted, instead of looking greyed</li>
-<li>On a phone, opening search brings the keyboard straight up, ready to type</li>
-</ul>
-<u><b>Cutlists</b></u>
-<ul>
-<li>Clicking a table's top bar in the Cutlist List folds and opens it again (Production and Initial Measure)</li>
-</ul>
 ]

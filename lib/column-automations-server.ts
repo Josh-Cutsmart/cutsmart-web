@@ -12,6 +12,7 @@ import {
   columnAutomationDurationLabel,
   columnAutomationMoveNoticeText,
   columnAutomationNotificationText,
+  columnAutomationRepeatMs,
   columnAutomationStayMs,
   columnMoveSetOffByMove,
   columnMoveTarget,
@@ -45,6 +46,7 @@ import { isBonusPeriodKey } from "@/lib/completion-bonus";
 import { leadNameForNotification } from "@/lib/lead-notify-server";
 import { completedStatusMatcher, normalizeProjectArchiveDelay } from "@/lib/project-archive";
 import { addNotificationAndPush, isCompanyMemberUid } from "@/lib/push-server";
+import { formatTimeSpan, nextLeadStatusHistory } from "@/lib/time-in-status";
 
 // The server's side of column automations (lib/column-automations.ts):
 // - a lead moved between the Leads board's columns (app/api/leads), or new into one (lib/lead-notify-server.ts): the
@@ -407,7 +409,15 @@ async function applyMove(
         return null;
       }
       if (isLeads) {
-        tx.update(ref, { ...clearSchedule, status: to.status, statusChangedAtIso: nowIso, updatedAt: FieldValue.serverTimestamp(), updatedAtIso: nowIso });
+        tx.update(ref, {
+          ...clearSchedule,
+          status: to.status,
+          statusChangedAtIso: nowIso,
+          // (Its time in each status — lib/time-in-status.ts.)
+          statusHistory: nextLeadStatusHistory(data, to.status, nowIso),
+          updatedAt: FieldValue.serverTimestamp(),
+          updatedAtIso: nowIso,
+        });
         return { data, here, completion: null as "completed" | "reopened" | null, completedAtIso: "" };
       }
       const completed = isCompleted(to.status);
@@ -629,7 +639,9 @@ export async function recheckWaitingColumnAutomations(input: {
 export type ColumnAutomationStaysResult = { companies: number; sent: number; skipped?: boolean };
 
 // "Has been in": every company's — each project (on the Dashboard: not archived, deleted or a small job) or lead (not
-// archived) in an automation's column for at least its time, told once for that stay.
+// archived) in an automation's column for at least its time, told once for that stay — and, one set to repeat, again each
+// day / week / month / year after that while it's still there (each repeat once: columnAutomationsSent remembers the stay's
+// start, then "<start>#<n>" for its nth repeat; a run that's missed some just tells the latest, never a pile at once).
 export async function runColumnAutomationStays(options: { siteOrigin: string; now?: number }): Promise<ColumnAutomationStaysResult> {
   const result: ColumnAutomationStaysResult = { companies: 0, sent: 0 };
   if (!adminDb) return result;
@@ -674,8 +686,13 @@ export async function runColumnAutomationStays(options: { siteOrigin: string; no
         if (!Number.isFinite(startedMs) || now - startedMs < columnAutomationStayMs(automation)) continue;
         // (An email that waits: not for what was already there when it was set — that'd all go out at once.)
         if (automation.action === "email" && startedMs < Date.parse(automation.emailsFromIso || automation.updatedAtIso)) continue;
+        // Which telling this is: the first (its time up), or, repeating, the nth repeat after that.
+        const repeatMs = columnAutomationRepeatMs(automation.repeat);
+        const firstDueMs = startedMs + columnAutomationStayMs(automation);
+        const repeatNo = repeatMs > 0 ? Math.floor((now - firstDueMs) / repeatMs) : 0;
+        const sentKey = repeatNo > 0 ? `${started}#${repeatNo}` : started;
         const sentMap = (data.columnAutomationsSent ?? {}) as Record<string, unknown>;
-        if (sentMap[automation.id] === started) continue;
+        if (sentMap[automation.id] === sentKey) continue;
         const itemName = isLeads ? await leadNameForNotification(companyId, data, "A lead") : str(data.name) || "A project";
         if (!automationConditionsMet(automation, automationItemFacts(data, itemName), null)) continue;
         // Claimed first, so two runs at once can't both tell it.
@@ -684,8 +701,8 @@ export async function runColumnAutomationStays(options: { siteOrigin: string; no
             const fresh = await tx.get(itemSnap.ref);
             if (!fresh.exists) return false;
             const current = ((fresh.data() ?? {}).columnAutomationsSent ?? {}) as Record<string, unknown>;
-            if (current[automation.id] === started) return false;
-            tx.update(itemSnap.ref, new FieldPath("columnAutomationsSent", automation.id), started);
+            if (current[automation.id] === sentKey) return false;
+            tx.update(itemSnap.ref, new FieldPath("columnAutomationsSent", automation.id), sentKey);
             return true;
           })
           .catch(() => false);
@@ -700,7 +717,8 @@ export async function runColumnAutomationStays(options: { siteOrigin: string; no
           event: "stays",
           itemName,
           column: columnAutomationColumnLabel(automation),
-          duration: columnAutomationDurationLabel(automation),
+          // (A repeat: how long it's been there by now — "for 2 weeks", not its first "3 days" again.)
+          duration: repeatNo > 0 ? formatTimeSpan(firstDueMs + repeatNo * repeatMs - startedMs) : columnAutomationDurationLabel(automation),
         });
         const itemId = str(data.id) || itemSnap.id;
         const told = await recipientsOf(ctx, automation, str(data.assignedToUid), str(data.createdByUid));
@@ -717,7 +735,7 @@ export async function runColumnAutomationStays(options: { siteOrigin: string; no
           );
           result.sent += 1;
         }
-        await noteRun(ctx, automation, { id: itemId, name: itemName }, "stays", { toUids: told });
+        await noteRun(ctx, automation, { id: itemId, name: itemName }, "stays", { toUids: told, ...(repeatNo > 0 ? { note: `Repeat ${repeatNo}` } : {}) });
       }
     }
   }

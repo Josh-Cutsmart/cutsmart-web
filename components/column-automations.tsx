@@ -28,7 +28,9 @@ import {
   isAutomationEmail,
   COLUMN_AUTOMATION_NOTIFICATION_TYPE,
   COLUMN_AUTOMATION_UNITS,
+  COLUMN_AUTOMATION_REPEATS,
   columnAutomationColumnLabel,
+  columnAutomationRepeatPhrase,
   columnAutomationDurationLabel,
   columnAutomationNotificationText,
   columnAutomationsFor,
@@ -40,6 +42,7 @@ import {
   type ColumnAutomation,
   type ColumnAutomationAction,
   type ColumnAutomationBoard,
+  type ColumnAutomationRepeat,
   type ColumnAutomationRun,
   type ColumnAutomationTrigger,
   type ColumnAutomationUnit,
@@ -88,6 +91,7 @@ const TRIGGER_OPTIONS: Array<{ value: ColumnAutomationTrigger; label: string }> 
   { value: "stays", label: "has been in" },
 ];
 const UNIT_OPTIONS = COLUMN_AUTOMATION_UNITS.map((unit) => ({ value: unit.value, label: unit.many }));
+const REPEAT_OPTIONS = COLUMN_AUTOMATION_REPEATS.map((option) => ({ value: option.value, label: option.label }));
 const ACTION_OPTIONS: Array<{ value: ColumnAutomationAction; label: string }> = [
   { value: "notify", label: "Notify" },
   { value: "email", label: "Email" },
@@ -425,7 +429,8 @@ function automationSentence(row: ColumnAutomation, names: { person: (uid: string
     if (row.action === "assign") return `Assign a ${thing} to ${row.assignToUid ? names.person(row.assignToUid) : "nobody yet"} when it enters ${column}`;
     if (row.action === "tag") return `Tag a ${thing} "${row.tagValue}" when it enters ${column}`;
     const who = [...(row.notifyAssignee ? ["the person assigned"] : []), ...(row.notifyCreator ? ["the creator"] : []), ...row.notifyRoleIds.map(names.role), ...row.notifyUids.map(names.person)];
-    const when = row.trigger === "stays" ? `has been in ${column} for ${columnAutomationDurationLabel(row)}` : `${row.trigger} ${column}`;
+    const when =
+      row.trigger === "stays" ? `has been in ${column} for ${columnAutomationDurationLabel(row)}${columnAutomationRepeatPhrase(row.repeat)}` : `${row.trigger} ${column}`;
     if (row.action === "email") return `Email ${list([...who, ...row.notifyEmails])} when a ${thing} ${when}, "${row.emailSubject || defaultAutomationEmail(row.trigger).subject}"`;
     return `Notify ${list(who)} when a ${thing} ${when}`;
   })();
@@ -743,6 +748,7 @@ function ColumnAutomationModal({
     trigger: "enters",
     amount: 3,
     unit: "days",
+    repeat: "none",
     notifyUids: [],
     notifyRoleIds: [],
     moveToStatus: "",
@@ -1062,6 +1068,19 @@ function ColumnAutomationModal({
                 />
               </>
             );
+            // A "has been in" one: told again every so often while it's still there, or just the once.
+            const repeatPicker = (
+              <GlassDropdown
+                value={row.repeat}
+                options={REPEAT_OPTIONS}
+                onChange={(value) => update(row.id, { repeat: value as ColumnAutomationRepeat })}
+                ariaLabel="Repeat"
+                hideTriggerDot
+                menuMinWidth={150}
+                triggerClassName={PILL_CLASS}
+                triggerStyle={PILL_STYLE}
+              />
+            );
             const columnChip = (
               <span className="inline-flex h-9 min-w-0 max-w-full items-center gap-1.5 rounded-full border border-[var(--panel-border)] bg-[var(--panel-bg)] px-3.5">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: target.color }} />
@@ -1198,7 +1217,12 @@ function ColumnAutomationModal({
                             triggerStyle={PILL_STYLE}
                           />
                         ) : null}
-                        {row.trigger === "stays" ? duration : null}
+                        {row.trigger === "stays" ? (
+                          <>
+                            {duration}
+                            {repeatPicker}
+                          </>
+                        ) : null}
                       </>
                     ) : (
                       <>
@@ -1232,6 +1256,7 @@ function ColumnAutomationModal({
                           <>
                             <span>for</span>
                             {duration}
+                            {repeatPicker}
                           </>
                         ) : null}
                       </>
@@ -1258,7 +1283,9 @@ function ColumnAutomationModal({
                   <div className="mt-2.5 flex items-start gap-2 pl-1">
                     <Clock size={15} className="mt-0.5 shrink-0" style={{ color: "var(--accent-amber)" }} />
                     <p className="min-w-0 text-[11.5px] font-normal text-[var(--text-muted)]">
-                      Sent {columnAutomationDurationLabel(row)} after a project enters {column}, if it&apos;s still there. Projects already in {column}{" "}when you save this aren&apos;t emailed. Timing is checked about every 10 minutes.
+                      Sent {columnAutomationDurationLabel(row)} after a project enters {column}, if it&apos;s still there
+                      {row.repeat !== "none" ? `, then again every ${COLUMN_AUTOMATION_REPEATS.find((option) => option.value === row.repeat)?.every} while it stays` : ""}. Projects
+                      already in {column}{" "}when you save this aren&apos;t emailed. Timing is checked about every 10 minutes.
                     </p>
                   </div>
                 ) : null}

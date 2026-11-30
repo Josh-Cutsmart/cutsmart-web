@@ -10,7 +10,7 @@ import { useUndo } from "@/components/undo-bar";
 import { glassShineStyle } from "@/lib/glass-shine";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent, type WheelEvent as ReactWheelEvent } from "react";
 import { createPortal } from "react-dom";
-import { Activity, ArrowUpDown, CalendarDays, Check, CheckCircle2, ChevronsLeftRight, ChevronsRightLeft, ImagePlus, Inbox, Kanban, ListFilter, Mail, MapPin, Pencil, Phone, Plus, Rows3, Search, Sparkles, Trash2, UserX, X } from "lucide-react";
+import { Activity, ArrowUpDown, CalendarDays, Check, CheckCircle2, ChevronsLeftRight, ChevronsRightLeft, Clock3, ImagePlus, Inbox, Kanban, ListFilter, Mail, MapPin, Pencil, Phone, Plus, Rows3, Search, Sparkles, Trash2, UserX, X } from "lucide-react";
 import { DASHBOARD_STAT_CARDS_UPDATED_EVENT, readDashboardStatCardsEnabled } from "@/lib/ui-preferences";
 import { flatPageBg } from "@/lib/flat-page";
 import {
@@ -125,6 +125,7 @@ import { clusterPins, computeSpreadPositions, findClusterContainingPin } from "@
 import { hasPermissionKey, isOwnerOrAdmin, useCompanyAccess } from "@/lib/use-company-access";
 import { Skeleton, SkeletonBoard, SkeletonGroup, SkeletonRows } from "@/components/skeleton";
 import { EmptyState } from "@/components/empty-state";
+import { formatTimeSpan, leadStatusTimes, leadTimeInCurrentStatusMs, nextLeadStatusHistory } from "@/lib/time-in-status";
 
 const SAMPLE_LEADS_STORAGE_KEY_PREFIX = "cutsmart_sample_leads:";
 // A lead's place in its board column: newest first, except where it's been dragged to a spot of its
@@ -142,6 +143,17 @@ function leadEnteredMs(lead: CompanyLeadRow): number {
   return Number.isFinite(ms) ? ms : leadDateMs(lead);
 }
 const LEADS_BOARD_PREFS_STORAGE_PREFIX = "cutsmart_leads_board_prefs:";
+// The list view's order — "longest" / "shortest": by how long each has been in the status it's in now.
+type LeadListOrder = "status" | "az" | "za" | "newest" | "oldest" | "longest" | "shortest";
+const LEAD_LIST_ORDER_OPTIONS: ReadonlyArray<{ value: LeadListOrder; label: string }> = [
+  { value: "newest", label: "Newest" },
+  { value: "oldest", label: "Oldest" },
+  { value: "longest", label: "Longest in status" },
+  { value: "shortest", label: "Shortest in status" },
+  { value: "status", label: "By status" },
+  { value: "az", label: "A – Z" },
+  { value: "za", label: "Z – A" },
+];
 const LEAD_ARCHIVE_UPDATED_EVENT = "cutsmart_lead_archive_updated";
 type StatusRow = { name: string; color: string };
 
@@ -693,7 +705,13 @@ export default function LeadsPage() {
   // onClick so the synthetic click some browsers still fire right after that touchend doesn't ALSO
   // open the lead's detail modal right after dropping it into a new column.
   const suppressNextLeadCardClickRef = useRef("");
-  const [listOrder, setListOrder] = useState<"status" | "az" | "za" | "newest" | "oldest">("newest");
+  const [listOrder, setListOrder] = useState<LeadListOrder>("newest");
+  // Now, for the times in each status shown (the list's Time in Status, the pop-up's) — moved on each minute.
+  const [statusClockMs, setStatusClockMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setStatusClockMs(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
   // The list view (the Dashboard's): how many rows a page shows, the row under the pointer, a row's status menu (where it
   // opens), and whether its column headings have stuck under the top bar.
   const [listPageSize, setListPageSize] = useState(20);
@@ -1330,6 +1348,10 @@ export default function LeadsPage() {
       sorted.sort((a, b) => leadTimestamp(b) - leadTimestamp(a));
     } else if (listOrder === "oldest") {
       sorted.sort((a, b) => leadTimestamp(a) - leadTimestamp(b));
+    } else if (listOrder === "longest") {
+      sorted.sort((a, b) => leadEnteredMs(a) - leadEnteredMs(b));
+    } else if (listOrder === "shortest") {
+      sorted.sort((a, b) => leadEnteredMs(b) - leadEnteredMs(a));
     } else {
       sorted.sort((a, b) => {
         const statusDiff = String(a.status || "").trim().toLowerCase().localeCompare(String(b.status || "").trim().toLowerCase());
@@ -2474,10 +2496,11 @@ export default function LeadsPage() {
     // to its previous column silently no-op: the drop handler's "already in
     // this status" check compared against the stale cached status).
     const movedAtIso = new Date().toISOString();
+    const changesStatus = nextStatus.trim().toLowerCase() !== String(lead.status || "").trim().toLowerCase();
     const statusPatch: Partial<CompanyLeadRow> = {
       status: nextStatus,
       updatedAtIso: movedAtIso,
-      ...(nextStatus.trim().toLowerCase() !== String(lead.status || "").trim().toLowerCase() ? { statusChangedAtIso: movedAtIso } : {}),
+      ...(changesStatus ? { statusChangedAtIso: movedAtIso, statusHistory: nextLeadStatusHistory(lead, nextStatus, movedAtIso) } : {}),
     };
     const patchDetailCache = () =>
       setLeadDetailsById((prev) => (prev[lead.id] ? { ...prev, [lead.id]: { ...prev[lead.id], ...statusPatch } } : prev));
@@ -2555,10 +2578,16 @@ export default function LeadsPage() {
     const move: Partial<CompanyLeadRow> = {
       status: statusName,
       updatedAtIso: movedAtIso,
-      ...(sameStatus ? {} : { statusChangedAtIso: movedAtIso }),
+      ...(sameStatus ? {} : { statusChangedAtIso: movedAtIso, statusHistory: nextLeadStatusHistory(lead, statusName, movedAtIso) }),
       ...(boardOrder !== undefined ? { boardOrder } : {}),
     };
-    const previous: Partial<CompanyLeadRow> = { status: lead.status, updatedAtIso: lead.updatedAtIso, statusChangedAtIso: lead.statusChangedAtIso, boardOrder: lead.boardOrder };
+    const previous: Partial<CompanyLeadRow> = {
+      status: lead.status,
+      updatedAtIso: lead.updatedAtIso,
+      statusChangedAtIso: lead.statusChangedAtIso,
+      statusHistory: lead.statusHistory,
+      boardOrder: lead.boardOrder,
+    };
     // The detail cache too — getLeadById() prefers it (see onSelectLeadStatus).
     const applyToLead = (patch: Partial<CompanyLeadRow>) => {
       setLeads((prev) => prev.map((row) => (row.id === lead.id ? { ...row, ...patch } : row)));
@@ -2602,7 +2631,12 @@ export default function LeadsPage() {
     }
     if (saved?.automatedStatus) {
       const automatedAtIso = new Date().toISOString();
-      applyToLead({ status: saved.automatedStatus, updatedAtIso: automatedAtIso, statusChangedAtIso: automatedAtIso });
+      applyToLead({
+        status: saved.automatedStatus,
+        updatedAtIso: automatedAtIso,
+        statusChangedAtIso: automatedAtIso,
+        statusHistory: nextLeadStatusHistory({ ...lead, ...move }, saved.automatedStatus, automatedAtIso),
+      });
     }
   };
 
@@ -4643,6 +4677,44 @@ export default function LeadsPage() {
               </div>
               </section>
             )}
+            {/* Status Tracker: how long it's spent in each status it's been in — the one it's in now at the top, still counting,
+                then the rest by when it was last in them (lib/time-in-status.ts). */}
+            {!isDetailLoading ? (
+              <section aria-label="Status Tracker" className="mt-5">
+                <p className="mb-2 text-[16px] font-semibold" style={{ color: "var(--text-main)" }}>
+                  Status Tracker
+                </p>
+                <div className="overflow-hidden rounded-[14px] border" style={LEAD_POPUP_BOX_STYLE}>
+                  {leadStatusTimes(lead, statusClockMs).map((row, index) => (
+                    <div
+                      key={row.status}
+                      className="flex items-center gap-2.5 px-3.5 py-2.5"
+                      style={index ? { borderTop: "1px solid var(--glass-border)" } : undefined}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor: row.untracked
+                            ? "color-mix(in srgb, var(--text-muted) 40%, transparent)"
+                            : String(leadStatusPillStyle(row.status).backgroundColor || "#94A3B8"),
+                        }}
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[13px] font-medium" style={{ color: row.untracked ? "var(--text-muted)" : "var(--text-main)" }}>
+                        {row.status}
+                        {row.current ? (
+                          <span className="ml-1.5 text-[11.5px] font-medium" style={{ color: "var(--text-muted)" }}>
+                            · now
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className="shrink-0 text-[13px] font-medium" style={{ color: row.current ? "var(--text-main)" : "var(--text-muted)" }}>
+                        {formatTimeSpan(row.ms)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : null}
             <div className="xl:hidden">
               {renderLeadChecklists(renderLead, leadChecklists, "inline")}
               {renderLeadNotes(renderLead, leadNotes, "inline")}
@@ -4997,13 +5069,7 @@ export default function LeadsPage() {
                               color: String(leadStatusPillStyle(status).backgroundColor || ""),
                             })),
                           ]
-                        : [
-                            { key: "newest", label: "Newest", color: "" },
-                            { key: "oldest", label: "Oldest", color: "" },
-                            { key: "status", label: "By status", color: "" },
-                            { key: "az", label: "A – Z", color: "" },
-                            { key: "za", label: "Z – A", color: "" },
-                          ]
+                        : LEAD_LIST_ORDER_OPTIONS.map((option) => ({ key: option.value, label: option.label, color: "" }))
                       ).map((option) => {
                         const active = leadsPhoneMenu.kind === "status" ? statusFilter === option.key : listOrder === option.key;
                         return (
@@ -5012,7 +5078,7 @@ export default function LeadsPage() {
                             type="button"
                             onClick={() => {
                               if (leadsPhoneMenu.kind === "status") setStatusFilter(option.key);
-                              else setListOrder(option.key as "status" | "az" | "za" | "newest" | "oldest");
+                              else setListOrder(option.key as LeadListOrder);
                               setLeadsPhoneMenu(null);
                             }}
                             className="flex w-full items-center gap-2 rounded-[10px] px-3.5 py-3 text-left text-[15px] font-medium"
@@ -5122,14 +5188,8 @@ export default function LeadsPage() {
                   />
                   <GlassDropdown
                     value={listOrder}
-                    options={[
-                      { value: "newest", label: "Newest" },
-                      { value: "oldest", label: "Oldest" },
-                      { value: "status", label: "By status" },
-                      { value: "az", label: "A – Z" },
-                      { value: "za", label: "Z – A" },
-                    ]}
-                    onChange={(next) => setListOrder((next as "status" | "az" | "za" | "newest" | "oldest") || "newest")}
+                    options={LEAD_LIST_ORDER_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+                    onChange={(next) => setListOrder((next as LeadListOrder) || "newest")}
                     ariaLabel="Order"
                     triggerClassName="cs-own-fill h-9 min-w-[120px] shrink-0 justify-between rounded-full border px-3.5 text-[12px] font-semibold max-sm:min-w-0 max-sm:flex-1"
                     triggerStyle={{
@@ -5271,10 +5331,17 @@ export default function LeadsPage() {
                                   </span>
                                 ) : null}
                               </div>
-                              <p className="flex shrink-0 items-center gap-1 text-[11px]" style={{ color: leadsListPalette.textSoft }}>
-                                <CalendarDays size={11} className="shrink-0" style={{ color: leadsListPalette.textMuted }} />
-                                <span>{details.received}</span>
-                              </p>
+                              <div className="flex shrink-0 flex-col items-end gap-1 text-[11px]" style={{ color: leadsListPalette.textSoft }}>
+                                <p className="flex items-center gap-1">
+                                  <CalendarDays size={11} className="shrink-0" style={{ color: leadsListPalette.textMuted }} />
+                                  <span>{details.received}</span>
+                                </p>
+                                {/* (How long it's been in its status.) */}
+                                <p className="flex items-center gap-1" title="Time in status">
+                                  <Clock3 size={11} className="shrink-0" style={{ color: leadsListPalette.textMuted }} />
+                                  <span>{formatTimeSpan(leadTimeInCurrentStatusMs(lead, statusClockMs))}</span>
+                                </p>
+                              </div>
                             </div>
                           </div>
                         );
@@ -5288,13 +5355,14 @@ export default function LeadsPage() {
                       and Status; its headings sticking under the top bar (frosted once they have), each row's line
                       fading out at each end, and a row lighting up under the pointer. */}
                   <div className="hidden lg:block">
-                    <table className="w-full table-fixed text-[12px]" style={{ minWidth: 150 + 220 + 140 + 240 + 150 + listStatusColumnWidthPx }}>
+                    <table className="w-full table-fixed text-[12px]" style={{ minWidth: 150 + 220 + 140 + 240 + 150 + 140 + listStatusColumnWidthPx }}>
                       <colgroup>
                         <col style={{ width: "150px" }} />
                         <col style={{ width: "220px" }} />
                         <col style={{ width: "140px" }} />
                         <col style={{ width: "240px" }} />
                         <col style={{ width: "150px" }} />
+                        <col style={{ width: "140px" }} />
                         <col style={{ width: `${listStatusColumnWidthPx}px` }} />
                       </colgroup>
                       <thead
@@ -5317,6 +5385,7 @@ export default function LeadsPage() {
                           <th className="py-2 text-left text-[11px] font-bold" style={{ color: leadsListPalette.textMuted }}>Phone</th>
                           <th className="py-2 text-left text-[11px] font-bold" style={{ color: leadsListPalette.textMuted }}>Email</th>
                           <th className="py-2 text-left text-[11px] font-bold" style={{ color: leadsListPalette.textMuted }}>Suburb</th>
+                          <th className="py-2 text-left text-[11px] font-bold" style={{ color: leadsListPalette.textMuted }}>Time in Status</th>
                           <th className="py-2 text-right text-[11px] font-bold" style={{ width: listStatusColumnWidthPx, color: leadsListPalette.textMuted }}>
                             <span className="inline-block text-center" style={{ width: listStatusPillWidthPx, marginRight: 10 }}>Status</span>
                           </th>
@@ -5341,6 +5410,10 @@ export default function LeadsPage() {
                               <td className="truncate py-[11px] text-[12px]" style={{ color: leadsListPalette.text }}>{details.phone || "-"}</td>
                               <td className="truncate py-[11px] text-[12px]" style={{ color: leadsListPalette.text }}>{details.email || "-"}</td>
                               <td className="truncate py-[11px] text-[12px]" style={{ color: leadsListPalette.text }}>{details.suburb || "-"}</td>
+                              {/* How long it's been in the status it's in now (lib/time-in-status.ts). */}
+                              <td className="truncate py-[11px] text-[12px]" style={{ color: leadsListPalette.text }}>
+                                {formatTimeSpan(leadTimeInCurrentStatusMs(lead, statusClockMs))}
+                              </td>
                               <td className="relative py-[6px] text-right" style={{ width: listStatusColumnWidthPx }}>
                                 <button
                                   type="button"
@@ -5359,7 +5432,7 @@ export default function LeadsPage() {
                         })}
                         {visibleListLeads.length < filteredLeads.length ? (
                           <tr>
-                            <td colSpan={6}>
+                            <td colSpan={7}>
                               <SkeletonRows count={1} avatar={false} label="Loading more leads" />
                             </td>
                           </tr>

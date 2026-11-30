@@ -3,6 +3,7 @@
 import { notesToDisplayHtml, plainTextToNotesHtml } from "@/lib/notes-html";
 import { setActiveCompanyFormats } from "@/lib/company-formats";
 import { GlobalSearch } from "@/components/global-search";
+import { CompanyBackupModal } from "@/components/company-backup-modal";
 import { ViewAsRoleBanner } from "@/components/view-as-role-banner";
 import { useViewAsRole } from "@/lib/view-as-role";
 import { GlassModalHeader } from "@/components/glass-modal-header";
@@ -5641,6 +5642,8 @@ export function AppShell({
       />
       {/* Search across everything this person can see — Ctrl/⌘+K, or the top bar's search button (components/global-search.tsx). */}
       <GlobalSearch pages={visibleTopNav} canOpenSettings={canAccessCompanySettings} />
+      {/* The company's backup — Company Settings › Backup & Output, or its reminder's "Download backup" (components/company-backup-modal.tsx). */}
+      <CompanyBackupModal />
       {/* An owner or admin viewing the app as a role: its banner, with Exit. */}
       <ViewAsRoleBanner />
       {shouldRenderLogoutConfirmModal && createPortal(

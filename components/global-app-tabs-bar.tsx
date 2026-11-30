@@ -13,6 +13,7 @@ import {
   CheckCheck,
   ChevronRight,
   ClipboardList,
+  DatabaseBackup,
   DollarSign,
   FolderKanban,
   Globe,
@@ -43,6 +44,8 @@ import { requestNotificationReminderPush } from "@/lib/push-client";
 import { GLOBAL_SEARCH_OPEN_EVENT } from "@/lib/global-search";
 import { notificationAppVersion, PUSH_NOTIFICATION_CATEGORIES, pushNotificationCategoryOf } from "@/lib/push-notification-types";
 import { glassShineStyle } from "@/lib/glass-shine";
+import { COMPANY_BACKUP_NOTIFICATION_TYPE, openCompanyBackup } from "@/lib/company-backup-schedule";
+import { notificationWords } from "@/lib/notification-messages";
 import { modalCloseButtonClass } from "@/components/settings-ui";
 import { devButtonClass, useDevModeOn } from "@/lib/dev-mode";
 import { DEV_TEST_LIST_KINDS, devTestListSample, isDevTestNotificationText } from "@/lib/push-dev-test";
@@ -135,6 +138,10 @@ function canAnswerDiscountHere(row: UserNotificationRow) {
   return isDiscountQuestion(row) && Boolean(row.discountRequestId && row.projectId && row.companyId) && !row.discountAnswer;
 }
 const discountMoney = (value: number) => activeMoney(Math.max(0, value));
+// A backup reminder: its Download backup button opens the backup pop-up (components/company-backup-modal.tsx).
+function isBackupReminder(row: UserNotificationRow) {
+  return row.type === COMPANY_BACKUP_NOTIFICATION_TYPE;
+}
 const UNLOCK_BUTTON_CLASS = "inline-flex h-7 items-center justify-center rounded-full px-3 text-[12px] font-medium transition hover:brightness-105 max-lg:h-9 max-lg:px-4 max-lg:text-[13.5px]";
 const UNLOCK_DECLINE_STYLE = { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" } as const;
 
@@ -174,6 +181,8 @@ const NOTIF_TYPE_ICONS: Record<string, LucideIcon> = {
   role_change: Shield,
   // Company Settings > Staff & Permissions > Access codes
   access_code_used: KeyRound,
+  // Company Settings > Backup & Output
+  [COMPANY_BACKUP_NOTIFICATION_TYPE]: DatabaseBackup,
 };
 // — or, for a kind not listed there, its category's (the same icons as User Settings > Notifications).
 const NOTIF_CATEGORY_ICONS: Record<string, LucideIcon> = {
@@ -225,6 +234,7 @@ const NOTIF_TYPE_COLORS: Record<string, string> = {
   [QUOTE_DISCOUNT_REQUEST_TYPE]: "#F97316",
   [QUOTE_DISCOUNT_COUNTER_TYPE]: "#F97316",
   app_version: "#6366F1",
+  [COMPANY_BACKUP_NOTIFICATION_TYPE]: "#0EA5E9",
 };
 const NOTIF_OTHER_COLOR = "#64748B";
 // Its category ("other" for a kind in none), its label, and its colour.
@@ -2011,6 +2021,9 @@ export function GlobalAppTabsBar() {
       openWhatsNew(notificationAppVersion(row));
     } else if (row.type === "calendar_reminder" && row.eventId) {
       router.push(`/calendar?event=${encodeURIComponent(row.eventId)}`);
+    } else if (isBackupReminder(row)) {
+      // Straight to the backup pop-up, over whatever page this is.
+      openCompanyBackup();
     } else if (row.type === "access_code_used") {
       router.push("/company-settings?section=staff");
     } else if (row.projectId) {
@@ -2507,6 +2520,32 @@ export function GlobalAppTabsBar() {
                           })}
                         </span>
                       ) : null}
+                      {isBackupReminder(row) ? (
+                        <span className="mt-2 flex items-center gap-2">
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            className={`glass-shine text-white ${UNLOCK_BUTTON_CLASS} cursor-pointer gap-1.5`}
+                            style={glassShineStyle("var(--brand-strong)")}
+                            onMouseDown={(event) => event.stopPropagation()}
+                            onContextMenu={(event) => event.stopPropagation()}
+                            onTouchStart={(event) => event.stopPropagation()}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openNotification(row);
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key !== "Enter" && event.key !== " ") return;
+                              event.preventDefault();
+                              event.stopPropagation();
+                              openNotification(row);
+                            }}
+                          >
+                            <DatabaseBackup size={13} />
+                            {notificationWords(COMPANY_BACKUP_NOTIFICATION_TYPE, "button_download")}
+                          </span>
+                        </span>
+                      ) : null}
                     </span>
                   </button>
                 );
@@ -2800,6 +2839,21 @@ export function GlobalAppTabsBar() {
                               Decline
                             </button>
                           </>
+                        )
+                      : isBackupReminder(row)
+                      ? (close) => (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              close();
+                              openNotification(row);
+                            }}
+                            className={`glass-shine ${UNLOCK_BUTTON_CLASS} gap-1.5 text-white`}
+                            style={glassShineStyle("var(--brand-strong)")}
+                          >
+                            <DatabaseBackup size={13} />
+                            {notificationWords(COMPANY_BACKUP_NOTIFICATION_TYPE, "button_download")}
+                          </button>
                         )
                       : undefined
                   }

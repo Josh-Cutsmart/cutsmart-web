@@ -576,6 +576,32 @@ function holdScreenStillForKeyboard(): boolean {
   return true;
 }
 
+// The keyboard gone (or never up), but the phone's left the whole screen slid up: the top tab bar and the page's own bars up
+// behind the status bar and the Dynamic Island, out of reach (a phone slides the screen up to show a box being typed in, and
+// doesn't always slide it back as the keyboard goes — it stayed that way, page after page, until the app was closed). Put
+// back. Only in a phone's or tablet's app, where nothing but <main> (or a pop-up) ever scrolls, so the screen itself is never
+// meant to be anywhere but the top — not a computer's, nor a public page the document scrolls. Not while a box has the cursor
+// (that's the keyboard's, and holdScreenStillForKeyboard's), nor zoomed in (that's theirs).
+const SCREEN_SETTLE_MS = [0, 120, 350, 800];
+const SCREEN_SCROLL_QUIET_MS = 120;
+
+function putScreenBackIfSlid(): void {
+  const vv = window.visualViewport;
+  if (!vv || vv.scale > 1.01) return;
+  if (window.scrollY <= 0.5 && vv.offsetTop <= 0.5) return;
+  const field = document.activeElement;
+  if (field instanceof HTMLElement && expectsKeyboard(field)) return;
+  if (!screenNeverScrolls()) return;
+  window.scrollTo(0, 0);
+}
+
+// The app's own <main> doing the scrolling (a phone's or tablet's — app-shell.tsx; on a computer it's overflow: visible and the
+// document scrolls).
+function screenNeverScrolls(): boolean {
+  const main = document.querySelector<HTMLElement>('[data-app-main-push="true"] > main');
+  return Boolean(main) && getComputedStyle(main!).overflowY !== "visible";
+}
+
 // Whether what's being typed in is in a pop-up that stays the whole screen on a phone with the keyboard up
 // (data-phone-fullscreen — see app/globals.css): it moves with the visible area rather than being capped to it, so its
 // field needs bringing into view whenever that moves, or another field is tapped.
@@ -610,6 +636,26 @@ export function usePublishKeyboardInsetVars(): void {
     let last: PublishedViewport | null = null;
     let frame: number | null = null;
     let settleTimers: number[] = [];
+    // The screen put back if the phone's left it slid up (putScreenBackIfSlid) — looked at a few times, as a phone can slide it
+    // late, or only part of the way back.
+    let screenTimers: number[] = [];
+    const settleScreen = () => {
+      screenTimers.forEach((timer) => window.clearTimeout(timer));
+      screenTimers = SCREEN_SETTLE_MS.map((ms) => window.setTimeout(putScreenBackIfSlid, ms));
+    };
+    // (The screen moved on its own: once it's stopped.)
+    let screenScrollTimer: number | null = null;
+    const onScreenScroll = () => {
+      if (screenScrollTimer !== null) window.clearTimeout(screenScrollTimer);
+      screenScrollTimer = window.setTimeout(() => {
+        screenScrollTimer = null;
+        putScreenBackIfSlid();
+      }, SCREEN_SCROLL_QUIET_MS);
+    };
+    // (Back to the app, turned round, or brought back from the phone's memory: wherever it left the screen.)
+    const onScreenBack = () => {
+      if (document.visibilityState === "visible") settleScreen();
+    };
     const settleNotesBox = () => {
       settleTimers.forEach((timer) => window.clearTimeout(timer));
       const box = focusedKeyboardCenterBox();
@@ -673,6 +719,8 @@ export function usePublishKeyboardInsetVars(): void {
           (last.offsetTopPx !== next.offsetTopPx && focusInPhoneFullscreenPanel()));
       last = next;
       showKeyboardReadout(vv);
+      // The keyboard gone, or the screen moved about without it: back to the top if it's been left slid up.
+      if (!next.keyboardOpen && (keyboardWent || next.offsetTopPx > 0)) settleScreen();
       root.style.setProperty("--keyboard-inset-px", `${next.insetPx}px`);
       root.style.setProperty("--keyboard-offset-top-px", `${next.offsetTopPx}px`);
       if (next.keyboardOpen) {
@@ -767,6 +815,8 @@ export function usePublishKeyboardInsetVars(): void {
         clearKeyboardRoom();
         clearPanelScrollRoom();
         clearPanelLifts();
+        // (The keyboard going with it — whether or not the phone says so.)
+        if (left instanceof HTMLElement && expectsKeyboard(left)) settleScreen();
       }, FOCUS_OUT_WAIT_MS);
     };
     // Typing: a box growing stays placed, and the cursor stays above the keyboard.
@@ -870,7 +920,18 @@ export function usePublishKeyboardInsetVars(): void {
     document.addEventListener("touchend", onTapEnd, { passive: false, capture: true });
     document.addEventListener("touchmove", stopWatch, { passive: true, capture: true });
     window.addEventListener("resize", onWindowResize);
+    window.addEventListener("scroll", onScreenScroll, { passive: true });
+    window.addEventListener("resize", settleScreen);
+    window.addEventListener("pageshow", settleScreen);
+    document.addEventListener("visibilitychange", onScreenBack);
+    settleScreen();
     return () => {
+      window.removeEventListener("scroll", onScreenScroll);
+      window.removeEventListener("resize", settleScreen);
+      window.removeEventListener("pageshow", settleScreen);
+      document.removeEventListener("visibilitychange", onScreenBack);
+      screenTimers.forEach((timer) => window.clearTimeout(timer));
+      if (screenScrollTimer !== null) window.clearTimeout(screenScrollTimer);
       vv.removeEventListener("resize", schedule);
       vv.removeEventListener("scroll", schedule);
       document.removeEventListener("focusin", onFocusIn);

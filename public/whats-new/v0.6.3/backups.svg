@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" width="640" height="360" font-family="Inter, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <title>The Backup pop-up with a switch for each part of the company is pressed to Download backup; it backs up, then the .zip opens into folders laid out like CutSmart: Company Settings, Contacts, Leads, Calendar, and each project's Design, Production and Photos and files</title>
+  <style>
+    .show { animation: show 8s cubic-bezier(.22, 1, .36, 1) infinite both; }
+    @keyframes show { 0%, 2% { opacity: 0; transform: translateY(10px); } 7%, 92% { opacity: 1; transform: translateY(0); } 96%, 100% { opacity: 0; transform: translateY(0); } }
+    .cur { animation: cur 8s cubic-bezier(.22, 1, .36, 1) infinite both; }
+    @keyframes cur { 0%, 8% { opacity: 0; transform: translate(520px, 330px); } 10% { opacity: 1; transform: translate(520px, 330px); } 18%, 23% { opacity: 1; transform: translate(262px, 316px); } 30% { opacity: 1; transform: translate(330px, 250px); } 33%, 100% { opacity: 0; transform: translate(330px, 250px); } }
+    .press { animation: press 8s ease infinite both; }
+    @keyframes press { 0%, 20% { opacity: 0; } 21%, 23% { opacity: 1; } 25%, 100% { opacity: 0; } }
+    .rip { animation: rip 8s ease-out infinite both; }
+    @keyframes rip { 0%, 20% { opacity: 0; } 21% { opacity: .55; } 26%, 100% { opacity: 0; } }
+    .hint { animation: hint 8s ease infinite both; }
+    @keyframes hint { 0%, 2% { opacity: 0; } 7%, 21% { opacity: 1; } 23%, 100% { opacity: 0; } }
+    .busy { animation: busy 8s ease infinite both; }
+    @keyframes busy { 0%, 22% { opacity: 0; } 24%, 45% { opacity: 1; } 47%, 100% { opacity: 0; } }
+    .fill { transform-box: fill-box; transform-origin: 0% 50%; animation: fill 8s cubic-bezier(.4, 0, .2, 1) infinite both; }
+    @keyframes fill { 0%, 24% { transform: scaleX(.04); } 44%, 100% { transform: scaleX(1); } }
+    .done { animation: done 8s cubic-bezier(.22, 1, .36, 1) infinite both; }
+    @keyframes done { 0%, 46% { opacity: 0; transform: translateY(4px); } 50%, 92% { opacity: 1; transform: translateY(0); } 96%, 100% { opacity: 0; transform: translateY(0); } }
+    .zip { animation: zip 8s cubic-bezier(.22, 1, .36, 1) infinite both; }
+    @keyframes zip { 0%, 46% { opacity: 0; transform: translateX(14px); } 51%, 92% { opacity: 1; transform: translateX(0); } 96%, 100% { opacity: 0; transform: translateX(0); } }
+    .cover { transform-box: fill-box; transform-origin: 50% 100%; animation: cover 8s cubic-bezier(.4, 0, .2, 1) infinite both; }
+    @keyframes cover { 0%, 52% { transform: scaleY(1); } 76%, 100% { transform: scaleY(0); } }
+  </style>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#EEF3FB"/>
+      <stop offset="1" stop-color="#E1E9F7"/>
+    </linearGradient>
+    <filter id="pop" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#0F172A" flood-opacity=".14"/>
+    </filter>
+    <path id="fold" d="M0 2.2 Q0 .8 1.4 .8 H4.6 L6.1 2.4 H11.6 Q13 2.4 13 3.8 V9.6 Q13 11 11.6 11 H1.4 Q0 11 0 9.6 Z" fill="#60A5FA"/>
+    <path id="doc" d="M0 0 H7 L10 3 V12 H0 Z" fill="#CBD5E1"/>
+    <g id="on">
+      <rect width="30" height="18" rx="9" fill="#2563EB"/>
+      <circle cx="21" cy="9" r="6.5" fill="#FFFFFF"/>
+    </g>
+  </defs>
+  <rect width="640" height="360" fill="url(#bg)"/>
+
+  <g class="show">
+    <rect x="24" y="22" width="300" height="316" rx="16" fill="#FFFFFF" stroke="#D9E2F1" filter="url(#pop)"/>
+    <rect x="40" y="40" width="13" height="14" rx="2" fill="none" stroke="#0F172A" stroke-width="1.5"/>
+    <path d="M40 45 H53 M40 50 H53" stroke="#0F172A" stroke-width="1.2"/>
+    <text x="62" y="52" font-size="12" font-weight="700" letter-spacing="1" fill="#0F172A">BACKUP</text>
+    <path d="M298 41 L306 49 M306 41 L298 49" stroke="#94A3B8" stroke-width="1.6" stroke-linecap="round"/>
+
+    <g font-size="11.5" font-weight="500" fill="#0F172A">
+      <rect x="36" y="70" width="276" height="32" rx="9" fill="#EFF6FF" stroke="#93C5FD"/><text x="48" y="90">Company settings and staff</text><use href="#on" x="272" y="77"/>
+      <rect x="36" y="108" width="276" height="32" rx="9" fill="#EFF6FF" stroke="#93C5FD"/><text x="48" y="128">Contacts</text><use href="#on" x="272" y="115"/>
+      <rect x="36" y="146" width="276" height="32" rx="9" fill="#EFF6FF" stroke="#93C5FD"/><text x="48" y="166">Leads</text><use href="#on" x="272" y="153"/>
+      <rect x="36" y="184" width="276" height="32" rx="9" fill="#EFF6FF" stroke="#93C5FD"/><text x="48" y="204">Calendar</text><use href="#on" x="272" y="191"/>
+      <rect x="36" y="222" width="276" height="32" rx="9" fill="#EFF6FF" stroke="#93C5FD"/><text x="48" y="242">Projects and small jobs</text><use href="#on" x="272" y="229"/>
+      <rect x="36" y="260" width="276" height="32" rx="9" fill="#EFF6FF" stroke="#93C5FD"/><text x="48" y="280">Photos and files</text><use href="#on" x="272" y="267"/>
+    </g>
+    <line x1="24" y1="302" x2="324" y2="302" stroke="#E2E8F0"/>
+    <rect x="198" y="308" width="114" height="24" rx="12" fill="#2563EB"/>
+    <text x="255" y="324" text-anchor="middle" font-size="11" font-weight="600" fill="#FFFFFF">Download backup</text>
+  </g>
+  <g class="press"><rect x="198" y="308" width="114" height="24" rx="12" fill="#1D4ED8"/><text x="255" y="324" text-anchor="middle" font-size="11" font-weight="600" fill="#FFFFFF">Download backup</text></g>
+  <g class="rip"><circle cx="255" cy="320" r="15" fill="none" stroke="#2563EB" stroke-width="2"/></g>
+
+  <g class="hint"><text x="40" y="324" font-size="10" font-weight="500" fill="#64748B">Pick what goes in</text></g>
+  <g class="busy">
+    <text x="40" y="317" font-size="9.5" font-weight="500" fill="#0F172A">Projects — 8 of 12</text>
+    <rect x="40" y="322" width="140" height="5" rx="2.5" fill="#E2E8F0"/>
+    <rect class="fill" x="40" y="322" width="140" height="5" rx="2.5" fill="#2563EB"/>
+  </g>
+  <g class="done">
+    <circle cx="47" cy="320" r="6" fill="#16A34A"/><path d="M44.2 320 L46.4 322.2 L50 317.8" fill="none" stroke="#FFFFFF" stroke-width="1.5"/>
+    <text x="58" y="324" font-size="10.5" font-weight="600" fill="#15803D">Downloaded</text>
+  </g>
+
+  <g class="zip">
+    <rect x="340" y="22" width="276" height="316" rx="16" fill="#FFFFFF" stroke="#D9E2F1" filter="url(#pop)"/>
+    <rect x="356" y="38" width="22" height="26" rx="4" fill="#FDE68A"/>
+    <path d="M367 38 V44 M367 47 V50 M367 53 V56" stroke="#B45309" stroke-width="2" stroke-dasharray="2 1.6"/>
+    <rect x="364" y="56" width="6" height="5" rx="1.2" fill="#B45309"/>
+    <text x="388" y="49" font-size="10.5" font-weight="700" fill="#0F172A">CutSmart backup - Taylor Joinery.zip</text>
+    <text x="388" y="63" font-size="9.5" font-weight="500" fill="#64748B">12 projects · 40 contacts · 9 leads</text>
+    <line x1="352" y1="76" x2="604" y2="76" stroke="#EEF2F7"/>
+
+    <g font-size="11" font-weight="500" fill="#0F172A">
+      <use href="#fold" x="358" y="87"/><text x="377" y="97">Company Settings</text>
+      <use href="#fold" x="376" y="107"/><text x="395" y="117">Staff</text>
+      <use href="#fold" x="358" y="127"/><text x="377" y="137">Contacts</text><text x="440" y="137" font-size="9.5" fill="#64748B">contacts.csv</text>
+      <use href="#fold" x="358" y="147"/><text x="377" y="157">Leads</text><text x="420" y="157" font-size="9.5" fill="#64748B">leads.csv</text>
+      <use href="#fold" x="358" y="167"/><text x="377" y="177">Calendar › Events</text>
+      <use href="#fold" x="358" y="187"/><text x="377" y="197">Projects</text>
+      <use href="#fold" x="376" y="207"/><text x="395" y="217" font-weight="600">Smith Kitchen</text>
+      <use href="#fold" x="394" y="227"/><text x="413" y="237">Design › Initial Measure · Quote</text>
+      <use href="#fold" x="394" y="247"/><text x="413" y="257">Production › Cutlist</text><text x="527" y="257" font-size="9.5" fill="#64748B">cutlist.csv</text>
+      <use href="#fold" x="394" y="267"/><text x="413" y="277">Photos and files</text>
+      <use href="#fold" x="358" y="287"/><text x="377" y="297">Archive</text>
+      <use href="#doc" x="359" y="306"/><text x="377" y="317">Read me.txt</text>
+    </g>
+    <rect class="cover" x="352" y="82" width="256" height="244" fill="#FFFFFF"/>
+  </g>
+
+  <g class="cur"><path d="M0 0 L0 17 L4.6 12.6 L7.6 19.4 L10.4 18.2 L7.4 11.6 L13.4 11.6 Z" fill="#0F172A" stroke="#FFFFFF" stroke-width="1.2" stroke-linejoin="round"/></g>
+</svg>

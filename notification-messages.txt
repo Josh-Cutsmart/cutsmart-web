@@ -342,6 +342,13 @@ message: {person} joined with your access code {code}.
 title: Access code used
 message: {person} joined with your access code {code} ({label}).
 
+# The backup reminder (Company Settings > Backup & Output), to the owner and admins on each reminder day.
+# button_download: its button in the app's notifications.
+[company_backup]
+title: Time for a backup
+message: It's time to download a backup of everything {company} has in CutSmart.
+button_download: Download backup
+
 
 # ---------- SEVERAL TOGETHER ----------
 
@@ -371,4 +378,5 @@ specs_pending: specification waiting on a client | specifications waiting on cli
 app_version: new version | new versions
 role_change: role change | role changes
 access_code_used: access code used | access codes used
+company_backup: backup reminder | backup reminders
 other: notification | notifications

@@ -3,6 +3,7 @@ import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
 import { requireCompanyMember } from "@/lib/api-company-access";
 import { runCalendarReminders } from "@/lib/calendar-reminders-server";
 import { runClientPortalPendingReminders } from "@/lib/client-portal-reminders-server";
+import { runBackupReminders } from "@/lib/company-backup-reminders-server";
 import { flushDuePushDigests } from "@/lib/push-server";
 
 // The fallback for calendar reminders (and held notification groups) when no scheduler is calling
@@ -36,10 +37,12 @@ export async function POST(request: NextRequest) {
   if (!due) return NextResponse.json({ ok: true, skipped: "recently-checked" });
   const siteOrigin = new URL(request.url).origin;
   // And any held notification groups whose time is up (anyone's — it's the scheduled job's backup).
-  const [result, clientPortal, groupsSent] = await Promise.all([
+  const [result, clientPortal, groupsSent, backups] = await Promise.all([
     runCalendarReminders({ siteOrigin, companyIds: [companyId], now }),
     runClientPortalPendingReminders({ siteOrigin, companyIds: [companyId], now }),
     flushDuePushDigests(siteOrigin),
+    // (Its backup reminder too, if today's is due.)
+    runBackupReminders({ siteOrigin, companyIds: [companyId], now }).catch(() => null),
   ]);
-  return NextResponse.json({ ok: true, ...result, clientPortal, groupsSent });
+  return NextResponse.json({ ok: true, ...result, clientPortal, groupsSent, backups });
 }

@@ -1,6 +1,8 @@
 import { Timestamp, doc, setDoc, type Firestore } from "@/lib/firestore-client";
 import { parseUpdateNotesText } from "@/lib/update-notes-utils";
 import { newLeadForm } from "@/lib/lead-forms";
+import { notificationText } from "@/lib/notification-messages";
+import { COMPANY_BACKUP_NOTIFICATION_TYPE } from "@/lib/company-backup-schedule";
 
 // The made-up company CutSmart Preview opens on (lib/preview-mode.ts): a joinery with a team, jobs at
 // every stage, cutlists, a week in the calendar, contacts, leads and notifications. Written into the
@@ -1154,6 +1156,8 @@ export async function seedPreviewDatabase(db: Firestore): Promise<void> {
     { title: "New Lead", message: "From Form: Aroha Williams", type: "lead_new", job: "", minutesAgo: 90 },
     { title: "Specifications Submitted for Bayview Vanity", message: "Priya Shah submitted the specifications (14/16) accepted", type: "specs_submitted", job: "prv_job_03", minutesAgo: 60 * 5 },
     { title: "Project assigned", message: "Mere assigned you to Marsden Wardrobe.", type: "project_assigned", job: "prv_job_12", minutesAgo: 60 * 26 },
+    // (Company Settings › Backup & Output's reminder, with its Download backup button.)
+    { ...notificationText("company_backup", { company: COMPANY_NAME }), type: COMPANY_BACKUP_NOTIFICATION_TYPE, job: "", minutesAgo: 60 * 3 },
   ];
   const noteTime = fitToMonth(notifications.map((note) => note.minutesAgo * 60_000), nowMs, monthStartMs);
   notifications.forEach((note, index) => {

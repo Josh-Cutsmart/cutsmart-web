@@ -83,6 +83,7 @@ import type { ProductComparison } from "@/lib/cutlist-types";
 import type { ChecklistTemplate, Cutlist, Project, ProjectChange, ProjectChecklist, ProjectImageItem, SalesQuote } from "@/lib/types";
 import { normalizeWhatsNewHighlights, type UpdateChangelogEntry } from "@/lib/update-notes-utils";
 import { buildLeadRow } from "@/lib/lead-row";
+import { normalizeLeadStatusHistory, type LeadStatusVisit } from "@/lib/time-in-status";
 import { normalizeQuoteDiscount, normalizeQuoteDiscountNotice, type QuoteDiscount, type QuoteDiscountAnswer, type QuoteDiscountNotice } from "@/lib/quote-discount";
 import { mergeCutlistRows, mergeStoredCutlistRows } from "@/lib/cutlist-merge";
 
@@ -6298,6 +6299,8 @@ export type CompanyLeadRow = {
   status: string;
   // When it went into its status (the board's Longest / Newest in column).
   statusChangedAtIso?: string;
+  // Each status it's been in, and when it went in (lib/time-in-status.ts) — its time in each.
+  statusHistory?: LeadStatusVisit[];
   assignedToUid?: string;
   assignedToName?: string;
   assignedTo?: string;
@@ -6509,6 +6512,7 @@ export async function fetchCompanyLeads(companyId: string): Promise<CompanyLeadR
         source: String(data.source ?? "").trim() || "zapier-form",
         status: normalizeLeadStatus(data.status),
         statusChangedAtIso: toIsoString(data.statusChangedAtIso, "") || undefined,
+        statusHistory: normalizeLeadStatusHistory(data.statusHistory),
         assignedToUid: String(data.assignedToUid ?? "").trim() || undefined,
         assignedToName: String(data.assignedToName ?? data.assignedTo ?? "").trim() || undefined,
         assignedTo: String(data.assignedTo ?? data.assignedToName ?? "").trim() || undefined,

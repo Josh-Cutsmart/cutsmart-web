@@ -10,7 +10,7 @@ import { GlassModalHeader } from "@/components/glass-modal-header";
 import { createPortal } from "react-dom";
 import { ContractorIconPicker, normalizeContractorIcons } from "@/components/contractor-icon";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Building2, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, Clock3, DatabaseBackup, Download, GripVertical, HardHat, Layers3, Loader2, Package2, Plus, RotateCcw, Search, Settings, Trophy, Upload, Users, X } from "lucide-react";
+import { ArrowLeft, BellRing, Building2, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, Clock3, DatabaseBackup, Download, GripVertical, HardHat, Layers3, Loader2, Package2, Plus, RotateCcw, Search, Settings, Trophy, Upload, Users, X } from "lucide-react";
 import { getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage";
 import { useAuth } from "@/lib/auth-context";
 import { authorizedFetch } from "@/lib/api-fetch";
@@ -37,7 +37,19 @@ import { storage } from "@/lib/firebase";
 import { getFirebaseStorageQuotaExceededMessage, isFirebaseStorageQuotaExceeded } from "@/lib/firebase-storage-errors";
 import { retryAsync } from "@/lib/load-retry";
 import { hasPermissionKey, invalidateCompanyAccessCache, isOwnerOrAdmin, useCompanyAccess } from "@/lib/use-company-access";
-import { downloadCompanyExport, type CompanyExportProgress } from "@/lib/company-export";
+import {
+  BACKUP_REMINDER_FREQUENCIES,
+  BACKUP_REMINDER_HOUR,
+  COMPANY_BACKUP_DONE_EVENT,
+  localTodayYmd,
+  nextBackupReminderDay,
+  normalizeBackupReminder,
+  normalizeLastBackup,
+  openCompanyBackup,
+  type BackupReminderFrequency,
+  type BackupReminderSettings,
+  type CompanyLastBackup,
+} from "@/lib/company-backup-schedule";
 import { appendRoleAudit, describeRoleChanges, newRoleAuditEntry, normalizeRoleAuditLog, type RoleAuditEntry } from "@/lib/role-audit";
 import { setViewAsRole } from "@/lib/view-as-role";
 import { ColumnAutomationButton, ColumnAutomationsOverview, useColumnAutomations } from "@/components/column-automations";
@@ -100,7 +112,7 @@ import {
   type JoinCodeRecord,
   type JoinCodesState,
 } from "@/lib/company-join-codes";
-import { FileText, Lightbulb } from "lucide-react";
+import { Lightbulb } from "lucide-react";
 import { Box, FolderTree, History, LayoutTemplate, Lock, Percent, Receipt, Shield, ShieldCheck, UserMinus, UserPlus } from "lucide-react";
 import { isStaffContactCategory, withStaffContactCategory } from "@/lib/staff-contacts";
 import { Archive, Award, CalendarDays, CircleDashed, Cog, Columns3, Contact, Copy, Cpu, DoorClosed, DoorOpen, Eye, Factory, Globe2, Hammer, HardHat as TradeIcon, ImageUp, Inbox, KanbanSquare, KeyRound, Link2, Palette, PanelLeft, RefreshCw, Ruler, Shapes, SlidersHorizontal, Star, Tags, Trash2 } from "lucide-react";
@@ -284,13 +296,6 @@ type HardwareRow = {
   otherJson: string;
   // How a project's order copies this brand's items for its supplier's quick order (the Ordering tab). "" — the default.
   cartCopyFormat: string;
-};
-type BackupTemplateSettings = {
-  quoteTemplateHeaderHtml: string;
-  quoteTemplateFooterHtml: string;
-  quoteTemplatePageSize: string;
-  quoteTemplateMarginMm: string;
-  quoteTemplateFooterPinBottom: boolean;
 };
 type ZapierLeadsSettings = {
   enabled: boolean;
@@ -2660,13 +2665,10 @@ export default function CompanySettingsPage() {
   const [leadFieldsLoadedFor, setLeadFieldsLoadedFor] = useState("");
   const [leadFieldDragIndex, setLeadFieldDragIndex] = useState<number | null>(null);
   const [leadFieldDragOverIndex, setLeadFieldDragOverIndex] = useState<number | null>(null);
-  const [backupTemplate, setBackupTemplate] = useState<BackupTemplateSettings>({
-    quoteTemplateHeaderHtml: "",
-    quoteTemplateFooterHtml: "",
-    quoteTemplatePageSize: "A4",
-    quoteTemplateMarginMm: "10",
-    quoteTemplateFooterPinBottom: false,
-  });
+  // Backup & Output: how often its owners and admins are reminded to download a backup, from which day
+  // (lib/company-backup-schedule.ts), and the last one made (who, when — kept on the company by the backup pop-up).
+  const [backupReminder, setBackupReminder] = useState<BackupReminderSettings>({ frequency: "off", startDate: "" });
+  const [lastBackup, setLastBackup] = useState<CompanyLastBackup | null>(null);
   const [isInvitingStaff, setIsInvitingStaff] = useState(false);
   // The Add staff pop-up: who (email), which access code they'll have (one of the company's waiting ones, or "" for a
   // new one), and the role they start in. It grows out of the Add staff button, and back into it.
@@ -2939,13 +2941,8 @@ export default function CompanySettingsPage() {
           webhookSecret: toStr(zapierDoc.webhookSecret),
           fieldLayout: normalizeLeadFieldLayout(zapierDoc.fieldLayout),
         });
-        setBackupTemplate({
-          quoteTemplateHeaderHtml: toStr(doc.quoteTemplateHeaderHtml),
-          quoteTemplateFooterHtml: toStr(doc.quoteTemplateFooterHtml),
-          quoteTemplatePageSize: toStr(doc.quoteTemplatePageSize, "A4"),
-          quoteTemplateMarginMm: toStr(doc.quoteTemplateMarginMm, "10"),
-          quoteTemplateFooterPinBottom: Boolean(doc.quoteTemplateFooterPinBottom),
-        });
+        setBackupReminder(normalizeBackupReminder(doc.backupReminder));
+        setLastBackup(normalizeLastBackup(doc.lastBackup));
         }
         setIsHydrated(true);
       } finally {
@@ -4268,75 +4265,12 @@ export default function CompanySettingsPage() {
     bonusMinimumQuote: Number.parseFloat(bonusMinimumQuote.replace(/[^\d.]/g, "")) > 0 ? Number.parseFloat(bonusMinimumQuote.replace(/[^\d.]/g, "")) : null,
   };
 
-  // Backup & Output › Full data export (lib/company-export.ts): as it goes, and what it saved (or that it failed).
-  const [companyExportProgress, setCompanyExportProgress] = useState<CompanyExportProgress | null>(null);
-  const [companyExportResult, setCompanyExportResult] = useState<{ ok: boolean; counts?: Record<string, number> } | null>(null);
-  const runCompanyExport = async () => {
-    if (!activeCompanyId || companyExportProgress) return;
-    setCompanyExportResult(null);
-    setCompanyExportProgress({ step: "Starting", done: 0, total: 0 });
-    try {
-      const counts = await downloadCompanyExport(activeCompanyId, toStr(form.name), setCompanyExportProgress);
-      setCompanyExportResult({ ok: true, counts });
-    } catch {
-      setCompanyExportResult({ ok: false });
-    }
-    setCompanyExportProgress(null);
-  };
-
-  const downloadBackupSnapshot = () => {
-    const snapshot = {
-      companyId: activeCompanyId,
-      exportedAtIso: new Date().toISOString(),
-      settings: {
-        form,
-        statuses,
-        completionBonus: { bonusPeriodMonths, bonusStartMonth, bonusPaidMonthsAfter, bonusMinimumQuote },
-        projectTagUsage,
-        boardThicknesses,
-        boardFinishes,
-        edgeTapeLibrary,
-        sheetSizes,
-        roles,
-        itemCategories,
-        specsTemplateGrid,
-        quoteGridTemplate,
-        salesJobTypes: jobTypes,
-        salesQuoteHelpers: quoteHelpers,
-        salesQuoteDiscountTiers: discountTiers,
-        salesMinusOffQuoteTotal: minusOffQuoteTotal,
-        salesExtraCharges: extraCharges,
-        salesAllowReopenForEditing,
-        salesGstEnabled,
-        salesGstPercent,
-        backupTemplate,
-        hardware,
-        nesting,
-        cutlistColumnsByContext: {
-          production: cutlistProduction,
-          initialMeasure: cutlistInitial,
-        },
-        cutlistColumnOrder,
-        productionUnlockPasswordPrefix: unlockPrefix,
-        productionUnlockPasswordWord: unlockWord,
-        productionUnlockPasswordSuffix: unlockSuffix,
-        productionUnlockDurationHours: unlockHours,
-      },
-    };
-
-    try {
-      const blob = new Blob([JSON.stringify(snapshot, null, 2)], { type: "application/json" });
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `cutsmart-settings-${activeCompanyId || "company"}.json`;
-      a.click();
-      window.URL.revokeObjectURL(url);
-      setSaveLabel("Backup JSON exported");
-    } catch {
-      setSaveLabel("Backup export failed");
-    }
-  };
+  // A backup made (here, or from the bell's reminder): shown as the last one straight away.
+  useEffect(() => {
+    const onDone = (event: Event) => setLastBackup(normalizeLastBackup((event as CustomEvent).detail));
+    window.addEventListener(COMPANY_BACKUP_DONE_EVENT, onDone);
+    return () => window.removeEventListener(COMPANY_BACKUP_DONE_EVENT, onDone);
+  }, []);
 
   const updateHardwareJsonList = (
     hardwareIndex: number,
@@ -4825,11 +4759,7 @@ export default function CompanySettingsPage() {
           })),
         },
       },
-      quoteTemplateHeaderHtml: toStr(backupTemplate.quoteTemplateHeaderHtml),
-      quoteTemplateFooterHtml: toStr(backupTemplate.quoteTemplateFooterHtml),
-      quoteTemplatePageSize: toStr(backupTemplate.quoteTemplatePageSize, "A4"),
-      quoteTemplateMarginMm: Number(backupTemplate.quoteTemplateMarginMm || 10),
-      quoteTemplateFooterPinBottom: Boolean(backupTemplate.quoteTemplateFooterPinBottom),
+      backupReminder: { frequency: backupReminder.frequency, startDate: backupReminder.startDate },
       hardwareSettings: hardwareForSave
         .map((row, idx) => {
           const name = toStr(row.name);
@@ -4932,11 +4862,7 @@ export default function CompanySettingsPage() {
               })),
             },
           },
-          quoteTemplateHeaderHtml: backupTemplate.quoteTemplateHeaderHtml,
-        quoteTemplateFooterHtml: backupTemplate.quoteTemplateFooterHtml,
-        quoteTemplatePageSize: backupTemplate.quoteTemplatePageSize,
-        quoteTemplateMarginMm: backupTemplate.quoteTemplateMarginMm,
-        quoteTemplateFooterPinBottom: backupTemplate.quoteTemplateFooterPinBottom,
+        backupReminder: { frequency: backupReminder.frequency, startDate: backupReminder.startDate },
         hardwareSettings: hardwareForSave,
       }));
     }
@@ -5378,7 +5304,7 @@ export default function CompanySettingsPage() {
       salesGstEnabled,
       salesGstPercent,
       zapierLeads,
-      backupTemplate,
+      backupReminder,
     hardware,
     nesting,
     cutlistProduction,
@@ -11282,147 +11208,86 @@ export default function CompanySettingsPage() {
 
               {active === "backup" && (
                 <div className="grid gap-[18px] max-lg:grid-cols-1">
-                  <Panel title="Quote output template" icon={FileText} description="The header and footer printed on every exported quote." allowOverflow>
-                    <div className="grid gap-3 max-lg:grid-cols-1 xl:grid-cols-2">
-                      <StackField label="Header HTML">
-                        <textarea
-                          value={backupTemplate.quoteTemplateHeaderHtml}
-                          onChange={(e) => setBackupTemplate((prev) => ({ ...prev, quoteTemplateHeaderHtml: e.target.value }))}
-                          className={`${fieldInputClass} h-auto min-h-[130px] py-2 font-mono text-[12px]`}
-                        />
-                      </StackField>
-                      <StackField label="Footer HTML">
-                        <textarea
-                          value={backupTemplate.quoteTemplateFooterHtml}
-                          onChange={(e) => setBackupTemplate((prev) => ({ ...prev, quoteTemplateFooterHtml: e.target.value }))}
-                          className={`${fieldInputClass} h-auto min-h-[130px] py-2 font-mono text-[12px]`}
-                        />
-                      </StackField>
-                    </div>
-                    <div className="mt-2">
-                      <FieldRow label="Page size">
-                        <GlassDropdown
-                          value={backupTemplate.quoteTemplatePageSize || "A4"}
-                          options={[
-                            ...["A4", "A3", "Letter", "Legal"].map((v) => ({ value: v, label: v })),
-                            ...(backupTemplate.quoteTemplatePageSize && !["A4", "A3", "Letter", "Legal"].includes(backupTemplate.quoteTemplatePageSize)
-                              ? [{ value: backupTemplate.quoteTemplatePageSize, label: backupTemplate.quoteTemplatePageSize }]
-                              : []),
-                          ]}
-                          onChange={(next) => setBackupTemplate((prev) => ({ ...prev, quoteTemplatePageSize: next }))}
-                          ariaLabel="Page size"
-                          triggerClassName={`${fieldInputClass} max-w-[180px] justify-between`}
-                        />
-                      </FieldRow>
-                      <FieldRow label="Margin">
-                        <LengthField
-                          valueMm={backupTemplate.quoteTemplateMarginMm}
-                          onChangeMm={(mm) => setBackupTemplate((prev) => ({ ...prev, quoteTemplateMarginMm: String(Math.round(Number(mm || 0))) }))}
-                          unit={companyUnit}
-                          className={fieldInputClass}
-                          width={120}
-                        />
-                      </FieldRow>
-                      <FieldRow label="Pin footer to the bottom" hint="Keeps the footer at the bottom of the last page.">
-                        <GlassSwitch
-                          checked={backupTemplate.quoteTemplateFooterPinBottom}
-                          onChange={(on) => setBackupTemplate((prev) => ({ ...prev, quoteTemplateFooterPinBottom: on }))}
-                          ariaLabel="Pin footer to the bottom"
-                        />
-                      </FieldRow>
-                    </div>
-                  </Panel>
-                  {/* Everything, in one file to keep — its owner's or an admin's (lib/company-export.ts). */}
-                  {isOwnerOrAdmin(currentMemberRole) ? (
-                    <Panel
-                      title="Full data export"
-                      icon={DatabaseBackup}
-                      description="Everything your company has in CutSmart, in one file to keep somewhere safe: settings, staff, contacts, leads, calendar events and every project with its quotes, specifications, cutlists and checklists. Photos and files are listed by their links."
-                      headerRight={
+                  {/* Everything, in one .zip in folders laid out as the app is — its owner's or an admin's (components/company-backup-modal.tsx,
+                      opened from anywhere). */}
+                  <Panel
+                    title="Backup"
+                    icon={DatabaseBackup}
+                    description="Everything your company has put into CutSmart, in one .zip to keep somewhere safe — sorted into folders the way the app is: Company Settings, Contacts, Leads, Calendar, and each project with its Design and Production parts. You pick what goes in."
+                    headerRight={
+                      isOwnerOrAdmin(currentMemberRole) ? (
                         <button
                           type="button"
-                          onClick={() => void runCompanyExport()}
-                          disabled={Boolean(companyExportProgress)}
-                          className="glass-shine inline-flex h-9 items-center gap-1.5 rounded-full border px-4 text-[12.5px] font-semibold text-white transition hover:brightness-105 disabled:opacity-70"
+                          onClick={openCompanyBackup}
+                          className="glass-shine inline-flex h-9 items-center gap-1.5 rounded-full border px-4 text-[12.5px] font-semibold text-white transition hover:brightness-105"
                           style={glassShineStyle("var(--brand)")}
                         >
-                          {companyExportProgress ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-                          {companyExportProgress ? "Exporting…" : "Export everything"}
+                          <Download size={15} />
+                          Back up now
                         </button>
-                      }
-                    >
-                      {companyExportProgress ? (
-                        <div>
-                          <p className="text-[12.5px] font-medium" style={{ color: "var(--text-main)" }}>
-                            {companyExportProgress.total
-                              ? `${companyExportProgress.step} — ${companyExportProgress.done} of ${companyExportProgress.total}`
-                              : `Reading ${companyExportProgress.step}…`}
-                          </p>
-                          <div className="mt-2 h-1.5 overflow-hidden rounded-full" style={{ backgroundColor: "color-mix(in srgb, var(--text-main) 8%, transparent)" }}>
-                            <div
-                              className="h-full rounded-full transition-[width] duration-300"
-                              style={{
-                                width: companyExportProgress.total ? `${Math.round((companyExportProgress.done / companyExportProgress.total) * 100)}%` : "8%",
-                                backgroundImage: "var(--brand-gradient)",
-                              }}
-                            />
-                          </div>
-                        </div>
-                      ) : companyExportResult?.ok && companyExportResult.counts ? (
-                        <p className="text-[12.5px] font-medium" style={{ color: "var(--text-main)" }}>
-                          Saved —{" "}
-                          {[
-                            ["jobs", "projects"],
-                            ["clients", "contacts"],
-                            ["leads", "leads"],
-                            ["calendarEvents", "calendar events"],
-                            ["memberships", "staff"],
-                          ]
-                            .map(([key, label]) => `${companyExportResult.counts?.[key] ?? 0} ${label}`)
-                            .join(", ")}
-                          .
-                        </p>
-                      ) : companyExportResult && !companyExportResult.ok ? (
-                        <p className="text-[12.5px] font-medium" style={{ color: "var(--danger-strong)" }}>
-                          Couldn&apos;t export — check your connection and try again.
-                        </p>
-                      ) : (
-                        <p className="text-[12.5px] font-medium" style={{ color: "var(--text-muted)" }}>
-                          A JSON file — it can take a minute for a company with lots of projects.
-                        </p>
-                      )}
-                    </Panel>
-                  ) : null}
-                  <Panel
-                    title="Backup snapshot"
-                    icon={DatabaseBackup}
-                    description="A copy of your key company settings to keep or check."
-                    headerRight={
-                      <button type="button" onClick={downloadBackupSnapshot} className={primaryButtonClass} style={primaryButtonStyle}>
-                        <Download size={15} /> Export JSON
-                      </button>
+                      ) : undefined
                     }
                   >
-                    <pre
-                      className="max-h-[360px] overflow-auto rounded-[12px] border border-dashed p-3 font-mono text-[11.5px]"
-                      style={{ borderColor: "color-mix(in srgb, var(--text-main) 16%, transparent)", color: "var(--text-main)" }}
-                    >
-{JSON.stringify({
-  companyId: activeCompanyId,
-  defaultCurrency: companyCurrency,
-  measurementUnit: companyUnit,
-  dateFormat: normalizeDateFormat(form.dateFormat),
-  projectArchiveAfter,
-  projectStatuses: statuses,
-  leadStatuses,
-  smallJobStatuses,
-  completionBonus: completionBonusPatch,
-  projectTagUsage,
-  quoteTemplatePageSize: backupTemplate.quoteTemplatePageSize,
-  quoteTemplateMarginMm: backupTemplate.quoteTemplateMarginMm,
-  quoteTemplateFooterPinBottom: backupTemplate.quoteTemplateFooterPinBottom,
-}, null, 2)}
-                    </pre>
+                    <p className="text-[12.5px] font-medium" style={{ color: lastBackup ? "var(--text-main)" : "var(--text-muted)" }}>
+                      {!isOwnerOrAdmin(currentMemberRole)
+                        ? "Only the company's owner and admins can make a backup."
+                        : lastBackup
+                          ? `Last backup: ${activeDateTime(lastBackup.atIso, " at ")}${lastBackup.byName ? `, by ${lastBackup.byName}` : ""}.`
+                          : "No backup has been made yet."}
+                    </p>
+                  </Panel>
+                  {/* Reminders: on each of its days, at 9am on the company's clock, its owners and admins get a notification — in the
+                      bell, with Download backup on it, and on their devices (lib/company-backup-reminders-server.ts). */}
+                  <Panel
+                    title="Backup reminders"
+                    icon={BellRing}
+                    description="A reminder to download a backup, to the owner and admins — in their notifications, with a button to download it straight away, and on their phones and computers."
+                    allowOverflow
+                  >
+                    <FieldRow label="How often">
+                      <GlassDropdown
+                        value={backupReminder.frequency}
+                        options={BACKUP_REMINDER_FREQUENCIES.map((option) => ({ value: option.value, label: option.label }))}
+                        onChange={(next) =>
+                          setBackupReminder((prev) => ({
+                            frequency: next as BackupReminderFrequency,
+                            // (Its first day: today, until another's picked.)
+                            startDate: prev.startDate || localTodayYmd(),
+                          }))
+                        }
+                        ariaLabel="How often"
+                        triggerClassName={`${fieldInputClass} max-w-[200px] justify-between`}
+                      />
+                    </FieldRow>
+                    {backupReminder.frequency !== "off" ? (
+                      <FieldRow
+                        label="Starting"
+                        hint={
+                          backupReminder.frequency === "weekly" || backupReminder.frequency === "fortnightly"
+                            ? "Reminders fall on this day of the week."
+                            : "Reminders fall on this date each time (or the month's last day, in a shorter month)."
+                        }
+                      >
+                        <input
+                          type="date"
+                          value={backupReminder.startDate}
+                          onChange={(e) => setBackupReminder((prev) => ({ ...prev, startDate: e.target.value }))}
+                          className={`${fieldInputClass} max-w-[180px]`}
+                        />
+                      </FieldRow>
+                    ) : null}
+                    <p className="mt-2 text-[12.5px] font-medium" style={{ color: "var(--text-muted)" }}>
+                      {(() => {
+                        if (backupReminder.frequency === "off") return "No reminders.";
+                        // (Today's has already gone once it's past 9am.)
+                        const now = new Date();
+                        const from = now.getHours() >= BACKUP_REMINDER_HOUR ? localTodayYmd(new Date(now.getTime() + 24 * 60 * 60 * 1000)) : localTodayYmd(now);
+                        const next = nextBackupReminderDay(backupReminder, from);
+                        if (!next) return "Pick the day the reminders start.";
+                        const [y, m, d] = next.split("-").map(Number);
+                        return `Next reminder: ${activeDate(new Date(y, m - 1, d))} at 9am. Each person can turn these off in User Settings › Push Notifications.`;
+                      })()}
+                    </p>
                   </Panel>
                 </div>
               )}

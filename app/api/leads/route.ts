@@ -17,6 +17,7 @@ import {
 } from "@/lib/lead-row";
 import type { LeadNote } from "@/lib/firestore-data";
 import type { ProjectChecklist } from "@/lib/types";
+import { nextLeadStatusHistory } from "@/lib/time-in-status";
 
 // A change to a lead's Checklists (the lead pop-up's): one added (a copy of a saved checklist), one taken off, or an
 // item ticked / unticked (to the given state — not flipped, so a repeat does no harm).
@@ -439,8 +440,12 @@ export async function PATCH(request: NextRequest) {
     const previousStatus = toStr((leadSnap.data() ?? {}).status);
     if (status) {
       patch.status = status;
-      // When it went into its status — what "has been in" column automations count from (lib/column-automations-server.ts).
-      if (status.toLowerCase() !== previousStatus.toLowerCase()) patch.statusChangedAtIso = updatedAtIso;
+      // When it went into its status — what "has been in" column automations count from (lib/column-automations-server.ts) —
+      // and its history of them, its time in each (lib/time-in-status.ts).
+      if (status.toLowerCase() !== previousStatus.toLowerCase()) {
+        patch.statusChangedAtIso = updatedAtIso;
+        patch.statusHistory = nextLeadStatusHistory((leadSnap.data() ?? {}) as Record<string, unknown>, status, updatedAtIso);
+      }
     }
     if (hasBoardOrder) {
       patch.boardOrder = boardOrder;

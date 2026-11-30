@@ -30,7 +30,7 @@ export const SETTINGS_SECTIONS: Array<{
   { key: "hardware", label: "Hardware", group: "Workshop", icon: HardHat, description: "Hardware brands with their drawers, hinges and other parts." },
   { key: "staff", label: "Staff & Permissions", group: "Team & Data", icon: Users, description: "Who's in your company, their roles and what each role can do." },
   { key: "integrations", label: "Integrations", group: "Team & Data", icon: Link2, description: "Connect outside tools to CutSmart." },
-  { key: "backup", label: "Backup & Output", group: "Team & Data", icon: DatabaseBackup, description: "Quote output templates and a snapshot of your settings." },
+  { key: "backup", label: "Backup & Output", group: "Team & Data", icon: DatabaseBackup, description: "Download a backup of everything, and get reminded to." },
 ];
 
 export const SETTINGS_SEARCH_INDEX: Array<{ section: SettingsSection; label: string; card: string; keywords?: string }> = [
@@ -81,7 +81,6 @@ export const SETTINGS_SEARCH_INDEX: Array<{ section: SettingsSection; label: str
   { section: "staff", card: "Roles", label: "Roles & permissions" },
   { section: "staff", card: "Audit log", label: "Audit log", keywords: "roles permissions changes history who changed" },
   { section: "integrations", card: "Zapier Forms", label: "Zapier", keywords: "webhook leads" },
-  { section: "backup", card: "Quote output template", label: "Quote output template", keywords: "header footer page size margin" },
-  { section: "backup", card: "Full data export", label: "Full data export", keywords: "backup export everything download json projects contacts leads" },
-  { section: "backup", card: "Backup snapshot", label: "Backup snapshot", keywords: "export json" },
+  { section: "backup", card: "Backup", label: "Backup", keywords: "backup export everything download zip projects contacts leads calendar files" },
+  { section: "backup", card: "Backup reminders", label: "Backup reminders", keywords: "remind reminder notification weekly monthly how often" },
 ];

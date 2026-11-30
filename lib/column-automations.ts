@@ -3,7 +3,8 @@ import { notificationText, notificationWords } from "@/lib/notification-messages
 // whose role has projects.automate, from the column's right-click menu (components/column-automations.tsx) — to tell
 // the people picked when a project (or lead) enters it, leaves it, or has been in it a while, or to move what enters
 // it on to another column (straight away, or after a while):
-//   Notify <people, roles, the person it's assigned to, whoever created it> when a project <enters | leaves | has been in> <column> [for <n> <unit>]
+//   Notify <people, roles, the person it's assigned to, whoever created it> when a project <enters | leaves | has been in> <column> [for <n> <unit>
+//     [repeating daily | weekly | monthly | yearly while it's still there]]
 //   Move a project to <another column> when it enters <column> <straight away | after <n> <unit>>
 //     (a lead's can go to one of the Dashboard's columns: and convert it to a project — lib/column-automations-server.ts)
 //   Assign a project to <person> when it enters <column>
@@ -31,6 +32,8 @@ export type ColumnAutomationUnit = "minutes" | "hours" | "days" | "weeks" | "mon
 // already there too, its timer from its real move-in, and a changed time applied to them all: see the scheduled job's
 // COLUMN_AUTOMATION_BACKFILLS_FIELD).
 export type ColumnAutomationCountFrom = "now" | "movedIn";
+// A "has been in" one, told again every so often while it's still in the column ("none": just the once).
+export type ColumnAutomationRepeat = "none" | "daily" | "weekly" | "monthly" | "yearly";
 
 // "But only if": what a condition looks at, and how —
 //   assignee  is / isn't  <person> | anyone (someone's assigned) | nobody (no one is)
@@ -78,6 +81,8 @@ export type ColumnAutomation = {
   // "Has been in": for how long; a move with a timer (moveAfter): how long after it entered.
   amount: number;
   unit: ColumnAutomationUnit;
+  // "Has been in" (a notify or email one): told again this often after that, for as long as it's still there.
+  repeat: ColumnAutomationRepeat;
   // Who a notify one tells: people (by their user id) and whole roles (by the role's id — everyone in it when it's
   // sent). Ids, so a person or role renamed is still the same one.
   notifyUids: string[];
@@ -286,6 +291,10 @@ export function normalizeColumnAutomations(raw: unknown): ColumnAutomation[] {
         trigger: (action !== "notify" && action !== "email" ? "enters" : trigger === "leaves" || trigger === "stays" ? trigger : "enters") as ColumnAutomationTrigger,
         amount: Math.min(COLUMN_AUTOMATION_MAX_AMOUNT, Math.max(1, Math.round(Number(row.amount) || 1))),
         unit: (COLUMN_AUTOMATION_UNITS.some((option) => option.value === unit) ? unit : "days") as ColumnAutomationUnit,
+        // (Only a "has been in" one repeats.)
+        repeat: (trigger === "stays" && (action === "notify" || action === "email") && COLUMN_AUTOMATION_REPEATS.some((option) => option.value === str(row.repeat))
+          ? str(row.repeat)
+          : "none") as ColumnAutomationRepeat,
         notifyUids: Array.isArray(row.notifyUids) ? Array.from(new Set(row.notifyUids.map(str).filter(Boolean))) : [],
         notifyRoleIds: Array.isArray(row.notifyRoleIds) ? Array.from(new Set(row.notifyRoleIds.map(automationRoleKey).filter(Boolean))) : [],
         moveToStatus: str(row.moveToStatus),
@@ -610,6 +619,23 @@ export function readyWaitingColumnAutomations(
 export function columnAutomationStayMs(automation: Pick<ColumnAutomation, "amount" | "unit">): number {
   const unit = COLUMN_AUTOMATION_UNITS.find((option) => option.value === automation.unit) ?? COLUMN_AUTOMATION_UNITS[1];
   return automation.amount * unit.ms;
+}
+
+// Repeating a "has been in" one: how often, as its dropdown says it and as its sentence does, and how long that is.
+export const COLUMN_AUTOMATION_REPEATS: readonly { value: ColumnAutomationRepeat; label: string; every: string; ms: number }[] = [
+  { value: "none", label: "Don't repeat", every: "", ms: 0 },
+  { value: "daily", label: "Repeat daily", every: "day", ms: 24 * HOUR_MS },
+  { value: "weekly", label: "Repeat weekly", every: "week", ms: 7 * 24 * HOUR_MS },
+  { value: "monthly", label: "Repeat monthly", every: "month", ms: 30 * 24 * HOUR_MS },
+  { value: "yearly", label: "Repeat yearly", every: "year", ms: 365 * 24 * HOUR_MS },
+];
+export function columnAutomationRepeatMs(repeat: ColumnAutomationRepeat | undefined): number {
+  return COLUMN_AUTOMATION_REPEATS.find((option) => option.value === repeat)?.ms ?? 0;
+}
+// ", then every week while it's still there" — "" for one that doesn't repeat.
+export function columnAutomationRepeatPhrase(repeat: ColumnAutomationRepeat | undefined): string {
+  const every = COLUMN_AUTOMATION_REPEATS.find((option) => option.value === repeat)?.every;
+  return every ? `, then every ${every} while it's still there` : "";
 }
 
 export function columnAutomationDurationLabel(automation: Pick<ColumnAutomation, "amount" | "unit">): string {

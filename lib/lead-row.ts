@@ -1,5 +1,6 @@
 import type { CompanyLeadRow, LeadImageItem, LeadNote } from "@/lib/firestore-data";
 import type { ProjectChecklist } from "@/lib/types";
+import { normalizeLeadStatusHistory } from "@/lib/time-in-status";
 
 // A lead as the app works with it, from its Firestore document (companies/{companyId}/leads/{leadId}) — shared by
 // /api/leads (server) and the Leads page's own direct reads (lib/firestore-data.ts), so the two always agree.
@@ -155,6 +156,7 @@ export function buildLeadRow(
     source: toStr(data.source) || "zapier-form",
     status: toStr(data.status) || "New",
     statusChangedAtIso: leadIsoString(data.statusChangedAtIso, "") || undefined,
+    statusHistory: normalizeLeadStatusHistory(data.statusHistory),
     assignedToUid: toStr(data.assignedToUid),
     assignedToName: toStr(data.assignedToName || data.assignedTo),
     assignedTo: toStr(data.assignedTo || data.assignedToName),

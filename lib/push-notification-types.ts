@@ -1,6 +1,7 @@
 import { notificationGroupPhrase, notificationWords } from "@/lib/notification-messages";
 import { WHATS_NEW_URL_PARAM } from "@/lib/update-notes-utils";
 import { quoteDiscountRequestUrl } from "@/lib/quote-discount";
+import { COMPANY_BACKUP_NOTIFICATION_TYPE, COMPANY_BACKUP_PUSH_URL } from "@/lib/company-backup-schedule";
 
 // The kinds of notification CutSmart puts in the bell's Notifications list — each one can also go to
 // the user's phone/desktop (web push: lib/push-client.ts, lib/push-server.ts), and each user picks which
@@ -104,6 +105,12 @@ export const PUSH_NOTIFICATION_CATEGORIES: readonly PushNotificationCategory[] =
       { type: "app_version", label: "New versions", description: "CutSmart has been updated." },
       { type: "role_change", label: "Role changes", description: "Your role in the company changes." },
       { type: "access_code_used", label: "Access code used", description: "Someone joins the company with an access code you made." },
+      {
+        type: COMPANY_BACKUP_NOTIFICATION_TYPE,
+        label: "Backup reminders",
+        description:
+          "It's time to download the company's backup (owners and admins, as often as Company Settings › Backup & Output says) — download it right from the notification. Turned off, you won't be reminded at all.",
+      },
       { type: OTHER_PUSH_NOTIFICATION_TYPE, label: "Everything else", description: "Any other notification." },
     ],
   },
@@ -181,6 +188,8 @@ export function pushNotificationUrl(input: {
   if (String(input.type ?? "") === "calendar_reminder" && eventId) return `/calendar?event=${encodeURIComponent(eventId)}`;
   const projectId = String(input.projectId ?? "").trim();
   if (String(input.type ?? "") === "access_code_used") return "/company-settings?section=staff";
+  // A backup reminder: Backup & Output, with the backup pop-up open.
+  if (String(input.type ?? "") === COMPANY_BACKUP_NOTIFICATION_TYPE) return COMPANY_BACKUP_PUSH_URL;
   const unlockRequesterUid = String(input.unlockRequesterUid ?? "").trim();
   if (projectId && unlockRequesterUid) return productionUnlockRequestUrl(projectId, unlockRequesterUid);
   // A discount to answer (a request, or a counter offer): its project, with the box to answer it.

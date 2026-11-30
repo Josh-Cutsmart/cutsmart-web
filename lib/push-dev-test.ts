@@ -52,6 +52,7 @@ const SAMPLE_TEXT: Record<string, [string, string]> = {
   // An event's own name, as a real one shows it (not just "Install", which reads like its category).
   calendar_reminder: asSample(notificationText("calendar_reminder", { event: "Benchtop install", project: PROJECT, when: "in 1 hour" })),
   role_change: asSample(notificationText("role_change", { company: "Taylor Joinery", old_role: "Staff", new_role: "Manager" })),
+  company_backup: asSample(notificationText("company_backup", { company: "Taylor Joinery" })),
   other: ["Test notification", "This is how a CutSmart notification looks on this device."],
 };
 

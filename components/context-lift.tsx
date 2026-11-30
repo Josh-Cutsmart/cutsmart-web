@@ -22,6 +22,8 @@ import { useEffect } from "react";
 // Mounted once (app/layout.tsx).
 
 const MENU_SELECTOR = '[role="menu"], [data-hold-menu="true"]';
+// A pop-up over the page — one its menu's item opens (Automate, Edit piece…) goes over it as it slides back down.
+const POPUP_SELECTOR = '[role="dialog"], [aria-modal="true"], .glass-modal-backdrop';
 // A ⋯ button: lucide's Ellipsis / MoreHorizontal (or its upright one) in it, or one marked as such.
 const MORE_BUTTON_ICON_SELECTOR = "svg.lucide-ellipsis, svg.lucide-ellipsis-vertical";
 // Room kept round a menu put off the lifted one: from it, and from the screen's edges.
@@ -34,6 +36,18 @@ const WAIT_FOR_MENU_MS = 400;
 const POLL_MS = 120;
 // How much bigger it comes up.
 const MAGNIFY = 1.04;
+
+// Where something sits among what's on the page's body: the z-index of the outermost box round it that has one (what it's
+// stacked by there), or null when nothing round it does.
+function stackedZ(el: Element): number | null {
+  let found: number | null = null;
+  for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    const z = Number.parseInt(style.zIndex, 10);
+    if (style.position !== "static" && Number.isFinite(z)) found = z;
+  }
+  return found;
+}
 
 // The part of it that can be seen: its box cut down by every box round it that clips (a table scrolled sideways, a list
 // scrolled up), and the screen.
@@ -240,6 +254,9 @@ export function ContextLift() {
       box: LiftBox;
       // (Each menu put off it, watched: put back if its own placing moves it, placed again if it changes size.)
       watchers: Array<MutationObserver | ResizeObserver>;
+      // (The pop-ups already open as it came up — one that opens after is what its menu opened.)
+      popupsBefore: Set<Element>;
+      releaseFrame: number;
     } | null = null;
     // A menu of ours open from a right-click (lifted or not — a drawing's), watched till it's gone; and the click after a
     // press off it, kept from what's under it (clicked off: the menu just closes).
@@ -249,11 +266,22 @@ export function ContextLift() {
 
     const release = () => {
       if (!lifted) return;
-      const { sheet, holder, raised, solid, watchers } = lifted;
+      const { sheet, holder, raised, solid, watchers, popupsBefore, releaseFrame } = lifted;
       lifted = null;
+      if (releaseFrame) cancelAnimationFrame(releaseFrame);
       for (const watcher of watchers) watcher.disconnect();
       for (const item of raised) item.el.style.zIndex = item.z;
       for (const item of solid) item.el.style.backgroundColor = item.background;
+      // A pop-up its menu opened (Automate…): it slides back down under that, as that comes up — not over it.
+      const popupZs = Array.from(document.querySelectorAll(POPUP_SELECTOR))
+        .filter((popup) => !popupsBefore.has(popup))
+        .map(stackedZ)
+        .filter((z): z is number => z !== null && z > 2 && z < SHEET_Z);
+      if (popupZs.length) {
+        const under = Math.min(...popupZs);
+        sheet.style.zIndex = String(under - 2);
+        holder.style.zIndex = String(under - 1);
+      }
       sheet.setAttribute("data-leaving", "true");
       holder.setAttribute("data-leaving", "true");
       // (Once it's slid back down into its place — globals.css.)
@@ -326,12 +354,32 @@ export function ContextLift() {
       }
       const holderLeft = seen.left - (width - seen.width) / 2;
       const holderTop = seen.top - (height - seen.height) / 2;
-      lifted = { sheet, holder, raised, solid, box: { left: holderLeft, top: holderTop, right: holderLeft + width, bottom: holderTop + height }, watchers: [] };
-      // (A menu that opens from it afterwards — a sub-menu beside it — kept clear of the dark too.)
+      lifted = {
+        sheet,
+        holder,
+        raised,
+        solid,
+        box: { left: holderLeft, top: holderTop, right: holderLeft + width, bottom: holderTop + height },
+        watchers: [],
+        popupsBefore: new Set(document.querySelectorAll(POPUP_SELECTOR)),
+        releaseFrame: 0,
+      };
+      // (A menu that opens from it afterwards — a sub-menu beside it — kept clear of the dark too.) And its menu gone — an
+      // item picked, or closed — back down straight away, before the screen's next drawn (not at watchMenu's next look, up
+      // to POLL_MS later): it goes down as whatever the item opened comes up, together. (A frame's wait: a menu that only
+      // swaps for another isn't gone.)
       const current = lifted;
       const later = new MutationObserver(() => {
         if (lifted !== current) return;
-        for (const menu of menusNow()) if (menu instanceof HTMLElement) keepClear(menu, current.solid);
+        const menus = menusNow();
+        for (const menu of menus) if (menu instanceof HTMLElement) keepClear(menu, current.solid);
+        if (menus.length || current.releaseFrame) return;
+        current.releaseFrame = requestAnimationFrame(() => {
+          current.releaseFrame = 0;
+          if (lifted !== current || menusNow().length) return;
+          stopMenuWatch();
+          release();
+        });
       });
       later.observe(document.body, { childList: true, subtree: true });
       current.watchers.push(later);
@@ -391,6 +439,10 @@ export function ContextLift() {
           current.watchers.push(resized);
         }
       }
+    };
+    const stopMenuWatch = () => {
+      window.clearInterval(menuWatch);
+      menuWatch = 0;
     };
     const watchMenu = () => {
       if (menuWatch) return;

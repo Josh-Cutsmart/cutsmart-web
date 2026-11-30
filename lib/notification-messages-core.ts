@@ -92,6 +92,11 @@ export const NOTIFICATION_DEFAULTS = {
   role_change: { title: "Role updated", message: 'Your role in {company} changed from "{old_role}" to "{new_role}".' },
   access_code_used: { title: "Access code used", message: "{person} joined with your access code {code}." },
   "access_code_used.with_label": { title: "Access code used", message: "{person} joined with your access code {code} ({label})." },
+  company_backup: {
+    title: "Time for a backup",
+    message: "It's time to download a backup of everything {company} has in CutSmart.",
+    button_download: "Download backup",
+  },
   group: { mixed_title: "{count} new notifications", more: "and {count} more" },
   group_phrases: {
     project_access: "project shared with you | projects shared with you",
@@ -115,6 +120,7 @@ export const NOTIFICATION_DEFAULTS = {
     app_version: "new version | new versions",
     role_change: "role change | role changes",
     access_code_used: "access code used | access codes used",
+    company_backup: "backup reminder | backup reminders",
     other: "notification | notifications",
   },
 } as const;
