@@ -4,6 +4,7 @@ import { notesToDisplayHtml, plainTextToNotesHtml } from "@/lib/notes-html";
 import { setActiveCompanyFormats } from "@/lib/company-formats";
 import { GlobalSearch } from "@/components/global-search";
 import { CompanyBackupModal } from "@/components/company-backup-modal";
+import { ItemReminderModal } from "@/components/item-reminder-modal";
 import { ViewAsRoleBanner } from "@/components/view-as-role-banner";
 import { useViewAsRole } from "@/lib/view-as-role";
 import { GlassModalHeader } from "@/components/glass-modal-header";
@@ -5644,6 +5645,8 @@ export function AppShell({
       <GlobalSearch pages={visibleTopNav} canOpenSettings={canAccessCompanySettings} />
       {/* The company's backup — Company Settings › Backup & Output, or its reminder's "Download backup" (components/company-backup-modal.tsx). */}
       <CompanyBackupModal />
+      {/* Remind me — a reminder on a project or lead, for whoever sets it (components/item-reminder-modal.tsx). */}
+      <ItemReminderModal />
       {/* An owner or admin viewing the app as a role: its banner, with Exit. */}
       <ViewAsRoleBanner />
       {shouldRenderLogoutConfirmModal && createPortal(

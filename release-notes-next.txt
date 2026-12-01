@@ -1,4 +1,22 @@
 Version: v0.6.4
 
 whatsNew: [
+<u><b>Reminders</b></u>
+<ul>
+<li>Remind me: set yourself a reminder on any project or lead — from a project's right-click or ⋯ menu, the project page, or a lead's pop-up</li>
+<li>Pick In 1 hour, Tomorrow 9am, Next Monday 9am, In a week or In a month, or any date and time</li>
+<li>Switch on where it reaches you — in the app and on your phone, and by email — and whether it repeats daily, weekly, monthly or yearly, with a note if you like</li>
+<li>When it's due it says the project or lead and how long it's been in its column, and tapping it takes you straight there</li>
+<li>Only you get your reminders, and a card with one shows when it's due — tap that to change it or take it off</li>
+</ul>
+<u><b>Leads</b></u>
+<ul>
+<li>A lead's buttons — Archive, Photos, Remind me, who it's assigned to and Convert to project — now sit in their own toolbar under its pop-up, in one row (along its bottom on a phone), with Archive in solid red as it is on a project</li>
+<li>Create Project in a lead's pop-up is now Convert to project</li>
+<li>Right-click a lead's card or list row for its quick actions, the same menu as the Dashboard's — Open, Remind me, Move, Convert to Project, Assign User, Photos and Archive</li>
+</ul>
+<u><b>Everywhere</b></u>
+<ul>
+<li>The Remind me, Backup and Print pop-ups' wording is in the normal text colour instead of grey</li>
+</ul>
 ]

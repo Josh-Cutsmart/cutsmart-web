@@ -1583,6 +1583,8 @@ export interface UserNotificationRow {
   read: boolean;
   createdAtIso: string;
   projectId?: string;
+  // A reminder someone set on a lead (lib/item-reminders.ts): which lead.
+  leadId?: string;
   companyId?: string;
   // A calendar reminder's event.
   eventId?: string;
@@ -7006,6 +7008,7 @@ function userNotificationFromDoc(docSnap: QueryDocumentSnapshot): UserNotificati
     read: Boolean(data.read),
     createdAtIso: toIsoString(data.createdAtIso ?? data.createdAt, ""),
     projectId: String(data.projectId ?? "").trim() || undefined,
+    leadId: String(data.leadId ?? "").trim() || undefined,
     companyId: String(data.companyId ?? "").trim() || undefined,
     eventId: String(data.eventId ?? "").trim() || undefined,
     snoozedUntilIso: String(data.snoozedUntilIso ?? "").trim() || undefined,

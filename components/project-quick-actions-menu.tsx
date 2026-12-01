@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
-import { Archive, ArrowRightLeft, Check, ChevronLeft, ChevronRight, ExternalLink, Factory, Lock, PencilRuler, Plus, ShieldCheck, Tag, UserCheck, X } from "lucide-react";
+import { AlarmClock, Archive, ArrowRightLeft, Check, ChevronLeft, ChevronRight, ExternalLink, Factory, Lock, PencilRuler, Plus, ShieldCheck, Tag, UserCheck, X } from "lucide-react";
 import { GLASS_MENU_CLASS, GLASS_MENU_ROW_CLASS, GLASS_MENU_STYLE } from "@/components/glass-dropdown";
 import { GlassModalHeader } from "@/components/glass-modal-header";
 import { ProjectAccessModal } from "@/components/project-access-modal";
@@ -38,6 +38,7 @@ import { swallowNextClick } from "@/lib/swallow-dismiss-click";
 import { useGlassModalPopOrigin, type GlassModalOrigin } from "@/lib/use-glass-modal-pop-origin";
 import { hasPermissionKey, isOwnerOrAdmin, useCompanyAccess } from "@/lib/use-company-access";
 import type { Project } from "@/lib/types";
+import { openItemReminder } from "@/lib/item-reminders";
 
 // A project's quick actions: right-click one of the Dashboard's cards (or list rows), or a project's tab in the top bar, and
 // a glass menu opens at the pointer — Open, Open Design, Open Production, then Move ›, Change Assigned › and Edit Tags ›
@@ -597,6 +598,22 @@ function QuickActionsPopup({
       {row({ icon: <ExternalLink size={14} />, label: "Open", onClick: open })}
       {access.design ? row({ icon: <PencilRuler size={14} />, label: "Open Design", onClick: () => openTab("sales") }) : null}
       {access.production ? row({ icon: <Factory size={14} />, label: "Open Production", onClick: () => openTab("production") }) : null}
+      {/* A reminder about it, for yourself (components/item-reminder-modal.tsx). */}
+      {row({
+        icon: <AlarmClock size={14} />,
+        label: "Remind me…",
+        onClick: (event) => {
+          // (Out of its row, as View Access's pop-up — the row's gone as the menu closes, so where it was.)
+          const rect = event.currentTarget.getBoundingClientRect();
+          onClose();
+          openItemReminder({
+            board: "projects",
+            itemId: target.id,
+            itemName: String(target.name || ""),
+            origin: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+          });
+        },
+      })}
       {access.move || access.assign || access.tags || access.viewAccess ? <MenuDivider /> : null}
       {access.move ? row({ icon: <ArrowRightLeft size={14} />, label: "Move", sub: true, onClick: () => slideTo("move") }) : null}
       {access.assign ? row({ icon: <UserCheck size={14} />, label: "Change Assigned", sub: true, onClick: () => slideTo("assign") }) : null}

@@ -52,6 +52,9 @@
 #
 # Several together
 #   {count}        How many                                        3
+#
+# Your reminders
+#   {note}         The note written on a reminder                  Call about the benchtop
 
 
 # ---------- PROJECTS ----------
@@ -350,6 +353,20 @@ message: It's time to download a backup of everything {company} has in CutSmart.
 button_download: Download backup
 
 
+# ---------- YOUR REMINDERS ----------
+
+# A reminder someone set on a project or lead for themselves ("Remind me…"), when it's due. {name} is the project or lead,
+# {column} the column it's in now and {time} how long it's been there.
+[item_reminder]
+title: Reminder: {name}
+message: In {column} for {time}.
+
+# The reminder has a note.
+[item_reminder.with_note]
+title: Reminder: {name}
+message: In {column} for {time}. {note}
+
+
 # ---------- SEVERAL TOGETHER ----------
 
 # When several are sent as one. Used by "Time between notifications", events due at the same moment, and ones that reach a
@@ -379,4 +396,5 @@ app_version: new version | new versions
 role_change: role change | role changes
 access_code_used: access code used | access codes used
 company_backup: backup reminder | backup reminders
+item_reminder: reminder | reminders
 other: notification | notifications

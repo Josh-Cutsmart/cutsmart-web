@@ -165,7 +165,7 @@ export function CompanyBackupModal() {
             </p>
           ) : (
             <>
-              <p className="mb-3 text-[12.5px] font-medium" style={{ color: "var(--text-muted)" }}>
+              <p className="mb-3 text-[12.5px] font-medium" style={{ color: "var(--text-main)" }}>
                 Everything picked goes into one .zip, in folders laid out as CutSmart is — each project with its Design and Production
                 parts. Keep it somewhere safe: it has your clients&apos; details in it.
               </p>
@@ -189,7 +189,7 @@ export function CompanyBackupModal() {
                         <span className="block text-[13px] font-medium" style={{ color: "var(--text-main)" }}>
                           {section.label}
                         </span>
-                        <span className="mt-[2px] block text-[12px]" style={{ color: "var(--text-muted)" }}>
+                        <span className="mt-[2px] block text-[12px] font-medium" style={{ color: "var(--text-main)" }}>
                           {section.description}
                         </span>
                       </span>
@@ -221,7 +221,7 @@ export function CompanyBackupModal() {
                   {outcome.summary}
                 </p>
               ) : (
-                <p className="text-[12.5px] font-medium" style={{ color: "var(--text-muted)" }}>
+                <p className="text-[12.5px] font-medium" style={{ color: "var(--text-main)" }}>
                   It can take a minute for a company with lots of projects.
                 </p>
               )}

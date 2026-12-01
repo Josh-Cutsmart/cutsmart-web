@@ -2,6 +2,7 @@ import { notificationGroupPhrase, notificationWords } from "@/lib/notification-m
 import { WHATS_NEW_URL_PARAM } from "@/lib/update-notes-utils";
 import { quoteDiscountRequestUrl } from "@/lib/quote-discount";
 import { COMPANY_BACKUP_NOTIFICATION_TYPE, COMPANY_BACKUP_PUSH_URL } from "@/lib/company-backup-schedule";
+import { ITEM_REMINDER_NOTIFICATION_TYPE } from "@/lib/item-reminders";
 
 // The kinds of notification CutSmart puts in the bell's Notifications list — each one can also go to
 // the user's phone/desktop (web push: lib/push-client.ts, lib/push-server.ts), and each user picks which
@@ -196,7 +197,10 @@ export function pushNotificationUrl(input: {
   const discountRequestId = String(input.discountRequestId ?? "").trim();
   if (projectId && discountRequestId) return quoteDiscountRequestUrl(projectId, discountRequestId);
   if (projectId) return `/projects/${encodeURIComponent(projectId)}`;
-  if (String(input.leadId ?? "").trim() || String(input.type ?? "").startsWith("lead_")) return "/leads";
+  // A reminder someone set on a lead: that lead, opened.
+  const leadId = String(input.leadId ?? "").trim();
+  if (leadId && String(input.type ?? "") === ITEM_REMINDER_NOTIFICATION_TYPE) return `/leads?lead=${encodeURIComponent(leadId)}`;
+  if (leadId || String(input.type ?? "").startsWith("lead_")) return "/leads";
   if (String(input.type ?? "") === "app_version") {
     return `/dashboard?${WHATS_NEW_URL_PARAM}=${encodeURIComponent(notificationAppVersion(input))}`;
   }

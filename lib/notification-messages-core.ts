@@ -92,6 +92,8 @@ export const NOTIFICATION_DEFAULTS = {
   role_change: { title: "Role updated", message: 'Your role in {company} changed from "{old_role}" to "{new_role}".' },
   access_code_used: { title: "Access code used", message: "{person} joined with your access code {code}." },
   "access_code_used.with_label": { title: "Access code used", message: "{person} joined with your access code {code} ({label})." },
+  item_reminder: { title: "Reminder: {name}", message: "In {column} for {time}." },
+  "item_reminder.with_note": { title: "Reminder: {name}", message: "In {column} for {time}. {note}" },
   company_backup: {
     title: "Time for a backup",
     message: "It's time to download a backup of everything {company} has in CutSmart.",
@@ -121,6 +123,7 @@ export const NOTIFICATION_DEFAULTS = {
     role_change: "role change | role changes",
     access_code_used: "access code used | access codes used",
     company_backup: "backup reminder | backup reminders",
+    item_reminder: "reminder | reminders",
     other: "notification | notifications",
   },
 } as const;

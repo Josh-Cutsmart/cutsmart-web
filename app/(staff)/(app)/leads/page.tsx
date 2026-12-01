@@ -125,6 +125,9 @@ import { clusterPins, computeSpreadPositions, findClusterContainingPin } from "@
 import { hasPermissionKey, isOwnerOrAdmin, useCompanyAccess } from "@/lib/use-company-access";
 import { Skeleton, SkeletonBoard, SkeletonGroup, SkeletonRows } from "@/components/skeleton";
 import { EmptyState } from "@/components/empty-state";
+import { ItemReminderButton, ItemReminderChip } from "@/components/item-reminder-modal";
+import { LeadQuickActionsMenu, leadQuickActionsAttrs, useLeadQuickActionsRequest } from "@/components/lead-quick-actions-menu";
+import { openItemReminder } from "@/lib/item-reminders";
 import { formatTimeSpan, leadStatusTimes, leadTimeInCurrentStatusMs, nextLeadStatusHistory } from "@/lib/time-in-status";
 
 const SAMPLE_LEADS_STORAGE_KEY_PREFIX = "cutsmart_sample_leads:";
@@ -726,6 +729,8 @@ export default function LeadsPage() {
   // header (components/column-automations.tsx). Its columns, for where a move can go.
   const automationColumns = useMemo(() => leadStatusRows.map((row) => ({ status: row.name, subStage: "", color: row.color })), [leadStatusRows]);
   const columnAutomation = useColumnAutomations("leads", automationColumns);
+  // A lead's right-click menu (components/lead-quick-actions-menu.tsx): its toolbar's actions, on a card or list row.
+  const leadQuickActions = useLeadQuickActionsRequest();
   const [fieldLayout, setFieldLayout] = useState<LeadFieldLayoutRow[]>([]);
   const [selectedLeadId, setSelectedLeadId] = useState("");
   const [detailLoadingLeadId, setDetailLoadingLeadId] = useState("");
@@ -1618,6 +1623,17 @@ export default function LeadsPage() {
     () => getLeadById(leadImagesLeadId),
     [getLeadById, leadImagesLeadId],
   );
+  // The lead a right-click menu is open for (components/lead-quick-actions-menu.tsx) — null once it's gone.
+  const quickActionsLeadRow = leadQuickActions.request ? getLeadById(leadQuickActions.request.leadId) : null;
+  const quickActionsMenuLead = quickActionsLeadRow
+    ? {
+        id: quickActionsLeadRow.id,
+        name: leadClientName(getLeadDynamicFields(quickActionsLeadRow), fieldLayoutForLead(quickActionsLeadRow)) || quickActionsLeadRow.name || "",
+        status: String(quickActionsLeadRow.status || "New"),
+        assignedUid: String(quickActionsLeadRow.assignedToUid || "").trim(),
+        photoCount: normalizeLeadImageItems(quickActionsLeadRow).length,
+      }
+    : null;
   const lastLeadImagesLeadRef = useRef<CompanyLeadRow | null>(null);
   if (leadImagesLead) lastLeadImagesLeadRef.current = leadImagesLead;
   const displayLeadImagesLead = leadImagesLead ?? lastLeadImagesLeadRef.current;
@@ -2898,12 +2914,14 @@ export default function LeadsPage() {
     }
   }, [assignLeadId, closeAssignLeadModal, leads]);
 
-  const handleAssignLead = async () => {
-    if (!assignLead || !assignSelectedUid || assigningLeadId || !isUserVerified) return;
-    const member = companyMembers.find((item) => item.uid === assignSelectedUid);
-    if (!member) return;
+  // Assigns a lead to one of the staff — the Assign pop-up's Assign, or a lead's right-click menu's Assign User. True once
+  // it's saved.
+  const assignLeadToMember = async (assignLead: CompanyLeadRow, uid: string): Promise<boolean> => {
+    if (!uid || assigningLeadId || !isUserVerified) return false;
+    const member = companyMembers.find((item) => item.uid === uid);
+    if (!member) return false;
     const assignedName = String(member.displayName || member.email || "").trim();
-    if (!assignedName) return;
+    if (!assignedName) return false;
     const updatedAtIso = new Date().toISOString();
     setAssigningLeadId(assignLead.id);
     if (isTemporarySampleLead(assignLead)) {
@@ -2922,8 +2940,7 @@ export default function LeadsPage() {
         return canViewOtherLeads ? nextRows : nextRows.filter((row) => String(row.assignedToUid || "").trim() === currentUserUid);
       });
       setAssigningLeadId("");
-      closeAssignLeadModal();
-      return;
+      return true;
     }
     const response = await authorizedFetch("/api/leads", {
       method: "PATCH",
@@ -2950,10 +2967,15 @@ export default function LeadsPage() {
           ? { ...prev, [assignLead.id]: { ...prev[assignLead.id], assignedToUid: member.uid, assignedToName: assignedName, assignedTo: assignedName, updatedAtIso } }
           : prev,
       );
-      closeAssignLeadModal();
       void loadLeads(assignLead.companyId);
     }
     setAssigningLeadId("");
+    return Boolean(response?.ok);
+  };
+
+  const handleAssignLead = async () => {
+    if (!assignLead || !assignSelectedUid) return;
+    if (await assignLeadToMember(assignLead, assignSelectedUid)) closeAssignLeadModal();
   };
 
   const createLeadForm = leadForms.find((form) => form.id === createLeadFormId) ?? leadForms[0] ?? null;
@@ -3864,6 +3886,7 @@ export default function LeadsPage() {
         key={lead.id}
         role="button"
         tabIndex={0}
+        {...(options?.preview ? null : { ...leadQuickActionsAttrs(lead.id), "data-context-lift": "true" })}
         draggable={draggable}
         onDragStart={draggable ? (e) => onLeadBoardCardDragStart(e, lead) : undefined}
         onDragEnd={draggable ? onLeadBoardCardDragEnd : undefined}
@@ -4013,15 +4036,25 @@ export default function LeadsPage() {
                   </span>
                 </div>
               ) : <span />}
-              {photoCount > 0 ? (
-                <span
-                  className="inline-flex items-center gap-1 rounded-full border px-2 py-[2px] text-[10px] font-bold"
+              <span className="flex shrink-0 items-center gap-1.5">
+                {/* A reminder you've set on it: when it's due (components/item-reminder-modal.tsx). */}
+                <ItemReminderChip
+                  board="leads"
+                  itemId={lead.id}
+                  itemName={displayName}
+                  className="border py-[2px]"
                   style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: boardMutedColor }}
-                >
-                  <ImagePlus size={11} />
-                  {photoCount}
-                </span>
-              ) : null}
+                />
+                {photoCount > 0 ? (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full border px-2 py-[2px] text-[10px] font-bold"
+                    style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: boardMutedColor }}
+                  >
+                    <ImagePlus size={11} />
+                    {photoCount}
+                  </span>
+                ) : null}
+              </span>
             </div>
           </>
         )}
@@ -4396,6 +4429,85 @@ export default function LeadsPage() {
     const leadNotes = (leads.find((row) => row.id === lead.id) ?? renderLead).notes ?? [];
     const leadChecklists = leadChecklistsOf(renderLead);
     const popupTint = leadPopupTintStyle(String(leadStatusPillStyle(lead.status || "New").backgroundColor || companyThemeColor));
+    // Its buttons: Archive (solid red — it takes the lead off the board), then Photos, Remind me, who it's assigned to, and
+    // Convert to project — in their own toolbar under the pop-up, in one row (a phone: along the pop-up's bottom).
+    const leadActionButtons = (
+      <>
+          <button
+            type="button"
+            onClick={(e) => {
+              deleteConfirmModalOriginElRef.current = e.currentTarget;
+              setDeleteConfirmModalOrigin(captureGlassModalOrigin(e));
+              setConfirmDeleteLeadId(lead.id);
+            }}
+            // Solid red, in the glass shine (lib/glass-shine.ts) — as the project page's Archive.
+            className="glass-shine mr-auto inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-semibold text-white transition hover:brightness-105"
+            style={glassShineStyle("#EF4444")}
+          >
+            <Trash2 size={13} />
+            Archive
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              leadImagesModalOriginElRef.current = e.currentTarget;
+              setLeadImagesModalOrigin(captureGlassModalOrigin(e));
+              setLeadImagesLeadId(lead.id);
+              setLeadImagesDragActive(false);
+            }}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-semibold transition hover:brightness-95"
+            style={{ ...LEAD_POPUP_BOX_STYLE, color: "var(--text-main)" }}
+          >
+            <ImagePlus size={13} />
+            Photos ({Array.isArray(renderLead.imageUrls) ? renderLead.imageUrls.length : 0})
+          </button>
+          {/* A reminder about it, for yourself — or, with one set, when it's due (components/item-reminder-modal.tsx). */}
+          <ItemReminderButton
+            board="leads"
+            itemId={lead.id}
+            itemName={leadClientName(getLeadDynamicFields(renderLead), fieldLayoutForLead(renderLead)) || renderLead.name || renderLead.email || "This lead"}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-semibold transition hover:brightness-95"
+            style={{ ...LEAD_POPUP_BOX_STYLE, color: "var(--text-main)" }}
+          />
+          <button
+            type="button"
+            onClick={(e) => {
+              assignModalOriginElRef.current = e.currentTarget;
+              setAssignModalOrigin(captureGlassModalOrigin(e));
+              openAssignLeadModal(renderLead);
+            }}
+            title={assignedLabel ? `Assigned to ${assignedLabel} — change` : "Assign it to someone"}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-semibold transition hover:brightness-95"
+            style={{ ...LEAD_POPUP_BOX_STYLE, color: "var(--text-main)" }}
+          >
+            {assignedLabel ? (
+              <>
+                <span
+                  className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white"
+                  style={{ backgroundColor: assignedColor }}
+                >
+                  {assignedInitials || "U"}
+                </span>
+                <span className="max-w-[100px] truncate">{assignedLabel}</span>
+              </>
+            ) : (
+              "Assign"
+            )}
+          </button>
+          {/* (Only for a role that can create projects — Company Settings › Roles.) */}
+          {canCreateProject ? (
+            <button
+              type="button"
+              onClick={() => void handleCreateProjectFromLead(renderLead)}
+              className="glass-shine inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-semibold text-white transition hover:brightness-105"
+              style={glassShineStyle("var(--brand)")}
+            >
+              <Plus size={14} strokeWidth={2.5} />
+              Convert to project
+            </button>
+          ) : null}
+      </>
+    );
     return createPortal(
       <div
         className="glass-modal-backdrop fixed inset-0 z-[230] flex items-center justify-center px-4 py-4 max-sm:p-0"
@@ -4409,8 +4521,9 @@ export default function LeadsPage() {
         <div
           ref={leadDetailModalPanelRef}
           onClick={(e) => e.stopPropagation()}
-          className="flex items-stretch gap-3"
+          className="flex flex-col items-center gap-3"
         >
+        <div className="flex items-stretch gap-3">
         {/* Its Checklists: as tall as the pop-up (at least 440px), scrolling inside. */}
         <aside className="glass-modal-panel relative isolate hidden min-h-[440px] w-[320px] shrink-0 overflow-hidden xl:block" aria-label="Lead checklists">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={popupTint} />
@@ -4720,73 +4833,10 @@ export default function LeadsPage() {
               {renderLeadNotes(renderLead, leadNotes, "inline")}
             </div>
           </div>
-          {/* Its buttons along the bottom, under its fields: Archive on its own at the left (red outline — it takes the lead
-              off the board), then Photos, who it's assigned to, and Create Project at the right. */}
-          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t px-5 py-4" style={{ borderTopColor: "var(--glass-border)" }}>
-            <button
-              type="button"
-              onClick={(e) => {
-                deleteConfirmModalOriginElRef.current = e.currentTarget;
-                setDeleteConfirmModalOrigin(captureGlassModalOrigin(e));
-                setConfirmDeleteLeadId(lead.id);
-              }}
-              className="mr-auto inline-flex h-9 items-center justify-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-semibold transition hover:bg-[var(--danger-soft)]"
-              style={{ borderColor: "color-mix(in srgb, var(--danger) 45%, var(--glass-border))", color: "var(--danger-strong)", backgroundColor: "transparent" }}
-            >
-              <Trash2 size={13} />
-              Archive
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                leadImagesModalOriginElRef.current = e.currentTarget;
-                setLeadImagesModalOrigin(captureGlassModalOrigin(e));
-                setLeadImagesLeadId(lead.id);
-                setLeadImagesDragActive(false);
-              }}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-semibold transition hover:brightness-95"
-              style={{ ...LEAD_POPUP_BOX_STYLE, color: "var(--text-main)" }}
-            >
-              <ImagePlus size={13} />
-              Photos ({Array.isArray(renderLead.imageUrls) ? renderLead.imageUrls.length : 0})
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                assignModalOriginElRef.current = e.currentTarget;
-                setAssignModalOrigin(captureGlassModalOrigin(e));
-                openAssignLeadModal(renderLead);
-              }}
-              title={assignedLabel ? `Assigned to ${assignedLabel} — change` : "Assign it to someone"}
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border px-3.5 text-[12.5px] font-semibold transition hover:brightness-95"
-              style={{ ...LEAD_POPUP_BOX_STYLE, color: "var(--text-main)" }}
-            >
-              {assignedLabel ? (
-                <>
-                  <span
-                    className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white"
-                    style={{ backgroundColor: assignedColor }}
-                  >
-                    {assignedInitials || "U"}
-                  </span>
-                  <span className="max-w-[100px] truncate">{assignedLabel}</span>
-                </>
-              ) : (
-                "Assign"
-              )}
-            </button>
-            {/* (Only for a role that can create projects — Company Settings › Roles.) */}
-            {canCreateProject ? (
-              <button
-                type="button"
-                onClick={() => void handleCreateProjectFromLead(renderLead)}
-                className="glass-shine inline-flex h-9 items-center justify-center gap-1.5 rounded-full px-4 text-[12.5px] font-semibold text-white transition hover:brightness-105"
-                style={glassShineStyle("var(--brand)")}
-              >
-                <Plus size={14} strokeWidth={2.5} />
-                Create Project
-              </button>
-            ) : null}
+          {/* A phone (the pop-up's the whole screen): its buttons along its bottom. A bigger screen: their own toolbar, under
+              it (below). */}
+          <div className="flex shrink-0 flex-wrap items-center gap-2 border-t px-5 py-4 sm:hidden" style={{ borderTopColor: "var(--glass-border)" }}>
+            {leadActionButtons}
           </div>
         </div>
         {/* Its Notes: as tall as the pop-up (at least 440px), its notes scrolling inside. */}
@@ -4794,6 +4844,21 @@ export default function LeadsPage() {
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={popupTint} />
           {renderLeadNotes(renderLead, leadNotes, "side")}
         </aside>
+        </div>
+        {/* Its buttons, in their own toolbar under it — the pop-ups' glass, washed in its status's colour — in one row. */}
+        <div
+          className="relative isolate hidden max-w-[96vw] flex-nowrap items-center gap-2 overflow-x-auto rounded-[20px] border p-2 sm:flex [&>*]:shrink-0"
+          style={{
+            borderColor: "var(--glass-border)",
+            background: "var(--glass-modal-bg)",
+            backdropFilter: "blur(12px) saturate(220%)",
+            WebkitBackdropFilter: "blur(12px) saturate(220%)",
+            boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.55), var(--shadow-glass), 0 24px 60px rgba(15, 23, 42, 0.25)",
+          }}
+        >
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={popupTint} />
+          {leadActionButtons}
+        </div>
         </div>
       </div>,
       document.body,
@@ -5399,6 +5464,7 @@ export default function LeadsPage() {
                           return (
                             <tr
                               key={lead.id}
+                              {...leadQuickActionsAttrs(lead.id)}
                               className="cursor-pointer transition-colors"
                               style={fadedRowLineStyle(themeMode === "dark" ? "var(--glass-border)" : leadsListPalette.border, rowBg)}
                               onMouseEnter={() => setHoveredLeadRowId(lead.id)}
@@ -7319,6 +7385,57 @@ export default function LeadsPage() {
             showPrevNext={leadImageUrls.length > 1}
           />
         ) : null}
+        {/* A lead's right-click menu: what its pop-up's toolbar does, without opening it. */}
+        <LeadQuickActionsMenu
+          request={leadQuickActions.request}
+          onClose={leadQuickActions.close}
+          lead={quickActionsMenuLead}
+          statuses={leadStatusOptions.map((option) => ({ name: option, color: String(leadStatusPillStyle(option).backgroundColor || "") }))}
+          members={companyMembers.map((member) => ({
+            uid: member.uid,
+            name: String(member.displayName || member.email || "Staff").trim(),
+            color: String(member.badgeColor || member.userColor || companyThemeColor).trim() || companyThemeColor,
+          }))}
+          canConvert={canCreateProject}
+          moving={Boolean(statusUpdatingLeadId)}
+          onOpen={(leadId, source) => {
+            const lead = getLeadById(leadId);
+            if (lead) openLeadFromListRow(source, lead);
+          }}
+          onRemind={(leadId, origin) => {
+            const lead = getLeadById(leadId);
+            if (!lead) return;
+            openItemReminder({
+              board: "leads",
+              itemId: lead.id,
+              itemName: leadClientName(getLeadDynamicFields(lead), fieldLayoutForLead(lead)) || lead.name || lead.email || "This lead",
+              origin,
+            });
+          }}
+          onMove={(leadId, status) => {
+            const lead = getLeadById(leadId);
+            if (lead) void onSelectLeadStatus(lead, status);
+          }}
+          onConvert={(leadId) => {
+            const lead = getLeadById(leadId);
+            if (lead && canCreateProject) void handleCreateProjectFromLead(lead);
+          }}
+          onAssign={(leadId, uid) => {
+            const lead = getLeadById(leadId);
+            if (lead) void assignLeadToMember(lead, uid);
+          }}
+          onPhotos={(leadId, origin) => {
+            leadImagesModalOriginElRef.current = null;
+            setLeadImagesModalOrigin(origin);
+            setLeadImagesLeadId(leadId);
+            setLeadImagesDragActive(false);
+          }}
+          onArchive={(leadId, origin) => {
+            deleteConfirmModalOriginElRef.current = null;
+            setDeleteConfirmModalOrigin(origin);
+            setConfirmDeleteLeadId(leadId);
+          }}
+        />
         {shouldRenderDeleteConfirmModal && typeof document !== "undefined" && createPortal(
           <div className="fixed inset-0 z-[245] flex items-center justify-center px-4">
             <button

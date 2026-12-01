@@ -366,6 +366,8 @@ export async function pushStoredNotification(
   uid: string,
   notificationId: string,
   siteOrigin: string,
+  // skipChoices: one they asked for themselves (a reminder they set) — it goes whatever their choices for that kind are.
+  options?: { skipChoices?: boolean },
 ): Promise<PushSendResult & { skipped?: string }> {
   const empty = { sent: 0, removed: 0, failed: 0 };
   if (!adminDb) return { ...empty, reason: "no-database" };
@@ -389,7 +391,7 @@ export async function pushStoredNotification(
       // (Held for the time between notifications, it goes out in a group with this line.)
       ...(String(claimed.groupLine || "").trim() ? { groupLine: String(claimed.groupLine).trim() } : {}),
     },
-    { type: String(claimed.type || ""), siteOrigin },
+    { type: String(claimed.type || ""), siteOrigin, skipChoices: options?.skipChoices },
   );
   // How it went, kept on the notification — how many devices took it, and why any didn't (no devices, switched
   // off, held for the time between notifications, or a push service's refusal) — so a missing one can be traced.
@@ -420,6 +422,7 @@ export async function addNotificationAndPush(
   uid: string,
   fields: { title: string; message: string; type: string; projectId?: string; leadId?: string; companyId?: string; appVersion?: string },
   siteOrigin: string,
+  options?: { skipChoices?: boolean },
 ): Promise<void> {
   if (!adminDb || !uid) return;
   try {
@@ -436,7 +439,7 @@ export async function addNotificationAndPush(
       createdAt: new Date(nowIso),
       createdAtIso: nowIso,
     });
-    await pushStoredNotification(uid, ref.id, siteOrigin);
+    await pushStoredNotification(uid, ref.id, siteOrigin, options);
   } catch (error) {
     console.error("[addNotificationAndPush] failed:", error);
   }

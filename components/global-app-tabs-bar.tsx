@@ -41,10 +41,11 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { requestNotificationReminderPush } from "@/lib/push-client";
-import { GLOBAL_SEARCH_OPEN_EVENT } from "@/lib/global-search";
+import { GLOBAL_SEARCH_OPEN_EVENT, OPEN_LEAD_EVENT } from "@/lib/global-search";
 import { notificationAppVersion, PUSH_NOTIFICATION_CATEGORIES, pushNotificationCategoryOf } from "@/lib/push-notification-types";
 import { glassShineStyle } from "@/lib/glass-shine";
 import { COMPANY_BACKUP_NOTIFICATION_TYPE, openCompanyBackup } from "@/lib/company-backup-schedule";
+import { ITEM_REMINDER_NOTIFICATION_TYPE } from "@/lib/item-reminders";
 import { notificationWords } from "@/lib/notification-messages";
 import { modalCloseButtonClass } from "@/components/settings-ui";
 import { devButtonClass, useDevModeOn } from "@/lib/dev-mode";
@@ -183,6 +184,8 @@ const NOTIF_TYPE_ICONS: Record<string, LucideIcon> = {
   access_code_used: KeyRound,
   // Company Settings > Backup & Output
   [COMPANY_BACKUP_NOTIFICATION_TYPE]: DatabaseBackup,
+  // A reminder they set themselves (a project's or lead's Remind me…)
+  [ITEM_REMINDER_NOTIFICATION_TYPE]: AlarmClock,
 };
 // — or, for a kind not listed there, its category's (the same icons as User Settings > Notifications).
 const NOTIF_CATEGORY_ICONS: Record<string, LucideIcon> = {
@@ -235,6 +238,7 @@ const NOTIF_TYPE_COLORS: Record<string, string> = {
   [QUOTE_DISCOUNT_COUNTER_TYPE]: "#F97316",
   app_version: "#6366F1",
   [COMPANY_BACKUP_NOTIFICATION_TYPE]: "#0EA5E9",
+  [ITEM_REMINDER_NOTIFICATION_TYPE]: "#F59E0B",
 };
 const NOTIF_OTHER_COLOR = "#64748B";
 // Its category ("other" for a kind in none), its label, and its colour.
@@ -2028,6 +2032,11 @@ export function GlobalAppTabsBar() {
       router.push("/company-settings?section=staff");
     } else if (row.projectId) {
       router.push(`/projects/${row.projectId}`);
+    } else if (row.type === ITEM_REMINDER_NOTIFICATION_TYPE && row.leadId) {
+      // A reminder on a lead: that lead, opened (the Leads page already open opens it itself, as global search does).
+      const leadId = row.leadId;
+      router.push(`/leads?lead=${encodeURIComponent(leadId)}`);
+      window.setTimeout(() => window.dispatchEvent(new CustomEvent(OPEN_LEAD_EVENT, { detail: leadId })), 0);
     } else if (String(row.type || "").startsWith("lead_")) {
       router.push("/leads");
     }

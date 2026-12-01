@@ -71,6 +71,7 @@ import { hasPermissionKey, isOwnerOrAdmin, useCompanyAccess } from "@/lib/use-co
 import { completedStatusMatcher, isProjectArchived, PROJECTS_ARCHIVED_EVENT, type ProjectsArchivedDetail } from "@/lib/project-archive";
 import { SkeletonBoard, SkeletonCards, SkeletonRows } from "@/components/skeleton";
 import { EmptyState } from "@/components/empty-state";
+import { ItemReminderChip } from "@/components/item-reminder-modal";
 import {
   landingSubStage,
   moveProjectStatus,
@@ -2012,19 +2013,19 @@ export default function DashboardPage() {
             <MoreHorizontal size={17} />
           </button>
         </p>
-        {project.tags.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {project.tags.slice(0, 3).map((tag) => (
-              <span
-                key={tag}
-                className="rounded-[6px] px-1.5 py-[1px] text-[10px] font-medium"
-                style={{ backgroundColor: chipBg, color: cardText }}
-              >
-                {tag}
-              </span>
-            ))}
-          </div>
-        )}
+        {/* Its tags — and, with a reminder you've set on it, when that's due (components/item-reminder-modal.tsx). */}
+        <div className="flex flex-wrap gap-1 empty:hidden">
+          {project.tags.slice(0, 3).map((tag) => (
+            <span
+              key={tag}
+              className="rounded-[6px] px-1.5 py-[1px] text-[10px] font-medium"
+              style={{ backgroundColor: chipBg, color: cardText }}
+            >
+              {tag}
+            </span>
+          ))}
+          <ItemReminderChip board="projects" itemId={project.id} itemName={project.name} style={{ backgroundColor: chipBg, color: cardText }} />
+        </div>
         <div className="flex items-center justify-between gap-2">
           {displayAssigned ? (
             <div className="flex min-w-0 items-center gap-1.5">

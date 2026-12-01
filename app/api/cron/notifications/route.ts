@@ -5,6 +5,7 @@ import { runCalendarReminders } from "@/lib/calendar-reminders-server";
 import { runClientPortalPendingReminders } from "@/lib/client-portal-reminders-server";
 import { runColumnAutomationStays, runScheduledColumnMoves } from "@/lib/column-automations-server";
 import { runBackupReminders } from "@/lib/company-backup-reminders-server";
+import { flushDueItemReminders } from "@/lib/item-reminders-server";
 import { flushDueNotificationReminders, flushDuePushDigests } from "@/lib/push-server";
 
 // The notifications scheduled job — meant to be called every minute or few by a scheduler, with the
@@ -20,7 +21,8 @@ import { flushDueNotificationReminders, flushDuePushDigests } from "@/lib/push-s
 //   (flushDueNotificationReminders in lib/push-server.ts);
 // - a version a Dev user scheduled to publish, once its time comes — made live, added to the changelog and
 //   (if they asked) announced to everyone — and any announcement that didn't finish (lib/app-version-server.ts);
-// - each company's backup reminder, on its day, to its owner and admins (lib/company-backup-reminders-server.ts).
+// - each company's backup reminder, on its day, to its owner and admins (lib/company-backup-reminders-server.ts);
+// - the reminders people set on projects and leads for themselves, once they're due (lib/item-reminders-server.ts).
 
 export const maxDuration = 60;
 
@@ -36,7 +38,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "missing-firebase-admin-config" }, { status: 500 });
   }
   const siteOrigin = new URL(request.url).origin;
-  const [reminders, clientPortal, columnStays, columnMoves, groupsSent, notificationReminders, versions, backups] = await Promise.all([
+  const [reminders, clientPortal, columnStays, columnMoves, groupsSent, notificationReminders, versions, backups, itemReminders] = await Promise.all([
     runCalendarReminders({ siteOrigin }),
     runClientPortalPendingReminders({ siteOrigin }),
     runColumnAutomationStays({ siteOrigin }).catch((error) => {
@@ -60,6 +62,10 @@ export async function GET(request: NextRequest) {
       console.error("[cron/notifications] backup reminders failed:", error);
       return null;
     }),
+    flushDueItemReminders({ siteOrigin }).catch((error) => {
+      console.error("[cron/notifications] item reminders failed:", error);
+      return null;
+    }),
   ]);
-  return NextResponse.json({ ok: true, reminders, clientPortal, columnStays, columnMoves, groupsSent, notificationReminders, versions, backups });
+  return NextResponse.json({ ok: true, reminders, clientPortal, columnStays, columnMoves, groupsSent, notificationReminders, versions, backups, itemReminders });
 }

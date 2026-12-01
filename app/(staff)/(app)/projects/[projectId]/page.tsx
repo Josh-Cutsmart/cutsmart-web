@@ -4,6 +4,7 @@ import { notesToDisplayHtml } from "@/lib/notes-html";
 import { notificationText } from "@/lib/notification-messages";
 import { createContext, Fragment, startTransition, useCallback, useContext, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent, type WheelEvent as ReactWheelEvent, useSyncExternalStore } from "react";
 import { GlassModalHeader } from "@/components/glass-modal-header";
+import { ItemReminderButton } from "@/components/item-reminder-modal";
 import { CopyButton, CopyListButton } from "@/components/copy-button";
 import { glassShineStyle } from "@/lib/glass-shine";
 import { haptic } from "@/lib/haptics";
@@ -49959,7 +49960,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                       >
                         <span className="min-w-0 flex-1">
                           <span className="block text-[13px] font-medium" style={{ color: "var(--text-main)" }}>{option.label}</span>
-                          <span className="mt-[2px] block text-[12px]" style={{ color: "var(--text-muted)" }}>
+                          <span className="mt-[2px] block text-[12px] font-medium" style={{ color: "var(--text-main)" }}>
                             {option.enabled ? option.description : "Nothing available to print yet."}
                           </span>
                         </span>
@@ -67209,6 +67210,14 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                         document.body,
                       )
                     : null}
+                  {/* A reminder about it, for yourself — or, with one set, when it's due (components/item-reminder-modal.tsx). */}
+                  <ItemReminderButton
+                    board="projects"
+                    itemId={project.id}
+                    itemName={project.name || "This project"}
+                    className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold transition hover:brightness-95"
+                    style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
+                  />
                   {/* Not on a project that's already archived — the note beside it offers Restore instead. */}
                   {!isProjectArchived(project) ? (
                     <button
