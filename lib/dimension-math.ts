@@ -53,50 +53,68 @@ export function evaluateDimensionMath(text: string): string | null {
   return String(Math.max(0, Math.round(total * 10) / 10));
 }
 
-// A row's sums kept by field (CutlistRow.sums): only the ones that are whole sums in the boxes that take them.
-export const SUM_FIELDS = ["height", "width", "depth", "quantity"] as const;
-export type SumField = (typeof SUM_FIELDS)[number];
-export function normalizeRowSums(raw: unknown): Partial<Record<SumField, string>> | undefined {
+// A row's sums kept by box (CutlistRow.sums): only the ones that are whole sums, in the boxes that take them — its sizes and
+// quantity, its shelves, each hinge's position ("hinges_up_0"), each drawer's depth ("drawerDepth_B#2"), and a drawer bank's
+// fronts and gaps ("frontHeight_1", "topGap", "betweenGap_0").
+export type RowSums = Record<string, string>;
+const SUM_FIELD =
+  /^(?:height|width|depth|quantity|fixedShelf|adjustableShelf|topGap|betweenGap_\d+|hinges_(?:up|down)_\d+|drawerDepth_[\w.]+#\d+|front(?:Height|Width|Quantity)_\d+)$/;
+export const isSumField = (field: string) => SUM_FIELD.test(field);
+// A box's sum carried on from — its answer gone back to and worked on again ("500-2/4", then "124.5-10"): each of its sums,
+// first to last, kept together as one ("500-2/4;124.5-10"). So many at most, the oldest let go.
+const SUM_JOIN = ";";
+const SUMS_KEPT = 12;
+const sumParts = (sums: string): string[] => sums.split(SUM_JOIN).filter(Boolean);
+const lastSumAnswer = (sums: string): string | null => evaluateDimensionMath(sumParts(sums).pop() ?? "");
+// The number a sum starts from — what's to have been in its box, if it's carrying on — and one put after those before it.
+export const sumStartsFrom = (sum: string): string => /^\d*\.?\d+/.exec(sum)?.[0] ?? "";
+export const sumCarriedOn = (before: string | undefined, sum: string): string =>
+  [...sumParts(before ?? ""), sum].slice(-SUMS_KEPT).join(SUM_JOIN);
+export function normalizeRowSums(raw: unknown): RowSums | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
-  const out: Partial<Record<SumField, string>> = {};
-  for (const field of SUM_FIELDS) {
-    const sum = String((raw as Record<string, unknown>)[field] ?? "").replace(/\s/g, "");
-    if (sum && evaluateDimensionMath(sum) !== null) out[field] = sum;
+  const out: RowSums = {};
+  for (const [field, value] of Object.entries(raw as Record<string, unknown>)) {
+    const sum = sumParts(String(value ?? "").replace(/\s/g, ""));
+    if (sum.length && isSumField(field) && sum.every((part) => evaluateDimensionMath(part) !== null)) out[field] = sum.join(SUM_JOIN);
   }
   return Object.keys(out).length ? out : undefined;
 }
 // The sum that came to what's in a box now — none once the box holds anything else (a quantity's answer to the nearest
 // whole number, as its box takes it).
-export function sumShownFor(sums: Partial<Record<string, string>> | undefined, field: string, value: unknown): string | undefined {
+export function sumShownFor(sums: RowSums | undefined, field: string, value: unknown): string | undefined {
   const sum = sums?.[field];
   if (!sum) return undefined;
-  const answer = evaluateDimensionMath(sum);
+  const answer = lastSumAnswer(sum);
   const shown = Number.parseFloat(String(value ?? "").trim());
   if (answer === null || !Number.isFinite(shown)) return undefined;
   const worked = Number.parseFloat(answer);
   return Math.abs(worked - shown) < 1e-9 || (Number.isInteger(shown) && Math.round(worked) === shown) ? sum : undefined;
 }
-// A sum laid out to read: its numbers with × ÷ − in place of * / -, each step on the total so far (it's worked out left to
-// right, as a calculator does — "720 − 18 = 702", then the next step from 702), and what it came to.
-export function dimensionSumSteps(sum: string): { text: string; steps: string[]; answer: string } | null {
-  const t = String(sum ?? "").replace(/\s/g, "").replace(/[×X]/g, "x");
-  const answer = evaluateDimensionMath(t);
-  if (answer === null) return null;
-  const tokens = t.split(/([+\-*/x])/);
+// A box's sums laid out to read, first to last: each one's numbers with × ÷ − in place of * / -, each step on the total so
+// far (it's worked out left to right, as a calculator does — "720 − 18 = 702", then the next step from 702) — and what they
+// came to.
+export function dimensionSumSteps(sums: string): { sums: string[][]; answer: string } | null {
   const symbol = (op: string) => (op === "+" ? "+" : op === "-" ? "−" : op === "/" ? "÷" : "×");
   const shown = (n: number) => String(Math.round(n * 10) / 10);
-  const text = tokens.map((part, i) => (i % 2 ? ` ${symbol(part)} ` : part)).join("");
-  const steps: string[] = [];
-  let total = Number.parseFloat(tokens[0]);
-  for (let i = 1; i < tokens.length; i += 2) {
-    const op = tokens[i];
-    const n = Number.parseFloat(tokens[i + 1]);
-    const before = total;
-    if (op === "+") total += n;
-    else if (op === "-") total -= n;
-    else if (op === "/") total /= n;
-    else total *= n;
-    steps.push(`${shown(before)} ${symbol(op)} ${tokens[i + 1]} = ${shown(total)}`);
+  const worked: string[][] = [];
+  for (const sum of sumParts(String(sums ?? ""))) {
+    const t = sum.replace(/\s/g, "").replace(/[×X]/g, "x");
+    if (evaluateDimensionMath(t) === null) return null;
+    const tokens = t.split(/([+\-*/x])/);
+    const steps: string[] = [];
+    let total = Number.parseFloat(tokens[0]);
+    for (let i = 1; i < tokens.length; i += 2) {
+      const op = tokens[i];
+      const n = Number.parseFloat(tokens[i + 1]);
+      const before = total;
+      if (op === "+") total += n;
+      else if (op === "-") total -= n;
+      else if (op === "/") total /= n;
+      else total *= n;
+      steps.push(`${shown(before)} ${symbol(op)} ${tokens[i + 1]} = ${shown(total)}`);
+    }
+    worked.push(steps);
   }
-  return { text, steps, answer };
+  const answer = lastSumAnswer(String(sums ?? ""));
+  return worked.length && answer !== null ? { sums: worked, answer } : null;
 }

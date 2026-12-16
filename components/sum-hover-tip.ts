@@ -5,7 +5,8 @@ import { dimensionSumSteps } from "@/lib/dimension-math";
 
 // Pointing at a cutlist box or cell whose number came from a sum ("720-18"): a small pop-up under it, in every dropdown's
 // glass, showing how it was worked out — its box's name in the middle at the top, then each step of the sum in a box of
-// its own ("720 − 18 = 702", the next from there), and what it came to. All in the text's own colour. `resolve`
+// its own ("720 − 18 = 702", the next from there), any sum carried on from its answer since under it, and what it came to.
+// All in the text's own colour. `resolve`
 // says, for an element under the pointer (or one of the few round it), which box it is and its sum — null for none.
 // Drawn straight onto the page (no re-render), gone as the pointer leaves, on a click, a key, or a scroll. Not on touch.
 
@@ -64,27 +65,35 @@ export function useSumHoverTip(resolve: (el: HTMLElement) => SumTipInfo | null) 
         into.appendChild(p);
       };
       line(tip, info.label, { fontSize: "11px", fontWeight: "600", textTransform: "uppercase", letterSpacing: "0.6px", textAlign: "center", marginBottom: "6px" });
-      // (The working out: each step, in a box.)
-      const box = document.createElement("div");
-      Object.assign(box.style, {
-        display: "flex",
-        flexDirection: "column",
-        gap: "2px",
-        padding: "6px 8px",
-        borderRadius: "8px",
-        border: "1px solid var(--glass-border)",
-        backgroundColor: "color-mix(in srgb, var(--panel-bg) 55%, transparent)",
-      } as Partial<CSSStyleDeclaration>);
-      for (const step of worked.steps) line(box, step, { fontVariantNumeric: "tabular-nums" });
-      tip.appendChild(box);
+      // (The working out: each step, in a box — and each sum carried on from it since, in one of its own under it.)
+      worked.sums.forEach((steps, index) => {
+        const box = document.createElement("div");
+        Object.assign(box.style, {
+          display: "flex",
+          flexDirection: "column",
+          gap: "2px",
+          marginTop: index ? "4px" : "0",
+          padding: "6px 8px",
+          borderRadius: "8px",
+          border: "1px solid var(--glass-border)",
+          backgroundColor: "color-mix(in srgb, var(--panel-bg) 55%, transparent)",
+        } as Partial<CSSStyleDeclaration>);
+        for (const step of steps) line(box, step, { fontVariantNumeric: "tabular-nums" });
+        tip?.appendChild(box);
+      });
       line(tip, `= ${worked.answer}`, { fontWeight: "600", textAlign: "center", marginTop: "6px" });
       document.body.appendChild(tip);
       const rect = el.getBoundingClientRect();
       const w = tip.offsetWidth;
       const h = tip.offsetHeight;
       const left = Math.max(EDGE_PX, Math.min(rect.left + rect.width / 2 - w / 2, window.innerWidth - w - EDGE_PX));
+      // (Under it, or over it with no room there — and clear of its own drop-down, if it has one open: `data-sum-tip-clear`,
+      // the one to find.)
+      const menu = el.dataset.sumTipClear ? document.querySelector(el.dataset.sumTipClear)?.getBoundingClientRect() : undefined;
+      const menuUnder = Boolean(menu && menu.top >= rect.top);
       const below = rect.bottom + GAP_PX;
-      const top = below + h <= window.innerHeight - EDGE_PX ? below : Math.max(EDGE_PX, rect.top - GAP_PX - h);
+      const above = (menu && !menuUnder ? Math.min(menu.top, rect.top) : rect.top) - GAP_PX - h;
+      const top = below + h <= window.innerHeight - EDGE_PX && !(menuUnder && above >= EDGE_PX) ? below : Math.max(EDGE_PX, above);
       tip.style.left = `${left}px`;
       tip.style.top = `${top}px`;
       requestAnimationFrame(() => {

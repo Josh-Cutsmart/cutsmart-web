@@ -15,6 +15,15 @@ whatsNew: [
 <li>Create Project in a lead's pop-up is now Convert to project</li>
 <li>Right-click a lead's card or list row for its quick actions, the same menu as the Dashboard's — Open, Remind me, Move, Convert to Project, Assign User, Photos and Archive</li>
 </ul>
+<u><b>Cutlist</b></u>
+<ul>
+<li>Sub parts work just like main parts: Doors get their hinges, and fronts, drawers, cabinets and the rest get all their usual options</li>
+<li>Right-click Edit piece now shows the part just as it is in the Cutlist Entry, with all the same options and its sub parts, from the Cutlist, Initial Measure, CNC Cutlist and Nesting</li>
+<li>Point at any number you worked out in a box, like 500-2/4, to see the working, now in the Cutlist List and Edit piece too, and on hinges, shelves, fronts, gaps and drawer depths</li>
+<li>Do more maths on an answer and the new working is added under the old</li>
+<li>A box or drop-down with something missing stays red until it's fixed, and its message stays with its row when other rows move</li>
+<li>Double-click a drawer's depth in the Cutlist List for its weight and Push to open, and PTO shows beside a drawer's height only when it's push to open</li>
+</ul>
 <u><b>Everywhere</b></u>
 <ul>
 <li>The Remind me, Backup and Print pop-ups' wording is in the normal text colour instead of grey</li>

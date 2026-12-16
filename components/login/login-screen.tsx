@@ -38,6 +38,7 @@ import { resolveCompanyIdForUid } from "@/lib/membership";
 import { enterPreview, exitPreview, isPreviewMode } from "@/lib/preview-mode";
 import { parseUpdateNotesText } from "@/lib/update-notes-utils";
 import { useAccountVerification } from "@/lib/use-account-verification";
+import { CopyrightNotice } from "@/components/copyright-notice";
 
 // The login screen ("/"): one card that walks through logging in or registering, then whatever the
 // account still needs — its PIN, verifying its email, joining or creating a company — before opening
@@ -1320,6 +1321,8 @@ export function LoginScreen() {
           </span>
         </button>
       ) : null}
+      {/* A small, faint © along the bottom (components/copyright-notice.tsx) — on this screen only, not in the app. */}
+      <CopyrightNotice className="lg-copyright" />
     </div>
   );
 }

@@ -918,25 +918,6 @@ body .drawer-toolbar-slim .cutsmart-quote-document-toolbar > .ck.ck-toolbar > .c
   }
 }
 
-/* The Cutlist Entry's drawer weight pill stretching up and down to its other weights (DrawerWeightPill): drawn open
-   from its own row (--wheel-top / --wheel-bottom: how far above and below it the rest go). */
-@keyframes drawer-weight-wheel-open {
-  from {
-    clip-path: inset(var(--wheel-top) 0 var(--wheel-bottom) 0 round 12px);
-  }
-  to {
-    clip-path: inset(0 0 0 0 round 12px);
-  }
-}
-.drawer-weight-wheel {
-  animation: drawer-weight-wheel-open 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-@media (prefers-reduced-motion: reduce) {
-  .drawer-weight-wheel {
-    animation: none;
-  }
-}
-
 /* The Undo bar (components/undo-bar.tsx) takes the bottom of the screen while it shows: the other bars along it — the
  * pages' floating bars and buttons, their bottom bars, the Preview's, other notices (data-bottom-bar) — fade away for
  * it, and back as it goes. (!important: some fade in with their own animations.) */

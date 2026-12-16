@@ -898,6 +898,22 @@ circle.lg-lead-dot-won[data-on] {
   white-space: nowrap;
 }
 
+.lg-copyright {
+  position: absolute;
+  left: 50%;
+  bottom: calc(4px + env(safe-area-inset-bottom));
+  z-index: 1;
+  margin: 0;
+  max-width: calc(100% - 32px);
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-main);
+  opacity: 0.45;
+  pointer-events: none;
+}
+
 .lg-preview:hover {
   transform: translateX(-50%) translateY(-2px);
   box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);

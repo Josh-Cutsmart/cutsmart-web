@@ -246,7 +246,7 @@ import { CutlistSheet } from "@/components/cutlist-mobile/cutlist-sheet";
 import { ContractorIcon, normalizeContractorIcons } from "@/components/contractor-icon";
 import { DimensionMathBar } from "@/components/cutlist-mobile/dimension-math-bar";
 import { KitchenDrawing, type KitchenFront, type KitchenUnit } from "@/components/kitchen-drawing";
-import { dimensionMathText, evaluateDimensionMath, normalizeRowSums, SUM_FIELDS, sumShownFor, wholeMathText, type SumField } from "@/lib/dimension-math";
+import { dimensionMathText, evaluateDimensionMath, normalizeRowSums, isSumField, sumCarriedOn, sumShownFor, sumStartsFrom, wholeMathText } from "@/lib/dimension-math";
 import { useSumHoverTip } from "@/components/sum-hover-tip";
 import { CutlistMixBar, CutlistRoomBar, CutlistRoomRail, CutlistRoomSlide, CutlistRoomsSheet, formatPartsLabel, type CutlistRoomItem } from "@/components/cutlist-mobile/cutlist-rooms";
 import { CutlistEntryCard, CutlistHwdSize, CutlistNotesButton, CutlistViewSwitch, useAutoFoldDrafts, type CutlistCardTone } from "@/components/cutlist-mobile/cutlist-entry";
@@ -1517,6 +1517,9 @@ const cutlistRowShownAsCustom = (group: CutlistRowGroup, row: CutlistRow) => Boo
 // cutlist and what's saved on this device.
 const CUTLIST_LIST_EDIT_PREFIX = "listedit_";
 const isCutlistListEditDraftId = (id: unknown) => String(id ?? "").startsWith(CUTLIST_LIST_EDIT_PREFIX);
+// ...and a sub part under it, there or added there: its id its main row's and its own.
+const cutlistListEditSubDraftId = (mainDraftId: string, id: string) => `${mainDraftId}__sub_${id}`;
+const isCutlistListEditSubDraftOf = (id: unknown, mainDraftId: string) => String(id ?? "").startsWith(`${mainDraftId}__sub_`);
 // The Cutlist Entry's card folds to save: only those of the rows still being entered.
 const keepFoldsOf = (folded: Record<string, boolean>, drafts: Array<{ id: string }>) => {
   const ids = new Set(drafts.map((row) => row.id));
@@ -5708,7 +5711,7 @@ function drawerPushAvailable(breakdown: DrawerBreakdown, height: string, runner:
 // its letter and the depth with a little room. (Its weight and Push to open are in the drop-down under it —
 // DrawerBoxDropdown.)
 const DRAWER_BOX_OPEN_EXTRA = 40;
-// The Cutlist Entry's open drawer box's drop-down: under the box (over it, with no room under), floating over the page like
+// An open drawer box's drop-down (the Cutlist Entry's, and the Cutlist List's): under the box (over it, with no room under), floating over the page like
 // every dropdown — its weight (each its drawer type has: the one it is picked; those it doesn't come in at its height and
 // runner length struck through; its Auto one says so on hover) and its Push to open switch (where it can be push to open).
 // Pressing in it keeps the cursor in the box's depth, so the box stays open; it goes as the box closes.
@@ -5778,7 +5781,7 @@ function DrawerBoxDropdown({
               ref={menuRef}
               data-drawer-box-dropdown="true"
               className="glass-menu-squeeze fixed left-0 top-0 grid grid-cols-[auto_auto] items-center gap-x-2.5 gap-y-1.5 rounded-[10px] border px-2.5 py-2"
-              style={{ visibility: "hidden", zIndex: 2147482000, ...GLASS_DROPDOWN_MENU_STYLE }}
+              style={{ visibility: "hidden", zIndex: 2147483647, ...GLASS_DROPDOWN_MENU_STYLE }}
               // (The cursor stays in the box's depth — so the box stays open.)
               onMouseDown={(e) => {
                 e.preventDefault();
@@ -5840,34 +5843,22 @@ function DrawerBoxDropdown({
     </>
   );
 }
-// A drawer's Push to open pill: "PTO" — faint when it's Standard, solid when it's push to open (in its row's colours, as its
-// weight's pill); pressed, the other.
-function DrawerPushPill({ on, editable, size, onSet }: { on: boolean; editable: boolean; size: "small" | "large"; onSet: (on: boolean) => void }) {
-  const ref = useRef<HTMLButtonElement | null>(null);
-  useLayoutEffect(() => applyDrawerWeightTint(ref.current, on), [on]);
+// A push to open drawer's mark: "PTO" in a pill (in its row's colours, as its weight's bubble). One that isn't has none.
+function DrawerPushPill() {
+  const ref = useRef<HTMLSpanElement | null>(null);
+  useLayoutEffect(() => applyDrawerWeightTint(ref.current, true), []);
   return (
-    <button
+    <span
       ref={ref}
-      type="button"
-      disabled={!editable}
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={(e) => {
-        e.stopPropagation();
-        onSet(!on);
-      }}
-      onDoubleClick={(e) => e.stopPropagation()}
-      aria-pressed={on}
-      title={on ? "Push to open — click for Standard" : "Standard — click for push to open"}
-      className={`inline-flex shrink-0 items-center justify-center rounded-full border leading-none transition disabled:cursor-default ${
-        size === "large" ? "h-[20px] px-[6px] text-[10px]" : "h-[15px] px-[4px] text-[9px]"
-      } ${on ? "font-semibold" : "font-normal opacity-70"}`}
+      title="Push to open"
+      className="inline-flex h-[15px] shrink-0 items-center justify-center rounded-full border px-[4px] text-[9px] font-semibold leading-none"
       style={{
-        backgroundColor: `color-mix(in srgb, currentColor ${on ? 22 : 8}%, transparent)`,
-        borderColor: `color-mix(in srgb, currentColor ${on ? 55 : 30}%, transparent)`,
+        backgroundColor: "color-mix(in srgb, currentColor 22%, transparent)",
+        borderColor: "color-mix(in srgb, currentColor 55%, transparent)",
       }}
     >
       PTO
-    </button>
+    </span>
   );
 }
 // A drawer weight's pill or bubble, tinted from the text colour round it (its row's): made solid at that tint over what's
@@ -5897,8 +5888,8 @@ function applyDrawerWeightTint(el: HTMLElement | null, own: boolean) {
   el.style.borderColor = toHex(own ? 0.55 : 0.3);
   el.style.color = contrastTextForFill(fill);
 }
-// The Cutlist Entry's closed drawer box's weight: its number in a bubble — faint at its Auto weight, solid at one of its
-// own, as its pill is opened out (DrawerWeightPill); kg in its title.
+// A closed drawer box's weight (the Cutlist Entry's, and the List's): its number in a bubble — faint at its Auto weight,
+// solid at one of its own; kg in its title.
 function DrawerWeightBubble({ weight, own }: { weight: number; own: boolean }) {
   const ref = useRef<HTMLSpanElement | null>(null);
   useLayoutEffect(() => applyDrawerWeightTint(ref.current, own), [own, weight]);
@@ -5911,198 +5902,9 @@ function DrawerWeightBubble({ weight, own }: { weight: number; own: boolean }) {
         borderColor: `color-mix(in srgb, currentColor ${own ? 55 : 30}%, transparent)`,
       }}
       title={`${weight}kg${own ? "" : " (Auto)"}`}
-      data-drawer-weight-bubble=""
     >
       {weight}
     </span>
-  );
-}
-// A drawer's runner weight pill (drawerWeightPill): its weight — faint when it's Auto, solid when it's its own — pressed
-// for the next it comes in. `wheel` (the Cutlist Entry's open drawer box): pressed, the pill itself stretches down
-// (.drawer-weight-wheel, globals.css) to every weight its drawer type has — its own staying where it was, at the top, the
-// rest under it in their Company Settings order, those it doesn't come in at its height and runner length struck through
-// (still shown) — one clicked to pick it. Pressing in it keeps the cursor where it was (the box stays open); pressing it
-// again or anywhere else, or scrolling, shrinks it back.
-function DrawerWeightPill({
-  weights,
-  options,
-  weight,
-  autoWeight,
-  height,
-  runner,
-  editable,
-  size,
-  wheel,
-  openWheel = false,
-  onSet,
-}: {
-  // Its drawer type's weights, in their Company Settings order — and those it comes in at its height and runner length.
-  weights: number[];
-  options: number[];
-  weight: number;
-  autoWeight: number;
-  height: string;
-  runner: number;
-  editable: boolean;
-  size: "small" | "large";
-  wheel: boolean;
-  // Its wheel opened as soon as it's shown (its box opened from its weight).
-  openWheel?: boolean;
-  onSet: (weight: number) => void;
-}) {
-  // (Where the stretched pill goes: over the pill, its own row level with it — the pill's size and text colour.)
-  const [wheelAt, setWheelAt] = useState<{ left: number; top: number; width: number; rowH: number; color: string; fill: string; border: string } | null>(
-    null,
-  );
-  const pillRef = useRef<HTMLButtonElement | null>(null);
-  const wheelRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!wheelAt) return;
-    const close = () => setWheelAt(null);
-    // (A press anywhere else closes it too — on a touch screen there's no leaving it.)
-    const onDown = (e: PointerEvent) => {
-      const target = e.target as Node | null;
-      if (target && (wheelRef.current?.contains(target) || pillRef.current?.contains(target))) return;
-      close();
-    };
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    document.addEventListener("pointerdown", onDown, true);
-    return () => {
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-      document.removeEventListener("pointerdown", onDown, true);
-    };
-  }, [wheelAt]);
-  const own = weight !== autoWeight;
-  const canPick = editable && options.length > 1;
-  const next = options[(options.indexOf(weight) + 1) % options.length];
-  const at = Math.max(0, weights.indexOf(weight));
-  const showWheel = wheel && weights.length > 1;
-  // The wheel over the pill — once the pill's finished growing in (its box opening: .drawer-box-weight), so it's made at the
-  // pill's full size, not the size it had part-way.
-  const openWheelOver = async (el: HTMLButtonElement) => {
-    await Promise.all(el.getAnimations().map((animation) => animation.finished.catch(() => undefined)));
-    if (!el.isConnected) return;
-    const rect = el.getBoundingClientRect();
-    setWheelAt(
-      (prev) =>
-        prev ?? {
-          left: rect.left,
-          top: rect.top,
-          width: rect.width,
-          rowH: rect.height,
-          // (The pill's own colours — applyDrawerWeightTint's.)
-          color: getComputedStyle(el).color,
-          fill: getComputedStyle(el).backgroundColor,
-          border: getComputedStyle(el).borderColor,
-        },
-    );
-  };
-  useLayoutEffect(() => applyDrawerWeightTint(pillRef.current, own), [own, weight, size]);
-  const openWheelOverRef = useRef(openWheelOver);
-  useEffect(() => {
-    openWheelOverRef.current = openWheelOver;
-  });
-  useEffect(() => {
-    if (openWheel && showWheel && pillRef.current) void openWheelOverRef.current(pillRef.current);
-  }, [openWheel, showWheel]);
-  return (
-    <>
-      <button
-        ref={pillRef}
-        type="button"
-        // (Not disabled when there's nothing else to pick — a disabled button isn't hovered, and its wheel still shows the
-        // weights it doesn't come in, struck through.)
-        disabled={!canPick && !showWheel}
-        aria-disabled={!canPick}
-        aria-haspopup={showWheel ? "listbox" : undefined}
-        aria-expanded={showWheel ? Boolean(wheelAt) : undefined}
-        onClick={(e) => {
-          e.stopPropagation();
-          // (With its wheel: pressed, the wheel — pressed again, shut. Without: the next weight.)
-          if (showWheel) {
-            if (wheelAt) setWheelAt(null);
-            else void openWheelOver(e.currentTarget);
-          } else if (canPick) onSet(next);
-        }}
-        onDoubleClick={(e) => e.stopPropagation()}
-        title={
-          showWheel
-            ? `${weight}kg${own ? "" : " (Auto)"}`
-            : `${weight}kg${own ? "" : " (Auto)"}${
-                canPick ? ` — click for ${next}kg${next === autoWeight ? " (Auto)" : ""}` : ` — the only weight this ${height}${runner ? ` at ${runner}mm` : ""} comes in`
-              }`
-        }
-        className={`inline-flex shrink-0 items-center justify-center rounded-full border leading-none transition disabled:cursor-default ${
-          size === "large" ? "h-6 min-w-6 px-1.5 text-[11px]" : "h-[15px] min-w-[15px] px-[3px] text-[9px]"
-        } ${own ? "font-semibold" : "font-normal"} ${canPick ? "hover:brightness-95" : "cursor-default"}`}
-        style={{
-          backgroundColor: `color-mix(in srgb, currentColor ${own ? 22 : 8}%, transparent)`,
-          borderColor: `color-mix(in srgb, currentColor ${own ? 55 : 30}%, transparent)`,
-        }}
-      >
-        {/* (Opened out — the entry's open box: with its kg. Small — the list: just the number, kg in its title.) */}
-        {size === "large" ? `${weight}kg` : weight}
-      </button>
-      {wheelAt && typeof document !== "undefined"
-        ? createPortal(
-            <div
-              ref={wheelRef}
-              role="listbox"
-              aria-label={`${height} drawer weight`}
-              className="drawer-weight-wheel fixed overflow-hidden rounded-[12px] leading-none"
-              style={{
-                zIndex: 2147483000,
-                left: wheelAt.left,
-                top: wheelAt.top,
-                width: wheelAt.width,
-                color: wheelAt.color,
-                // (The pill's own look, solid — over a panel, should it be see-through.)
-                backgroundColor: "var(--panel-bg)",
-                backgroundImage: `linear-gradient(${wheelAt.fill}, ${wheelAt.fill})`,
-                // (Its outline drawn inside it, not a border — a border would push its rows down off the pill's, and its weight
-                // with them: this way its own row's weight stays exactly where the pill's was.)
-                boxShadow: `inset 0 0 0 1px ${wheelAt.border}`,
-                // (Opening down from its own row, at its top — .drawer-weight-wheel.)
-                ["--wheel-top" as string]: "0px",
-                ["--wheel-bottom" as string]: `${(weights.length - 1) * wheelAt.rowH}px`,
-              }}
-              onMouseDown={(e) => e.preventDefault()}
-            >
-              {[weights[at], ...weights.filter((_, index) => index !== at)].map((item) => {
-                const ok = options.includes(item);
-                const current = item === weight;
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    role="option"
-                    aria-selected={current}
-                    disabled={!ok || !editable}
-                    onClick={() => {
-                      if (ok && !current) onSet(item);
-                      setWheelAt(null);
-                    }}
-                    title={
-                      ok
-                        ? `${item}kg${item === autoWeight ? " (Auto)" : ""}`
-                        : `Doesn't come in ${item}kg — ${height}${runner ? ` at ${runner}mm` : ""}`
-                    }
-                    className={`flex w-full items-center justify-center text-[11px] transition-colors disabled:cursor-default ${
-                      current ? (own ? "font-semibold" : "font-normal") : "font-normal"
-                    } ${ok ? "" : "line-through"} ${ok && !current && editable ? "hover:bg-[color-mix(in_srgb,currentColor_10%,transparent)]" : ""}`}
-                    style={{ height: wheelAt.rowH, opacity: current ? 1 : ok ? 0.7 : 0.4 }}
-                  >
-                    {item}kg
-                  </button>
-                );
-              })}
-            </div>,
-            document.body,
-          )
-        : null}
-    </>
   );
 }
 // A drawer's runner weight: its own (CutlistRow.drawerWeights) when it comes in it, else its drawer type's default when it
@@ -10852,16 +10654,6 @@ export default function ProjectDetailsPage() {
     subtitle: string;
     size: string;
   } | null>(null);
-  // Edit piece (the CNC Cutlist's and Nesting's): the piece's cutlist row being changed in its own pop-up, what's wrong with
-  // it once Save was pressed (by field), and whether it's saving.
-  const [cutlistPieceEdit, setCutlistPieceEdit] = useState<{
-    rowId: string;
-    draft: CutlistRow;
-    issues: Record<string, string>;
-    saving: boolean;
-    // (An Initial Measure row's — its boards, part types and grain, saved to Initial Measure. Otherwise Production's.)
-    scope?: "initial";
-  } | null>(null);
   // A CNC Cutlist row right-clicked: its menu (Edit piece, Show in the Production Cutlist…), where it was clicked.
   const [cncPieceMenu, setCncPieceMenu] = useState<{ x: number; y: number; rowId: string; title: string; subtitle: string; size: string } | null>(null);
   // A Cutlist List row right-clicked (a computer's): its menu — Edit piece, Move, Duplicate and more — where it was clicked.
@@ -11029,9 +10821,8 @@ export default function ProjectDetailsPage() {
     key: string;
     fieldKeys: string[];
     messages: string[];
-    // The real cell rect at creation time — rendering derives its exact CSS position from this
-    // plus `placement`, using a CSS transform for the size-dependent axis, so the tail always
-    // touches the true cell edge regardless of how tall/wide the message makes the bubble.
+    // The real cell rect when it was last placed — rendering derives its exact CSS position from this plus `placement`
+    // (cutlistBubbleWrapperStyle); from there it's moved with its cell.
     anchor: CutlistBubbleAnchor;
     tailOffset: number;
     placement: CutlistBubblePlacement;
@@ -11040,6 +10831,7 @@ export default function ProjectDetailsPage() {
   const [cutlistFieldBubbles, setCutlistFieldBubbles] = useState<CutlistFieldBubble[]>([]);
   const cutlistFieldBubblesRef = useRef<CutlistFieldBubble[]>([]);
   const cutlistFieldBubbleRectsRef = useRef<Record<string, { left: number; top: number; right: number; bottom: number }>>({});
+  const cutlistFieldBubbleElRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const cutlistBubblePlacementMemoryRef = useRef<Record<string, CutlistBubblePlacement>>({});
   const cutlistWarnCellElRefs = useRef<Record<string, HTMLElement | null>>({});
   const cutlistFieldBubbleTimersRef = useRef<Record<string, number>>({});
@@ -11582,14 +11374,11 @@ export default function ProjectDetailsPage() {
   // convention as every other cutlist cell, rather than the whole Up/Down group dropping into edit
   // mode the instant the row is expanded.
   const [editingHingeCell, setEditingHingeCell] = useState<{ rowId: string; direction: "up" | "down"; index: number } | null>(null);
-  // A list Drawer row's depth for one of its drawers being changed (renderDrawerDepthLines).
-  const [editingDrawerDepth, setEditingDrawerDepth] = useState<{ rowId: string; key: string; value: string } | null>(null);
-  // The Cutlist Entry's drawer box opened out (renderDrawerDepthBoxes) — its row and drawer, and the depth as it's being
+  // The drawer box opened out (the Cutlist Entry's — renderDrawerDepthBoxes — or the List's — renderDrawerDepthLines) — its row and drawer, and the depth as it's being
   // typed: kept as typed, even empty (a drawer after the first with no depth of its own is the row's — its box filling
   // straight back in with that as the last digit went). Closed, it shows the one it's at. And the one sliding back closed,
   // for a moment — at the same time as another sliding open, when one's clicked straight from another.
-  // (`wheel`: opened from its weight — its weights' wheel opening once it's open.)
-  const [openDrawerDepthBox, setOpenDrawerDepthBox] = useState<{ rowId: string; key: string; value: string; wheel?: boolean } | null>(null);
+  const [openDrawerDepthBox, setOpenDrawerDepthBox] = useState<{ rowId: string; key: string; value: string } | null>(null);
   const [closingDrawerDepthBox, setClosingDrawerDepthBox] = useState<{ rowId: string; key: string } | null>(null);
   const [editingHingeCellDraft, setEditingHingeCellDraft] = useState("");
   const editingFixedShelfRef = useRef("");
@@ -13727,7 +13516,7 @@ export default function ProjectDetailsPage() {
       activeCutlistPartType,
       cutlistEntry,
       cutlistDraftRows: cutlistDraftRows.filter((row) => !isCutlistListEditDraftId(row.id)),
-      subPartDraftRowIds: Array.from(subPartDraftRowIds),
+      subPartDraftRowIds: Array.from(subPartDraftRowIds).filter((id) => !isCutlistListEditDraftId(id)),
       initialCutlistRoomFilter,
       initialCutlistPartTypeFilter,
       initialCutlistSearch,
@@ -14038,50 +13827,127 @@ export default function ProjectDetailsPage() {
   // numbers can hold one: the rest's filters take out + - * x /.)
   // ...and the sum kept with its row (CutlistRow.sums), to show how its number was worked out on pointing at it: which row
   // and box it was typed in — a cell marked data-sum-cell ("<row id>::<field>"), or one the cells' registry knows
-  // (registerCutlistWarnCellRef) — put on the Cutlist Entry's row, Initial Measure's or Edit piece's straight away, and
+  // (registerCutlistWarnCellRef) — put on the Cutlist Entry's row (Initial Measure's, or Edit piece's) straight away, and
   // held a moment for a Cutlist List cell (its commit takes it: typedSumPatch).
   const cutlistCellKeyOfEl = useRef(new WeakMap<HTMLElement, string>());
   const typedSumsRef = useRef(new Map<string, { sum: string; answer: string }>());
   const sumCellKeyOf = (el: HTMLElement): string | undefined => el.dataset.sumCell || cutlistCellKeyOfEl.current.get(el);
-  const sumTargetOf = (el: HTMLElement): { rowId: string; field: SumField } | null => {
+  const sumTargetOf = (el: HTMLElement): { rowId: string; field: string } | null => {
     for (let at: HTMLElement | null = el, i = 0; at && i < 4; at = at.parentElement, i += 1) {
       const key = sumCellKeyOf(at);
       if (!key) continue;
       const [rowId, field] = key.split("::");
-      return rowId && (SUM_FIELDS as readonly string[]).includes(field) ? { rowId, field: field as SumField } : null;
+      return rowId && isSumField(field) ? { rowId, field } : null;
     }
     return null;
   };
-  const recordTypedSum = (rowId: string, field: SumField, sum: string, answer: string) => {
+  const recordTypedSum = (rowId: string, field: string, sum: string, answer: string) => {
     typedSumsRef.current.set(`${rowId}::${field}`, { sum, answer });
-    const withSum = <T extends CutlistRow>(row: T): T => (row.id === rowId ? { ...row, sums: { ...(row.sums ?? {}), [field]: sum } } : row);
+    const withSum = <T extends CutlistRow>(row: T): T =>
+      row.id === rowId ? { ...row, sums: { ...(row.sums ?? {}), [field]: sumOnFrom(row, field, sum) } } : row;
     setCutlistDraftRows((prev) => (prev.some((row) => row.id === rowId) ? prev.map(withSum) : prev));
     setInitialCutlistDraftRows((prev) => (prev.some((row) => row.id === rowId) ? prev.map(withSum) : prev));
-    setCutlistPieceEdit((prev) => (prev && prev.draft.id === rowId ? { ...prev, draft: withSum(prev.draft) } : prev));
   };
-  // A Cutlist List cell's commit: the sum just worked out in it, if what it's saving is that sum's answer.
+  // What's in one of a row's boxes now, what that box is called, and the sum that came to it — typed in that box, or in the
+  // one it follows (a drawer with no depth of its own: the first's; a linked front: the others').
+  const sumBoxValue = (row: CutlistRow, field: string): unknown => {
+    const at = field.indexOf("_");
+    const name = at < 0 ? field : field.slice(0, at);
+    const rest = at < 0 ? "" : field.slice(at + 1);
+    const index = Number.parseInt(rest, 10) || 0;
+    if (name === "hinges") {
+      const [direction, position] = rest.split("_");
+      return (direction === "up" ? row.hingesUp : row.hingesDown)?.[Number.parseInt(position, 10) || 0];
+    }
+    if (name === "drawerDepth") return drawerDepthFor(row, rest);
+    if (name === "frontHeight") return row.doorFrontHeights?.[index] || row.height;
+    if (name === "frontWidth") return row.doorFrontWidths?.[index] || row.width;
+    if (name === "frontQuantity") return row.doorFrontQuantities?.[index] || row.quantity;
+    if (name === "topGap") return row.doorTopGap;
+    if (name === "betweenGap") return row.doorBetweenGaps?.[index] ?? row.doorBetweenGap;
+    if (name === "fixedShelf" || name === "adjustableShelf") {
+      const cabinet = customCabinetOf(row);
+      if (!cabinet) return row[name];
+      const settings = cabinetSettings(cabinet.shape);
+      return name === "fixedShelf" ? settings.fixedShelves : settings.adjustableShelves;
+    }
+    return row[field as "height" | "width" | "depth" | "quantity"];
+  };
+  const sumBoxLabel = (row: CutlistRow, field: string): string => {
+    const [name, ...rest] = field.split("_");
+    const number = (Number.parseInt(rest[rest.length - 1] ?? "", 10) || 0) + 1;
+    if (name === "hinges") {
+      const up = rest[0] === "up";
+      return `Hinge ${row.hingeSide === "Top" ? (up ? "LH" : "RH") : up ? "Up" : "Down"} ${number}`;
+    }
+    if (name === "drawerDepth") return `${drawerDepthLabel(rest.join("_"))} Drawer Depth`;
+    if (name.startsWith("front")) return `Front ${number} ${name.slice("front".length)}`;
+    if (name === "topGap") return "Top Gap";
+    if (name === "betweenGap") return "Gap Between";
+    if (name === "fixedShelf") return "Fixed Shelf";
+    if (name === "adjustableShelf") return "Adj Shelf";
+    return cutlistFieldLabel(field as CutlistEditableField);
+  };
+  // (`value`: what's in it, if not what it has now.)
+  const sumShownInBox = (row: CutlistRow, field: string, value: unknown = sumBoxValue(row, field)): string | undefined => {
+    const sums = row.sums;
+    if (!sums) return undefined;
+    const drawerKeys = isDrawerPartType(row.partType) ? drawerDepthKeys(row) : [];
+    // (A row of drawers' Depth: each has its own box.)
+    if (field === "depth" && drawerKeys.length > 1) return undefined;
+    const own = sumShownFor(sums, field, value);
+    if (own) return own;
+    const index = Number.parseInt(field.slice(field.lastIndexOf("_") + 1), 10) || 0;
+    const family = field.slice(0, field.lastIndexOf("_") + 1);
+    const followed: string[] = [];
+    if (field === "depth" && drawerKeys.length === 1) followed.push(`drawerDepth_${drawerKeys[0]}`);
+    else if (field.startsWith("drawerDepth_")) {
+      const key = field.slice("drawerDepth_".length);
+      if (key === drawerKeys[0] || !String(row.drawerDepths?.[key] ?? "").trim()) followed.push(`drawerDepth_${drawerKeys[0]}`, "depth");
+    } else if (family === "hinges_up_" || family === "hinges_down_") {
+      // (One before it taken out: it's moved up a place.)
+      followed.push(...Object.keys(sums).filter((key) => key.startsWith(family)));
+    } else if (
+      (family === "frontWidth_" && row.doorMode === "drawer" && !row.doorFrontWidthManual?.[index]) ||
+      (family === "frontHeight_" && row.doorMode === "door" && !row.doorFrontHeightManual?.[index]) ||
+      (family === "frontQuantity_" && !row.doorFrontQuantityManual?.[index])
+    ) {
+      followed.push(...Object.keys(sums).filter((key) => key.startsWith(family)), family.slice("front".length, -1).toLowerCase());
+    }
+    for (const key of followed) {
+      const sum = sumShownFor({ [field]: sums[key] ?? "" }, field, value);
+      if (sum) return sum;
+    }
+    return undefined;
+  };
+  // A sum typed in a box that had come from one already, starting from its answer: the one before kept, this one after it.
+  const sumOnFrom = (row: CutlistRow, field: string, sum: string): string => sumCarriedOn(sumShownInBox(row, field, sumStartsFrom(sum)), sum);
+  // A Cutlist List cell's commit: the sum just worked out in it, if what it's saving (`row`, as it's to be) is its answer.
   const typedSumPatch = (row: CutlistRow, field: string): Partial<CutlistRow> => {
     const key = `${row.id}::${field}`;
     const typed = typedSumsRef.current.get(key);
-    if (!typed || !(SUM_FIELDS as readonly string[]).includes(field)) return {};
+    if (!typed || !isSumField(field)) return {};
     typedSumsRef.current.delete(key);
-    if (!sumShownFor({ [field]: typed.sum }, field, row[field as SumField])) return {};
-    return { sums: { ...(row.sums ?? {}), [field]: typed.sum } };
+    if (!sumShownFor({ [field]: typed.sum }, field, sumBoxValue(row, field))) return {};
+    return { sums: { ...(row.sums ?? {}), [field]: sumOnFrom(row, field, typed.sum) } };
   };
-  // Pointing at a size box or cell whose number came from a sum: how it was worked out (components/sum-hover-tip.ts).
+  // Pointing at a box or cell whose number came from a sum: how it was worked out (components/sum-hover-tip.ts).
   useSumHoverTip((el) => {
     const key = sumCellKeyOf(el);
     if (!key) return null;
     const [rowId, field] = key.split("::");
-    if (!rowId || !(SUM_FIELDS as readonly string[]).includes(field)) return null;
+    if (!rowId || !isSumField(field)) return null;
     const row =
-      (cutlistPieceEdit?.draft.id === rowId ? cutlistPieceEdit.draft : undefined) ??
       cutlistDraftRows.find((r) => r.id === rowId) ??
       initialCutlistDraftRows.find((r) => r.id === rowId) ??
       cutlistRows.find((r) => r.id === rowId) ??
       initialCutlistRows.find((r) => r.id === rowId);
-    const sum = row ? sumShownFor(row.sums, field, row[field as SumField]) : undefined;
-    return sum ? { label: cutlistFieldLabel(field as CutlistEditableField), sum } : null;
+    const sum = row ? sumShownInBox(row, field) : undefined;
+    return row && sum ? { label: sumBoxLabel(row, field), sum } : null;
+  });
+  const recordTypedSumRef = useRef(recordTypedSum);
+  useEffect(() => {
+    recordTypedSumRef.current = recordTypedSum;
   });
   useEffect(() => {
     const workOut = (target: EventTarget | null) => {
@@ -14092,12 +13958,13 @@ export default function ProjectDetailsPage() {
       if (answer == null || answer === target.value) return;
       const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
       if (!setValue) return;
+      const at = sumTargetOf(target);
+      // (Its sum with it: an Enter that saves its row saves that too.)
       flushSync(() => {
         setValue.call(target, answer);
         target.dispatchEvent(new Event("input", { bubbles: true }));
+        if (at) recordTypedSumRef.current(at.rowId, at.field, sum, answer);
       });
-      const at = sumTargetOf(target);
-      if (at) recordTypedSum(at.rowId, at.field, sum, answer);
     };
     const onFocusOut = (event: FocusEvent) => workOut(event.target);
     const onKeyDown = (event: KeyboardEvent) => {
@@ -22915,7 +22782,7 @@ export default function ProjectDetailsPage() {
       activeCutlistPartType,
       cutlistEntry,
       cutlistDraftRows: cutlistDraftRows.filter((row) => !isCutlistListEditDraftId(row.id)),
-      subPartDraftRowIds: Array.from(subPartDraftRowIds),
+      subPartDraftRowIds: Array.from(subPartDraftRowIds).filter((id) => !isCutlistListEditDraftId(id)),
       initialCutlistRoomFilter,
       initialCutlistPartTypeFilter,
       initialCutlistSearch,
@@ -24459,6 +24326,7 @@ export default function ProjectDetailsPage() {
       const groupKey = cutlistRowTableKey(row);
       if (setup.collapsedGroups[groupKey]) setup.toggleGroup(groupKey);
       setCutlistAttentionFocusRowId(row.id);
+      setCutlistCellWarnings((prev) => ({ ...prev, [row.id]: { ...(prev[row.id] ?? {}), [issue.field]: issue.message } }));
       flashCutlistWarningCells({ [row.id]: { [issue.field]: issue.message } });
       window.setTimeout(() => {
         document
@@ -26399,10 +26267,179 @@ export default function ProjectDetailsPage() {
     if (/^fill at least 2 dimensions\.?$/i.test(message.trim())) return "2 of Height / Width / Depth";
     return "";
   };
+  // The cell a bubble points at: the first of its fields that's on the page.
+  const cutlistBubbleCell = (fieldKeys: string[]): HTMLElement | null => {
+    for (const fieldKey of fieldKeys) {
+      const el = cutlistWarnCellElRefs.current[fieldKey];
+      if (!el?.isConnected) continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width || rect.height) return el;
+    }
+    return null;
+  };
+  const cutlistBubbleAnchorOf = (cell: HTMLElement): CutlistBubbleAnchor => {
+    const rect = cell.getBoundingClientRect();
+    return {
+      left: rect.left,
+      top: rect.top,
+      right: rect.right,
+      bottom: rect.bottom,
+      centerX: rect.left + rect.width / 2,
+      centerY: rect.top + rect.height / 2,
+    };
+  };
+  // Which side of its cell a bubble goes: on screen and clear of the others (`obstacles`) if it can be.
+  const placeCutlistFieldBubble = (
+    key: string,
+    anchor: CutlistBubbleAnchor,
+    obstacles: Array<{ left: number; top: number; right: number; bottom: number }>,
+  ) => {
+    const PLACEMENT_ORDER: CutlistBubblePlacement[] = ["above", "below", "right", "left"];
+    let chosen: { boxLeft: number; boxTop: number; tailOffset: number; placement: CutlistBubblePlacement } | null = null;
+    // If this exact cell already settled on a placement before (e.g. it had to dodge another
+    // bubble last time), keep reusing that spot as long as it's still valid — otherwise the
+    // bubble would hop to a different side every time the same issue re-triggers.
+    const remembered = cutlistBubblePlacementMemoryRef.current[key];
+    if (remembered) {
+      const candidate = computeCutlistBubbleCandidate(remembered, anchor);
+      const box = {
+        left: candidate.boxLeft,
+        top: candidate.boxTop,
+        right: candidate.boxLeft + CUTLIST_BUBBLE_WIDTH,
+        bottom: candidate.boxTop + CUTLIST_BUBBLE_HEIGHT_ESTIMATE,
+      };
+      if (isCutlistBubbleOnScreen(candidate.boxLeft, candidate.boxTop) && !obstacles.some((o) => cutlistBubbleRectsOverlap(o, box))) {
+        chosen = { ...candidate, placement: remembered };
+      }
+    }
+    for (const placement of chosen ? [] : PLACEMENT_ORDER) {
+      const candidate = computeCutlistBubbleCandidate(placement, anchor);
+      if (!isCutlistBubbleOnScreen(candidate.boxLeft, candidate.boxTop)) continue;
+      const box = {
+        left: candidate.boxLeft,
+        top: candidate.boxTop,
+        right: candidate.boxLeft + CUTLIST_BUBBLE_WIDTH,
+        bottom: candidate.boxTop + CUTLIST_BUBBLE_HEIGHT_ESTIMATE,
+      };
+      if (obstacles.some((o) => cutlistBubbleRectsOverlap(o, box))) continue;
+      chosen = { ...candidate, placement };
+      break;
+    }
+    if (!chosen) {
+      // Nothing avoided both overlap and going off-screen — prefer staying on screen even if
+      // that means a slight overlap (only happens when a viewport is crowded with many
+      // simultaneous errors).
+      for (const placement of PLACEMENT_ORDER) {
+        const candidate = computeCutlistBubbleCandidate(placement, anchor);
+        if (isCutlistBubbleOnScreen(candidate.boxLeft, candidate.boxTop)) {
+          chosen = { ...candidate, placement };
+          break;
+        }
+      }
+    }
+    if (!chosen) {
+      // Extremely rare (viewport too small for any placement to fully clear the edges) —
+      // fall back to "above" as-is rather than a raw pixel clamp, which would fight the
+      // anchor+transform rendering below and could detach the tail from the box again.
+      chosen = { ...computeCutlistBubbleCandidate("above", anchor), placement: "above" };
+    }
+    return chosen;
+  };
+  // Where a bubble sits: right on its cell's own edge, then shifted back by its own size (a transform), so its pointer
+  // always touches the cell however tall its message makes it.
+  const cutlistBubbleWrapperStyle = (placement: CutlistBubblePlacement, anchor: CutlistBubbleAnchor) => {
+    const px = (value: number) => `${Math.round(value * 10) / 10}px`;
+    if (placement === "above") return { left: px(anchor.centerX), top: px(anchor.top - CUTLIST_BUBBLE_GAP), transform: "translate(-50%, -100%)" };
+    if (placement === "below") return { left: px(anchor.centerX), top: px(anchor.bottom + CUTLIST_BUBBLE_GAP), transform: "translateX(-50%)" };
+    if (placement === "right") return { left: px(anchor.right + CUTLIST_BUBBLE_GAP), top: px(anchor.centerY), transform: "translateY(-50%)" };
+    return { left: px(anchor.left - CUTLIST_BUBBLE_GAP), top: px(anchor.centerY), transform: "translate(-100%, -50%)" };
+  };
+  // Every bubble follows its row: as the rows move (those that went in the list gone from above it, scrolled along), it goes
+  // with its cell — straight onto the page each frame, no re-render — and, once they're still again, round to whichever side
+  // is clear now. Its cell scrolled out of sight: hidden till it's back; gone altogether: the bubble goes too.
+  const cutlistFieldBubblesUp = cutlistFieldBubbles.length > 0;
+  useEffect(() => {
+    if (!cutlistFieldBubblesUp) return;
+    const SETTLED_FRAMES = 6;
+    const GONE_FRAMES = 20;
+    let frame = 0;
+    let moving = false;
+    let still = 0;
+    const last = new Map<string, string>();
+    const gone = new Map<string, number>();
+    const isInView = (cell: HTMLElement, anchor: CutlistBubbleAnchor) => {
+      for (let at = cell.parentElement; at && at !== document.body; at = at.parentElement) {
+        const { overflowX, overflowY } = window.getComputedStyle(at);
+        if (overflowX === "visible" && overflowY === "visible") continue;
+        const box = at.getBoundingClientRect();
+        if (overflowY !== "visible" && (anchor.centerY < box.top || anchor.centerY > box.bottom)) return false;
+        if (overflowX !== "visible" && (anchor.centerX < box.left || anchor.centerX > box.right)) return false;
+      }
+      return true;
+    };
+    const follow = () => {
+      frame = window.requestAnimationFrame(follow);
+      let moved = false;
+      const anchors = new Map<string, CutlistBubbleAnchor>();
+      for (const bubble of cutlistFieldBubblesRef.current) {
+        const node = cutlistFieldBubbleElRefs.current[bubble.id];
+        if (!node || bubble.removing) continue;
+        const cell = cutlistBubbleCell(bubble.fieldKeys);
+        if (!cell) {
+          const frames = (gone.get(bubble.id) ?? 0) + 1;
+          gone.set(bubble.id, frames);
+          if (frames === GONE_FRAMES) dismissCutlistFieldBubbleByKey(bubble.key);
+          continue;
+        }
+        gone.delete(bubble.id);
+        const anchor = cutlistBubbleAnchorOf(cell);
+        anchors.set(bubble.id, anchor);
+        const at = `${Math.round(anchor.left)},${Math.round(anchor.top)},${Math.round(anchor.right)},${Math.round(anchor.bottom)}`;
+        const before = last.get(bubble.id);
+        if (before !== at) {
+          last.set(bubble.id, at);
+          if (before !== undefined) moved = true;
+        }
+        const style = cutlistBubbleWrapperStyle(bubble.placement, anchor);
+        if (node.style.left !== style.left) node.style.left = style.left;
+        if (node.style.top !== style.top) node.style.top = style.top;
+        // (Looked up only as it moves: it's a walk up the page.)
+        if (before !== at) node.style.visibility = isInView(cell, anchor) ? "visible" : "hidden";
+      }
+      if (moved) {
+        moving = true;
+        still = 0;
+        return;
+      }
+      if (!moving) return;
+      still += 1;
+      if (still < SETTLED_FRAMES) return;
+      moving = false;
+      const obstacles: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+      const placed = new Map<string, { anchor: CutlistBubbleAnchor; tailOffset: number; placement: CutlistBubblePlacement }>();
+      for (const bubble of cutlistFieldBubblesRef.current) {
+        const anchor = anchors.get(bubble.id);
+        if (!anchor || cutlistFieldBubbleElRefs.current[bubble.id]?.style.visibility === "hidden") continue;
+        const chosen = placeCutlistFieldBubble(bubble.key, anchor, obstacles);
+        const box = {
+          left: chosen.boxLeft,
+          top: chosen.boxTop,
+          right: chosen.boxLeft + CUTLIST_BUBBLE_WIDTH,
+          bottom: chosen.boxTop + CUTLIST_BUBBLE_HEIGHT_ESTIMATE,
+        };
+        obstacles.push(box);
+        cutlistFieldBubbleRectsRef.current[bubble.id] = box;
+        cutlistBubblePlacementMemoryRef.current[bubble.key] = chosen.placement;
+        if (chosen.placement !== bubble.placement) placed.set(bubble.id, { anchor, tailOffset: chosen.tailOffset, placement: chosen.placement });
+      }
+      if (placed.size) setCutlistFieldBubblesTracked((prev) => prev.map((bubble) => ({ ...bubble, ...(placed.get(bubble.id) ?? {}) })));
+    };
+    frame = window.requestAnimationFrame(follow);
+    return () => window.cancelAnimationFrame(frame);
+  }, [cutlistFieldBubblesUp]);
   const showCutlistFieldBubbles = (rawWarnings: Record<string, Record<string, string>>) => {
     if (typeof window === "undefined") return;
     const warnings = normalizeCutlistWarningsForDisplay(rawWarnings);
-    const PLACEMENT_ORDER: CutlistBubblePlacement[] = ["above", "below", "right", "left"];
     // A bubble being re-triggered for the exact same key (nothing changed, user just clicked
     // again) is about to be replaced by a fresh one at the same spot — its own stale rect must
     // not count as an obstacle against itself, or the remembered-placement check below would
@@ -26421,67 +26458,11 @@ export default function ProjectDetailsPage() {
         .sort(([a], [b]) => cutlistBubbleFieldRank(a) - cutlistBubbleFieldRank(b));
       const fieldKeys = fieldEntries.map(([field]) => `${rowKey}::${field}`);
       const messages = fieldEntries.map(([, message]) => stripCutlistBubbleRowLabel(message));
-      const rect = fieldKeys
-        .map((fieldKey) => cutlistWarnCellElRefs.current[fieldKey]?.getBoundingClientRect())
-        .find((r): r is DOMRect => Boolean(r && (r.width || r.height)));
-      if (!rect) continue;
+      const cell = cutlistBubbleCell(fieldKeys);
+      if (!cell) continue;
       const key = rowKey;
-      const anchor: CutlistBubbleAnchor = {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
-        centerX: rect.left + rect.width / 2,
-        centerY: rect.top + rect.height / 2,
-      };
-      let chosen: { boxLeft: number; boxTop: number; tailOffset: number; placement: CutlistBubblePlacement } | null = null;
-      // If this exact cell already settled on a placement before (e.g. it had to dodge another
-      // bubble last time), keep reusing that spot as long as it's still valid — otherwise the
-      // bubble would hop to a different side every time the same issue re-triggers.
-      const remembered = cutlistBubblePlacementMemoryRef.current[key];
-      if (remembered) {
-        const candidate = computeCutlistBubbleCandidate(remembered, anchor);
-        const box = {
-          left: candidate.boxLeft,
-          top: candidate.boxTop,
-          right: candidate.boxLeft + CUTLIST_BUBBLE_WIDTH,
-          bottom: candidate.boxTop + CUTLIST_BUBBLE_HEIGHT_ESTIMATE,
-        };
-        if (isCutlistBubbleOnScreen(candidate.boxLeft, candidate.boxTop) && !obstacles.some((o) => cutlistBubbleRectsOverlap(o, box))) {
-          chosen = { ...candidate, placement: remembered };
-        }
-      }
-      for (const placement of chosen ? [] : PLACEMENT_ORDER) {
-        const candidate = computeCutlistBubbleCandidate(placement, anchor);
-        if (!isCutlistBubbleOnScreen(candidate.boxLeft, candidate.boxTop)) continue;
-        const box = {
-          left: candidate.boxLeft,
-          top: candidate.boxTop,
-          right: candidate.boxLeft + CUTLIST_BUBBLE_WIDTH,
-          bottom: candidate.boxTop + CUTLIST_BUBBLE_HEIGHT_ESTIMATE,
-        };
-        if (obstacles.some((o) => cutlistBubbleRectsOverlap(o, box))) continue;
-        chosen = { ...candidate, placement };
-        break;
-      }
-      if (!chosen) {
-        // Nothing avoided both overlap and going off-screen — prefer staying on screen even if
-        // that means a slight overlap (only happens when a viewport is crowded with many
-        // simultaneous errors).
-        for (const placement of PLACEMENT_ORDER) {
-          const candidate = computeCutlistBubbleCandidate(placement, anchor);
-          if (isCutlistBubbleOnScreen(candidate.boxLeft, candidate.boxTop)) {
-            chosen = { ...candidate, placement };
-            break;
-          }
-        }
-      }
-      if (!chosen) {
-        // Extremely rare (viewport too small for any placement to fully clear the edges) —
-        // fall back to "above" as-is rather than a raw pixel clamp, which would fight the
-        // anchor+transform rendering below and could detach the tail from the box again.
-        chosen = { ...computeCutlistBubbleCandidate("above", anchor), placement: "above" };
-      }
+      const anchor = cutlistBubbleAnchorOf(cell);
+      const chosen = placeCutlistFieldBubble(key, anchor, obstacles);
       cutlistBubblePlacementMemoryRef.current[key] = chosen.placement;
       obstacles.push({
         left: chosen.boxLeft,
@@ -26545,8 +26526,8 @@ export default function ProjectDetailsPage() {
     return () => document.removeEventListener("click", onDocumentClickDismissesBubble, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Steady (non-blinking) red highlight on the cell, held for exactly as long as its bubble is
-  // showing — same duration, and cleared together whenever the bubble is dismissed early.
+  // Steady (non-blinking) red highlight on the cell, up with its bubble — and, if it's something to fix, on after it's gone
+  // until it is (cutlistUnfixedCells).
   const flashCutlistWarningCells = (rawWarnings: Record<string, Record<string, string>>) => {
     showCutlistFieldBubbles(rawWarnings);
     const warnings = normalizeCutlistWarningsForDisplay(rawWarnings);
@@ -26577,8 +26558,10 @@ export default function ProjectDetailsPage() {
     });
   };
 
-  const isFlashingCell = (rowKey: string, field: string) => Boolean(cutlistFlashingCells[`${rowKey}::${field}`]);
-  const warningForCell = (rowKey: string, field: string) => cutlistCellWarnings[rowKey]?.[field] ?? "";
+  const isFlashingCell = (rowKey: string, field: string) =>
+    Boolean(cutlistFlashingCells[`${rowKey}::${field}`]) || cutlistUnfixedCells.has(`${rowKey}::${field}`);
+  // (What's wrong with it, on pointing at it — while it still is.)
+  const warningForCell = (rowKey: string, field: string) => (isFlashingCell(rowKey, field) ? (cutlistCellWarnings[rowKey]?.[field] ?? "") : "");
   const warningClassForCell = (rowKey: string, field: string) =>
     isFlashingCell(rowKey, field) ? "cutlist-cell-flash-red" : "";
   const warningStyleForCell = (
@@ -27528,7 +27511,10 @@ export default function ProjectDetailsPage() {
   // the same Width (each drawer gets its own Height) — mirroring how the
   // old multi-front drawing split widths for doors and heights for drawers.
   // Board/Room carry over either way so the fronts stay grain-matched.
-  const addSubPartDraftRow = (mainRowId: string, subPartType: string) => {
+  // (Under a List part open in Edit: an id that's part of that edit's, kept out of the Entry as its is — added to the list
+  // when it's saved.)
+  const subPartDraftIdUnder = (mainRowId: string, id: string) => (isCutlistListEditDraftId(mainRowId) ? cutlistListEditSubDraftId(mainRowId, id) : id);
+  const addSubPartDraftRow = (mainRowId: string, subPartType: string, extra?: Partial<CutlistDraftRow>) => {
     if (subPartDraftRowIds.has(mainRowId)) return; // sub parts can't have their own sub parts
     setCutlistDraftRows((prev) => {
       const mainIndex = prev.findIndex((row) => row.id === mainRowId);
@@ -27565,10 +27551,13 @@ export default function ProjectDetailsPage() {
           name: mainRow.name,
           board: mainRow.board,
           doorMode: subIsDoor ? "manual" : undefined,
-          height: subIsDoor ? mainRow.height : "",
+          // (Not a Drawer row's Height: that's its drawers' letters.)
+          height: subIsDoor && !isDrawerPartType(mainRow.partType) ? mainRow.height : "",
           width: subIsDrawer ? mainRow.width : "",
+          ...extra,
         });
       }
+      subPart = { ...subPart, id: extra?.id || subPartDraftIdUnder(mainRowId, subPart.id) };
       // Land after any sub-parts this main row already has, not always right after the main row
       // itself — otherwise a newly added sub part would bump the existing ones down instead of
       // taking its place below them.
@@ -27672,7 +27661,11 @@ export default function ProjectDetailsPage() {
       const mainIndex = prev.findIndex((row) => row.id === mainRowId);
       if (mainIndex < 0) return prev;
       const mainRow = prev[mainIndex];
-      const baseHeight = String(mainRow.height || "").trim();
+      // (Under a Drawer row — its Height is its drawers' letters — the Base Cab Height, as a bank of its own starts with; its
+      // board and name that row's.)
+      const underCabinet = isCabinetryPartType(mainRow.partType);
+      const baseHeight = underCabinet ? String(mainRow.height || "").trim() : String(resolvedProductionBaseCabHeight || "").trim();
+      const board = underCabinet ? "" : String(mainRow.board || "");
       const { topGap, betweenGap } = resolveDrawerBankGaps(mainRow.room);
       const seamCount = Math.max(0, n - 1);
       const betweenGaps = Array.from({ length: seamCount }, () => betweenGap);
@@ -27684,7 +27677,7 @@ export default function ProjectDetailsPage() {
       const subPart: CutlistDraftRow = {
         ...createDraftCutlistRow(subPartType, mainRow.room, {
           name: String(mainRow.name || "").trim() ? `${mainRow.name} - Fronts` : "",
-          board: "",
+          board,
           doorMode: "drawer",
           doorFrontCount: String(n),
           height: baseHeight,
@@ -27696,13 +27689,14 @@ export default function ProjectDetailsPage() {
           doorFrontWidthManual: Array.from({ length: n }, () => false),
         }),
         doorBetweenGaps: betweenGaps,
-        doorFrontBoards: Array.from({ length: n }, () => ""),
+        doorFrontBoards: Array.from({ length: n }, () => board),
         doorFrontBoardManual: Array.from({ length: n }, () => false),
         doorFrontNames: Array.from({ length: n }, () => ""),
         doorFrontNameManual: Array.from({ length: n }, () => false),
         doorFrontQuantities: Array.from({ length: n }, () => "1"),
         doorFrontQuantityManual: Array.from({ length: n }, () => true),
       };
+      subPart.id = subPartDraftIdUnder(mainRowId, subPart.id);
       // Land after any sub-parts this main row already has, not always right after the main row
       // itself — otherwise a newly added sub part would bump the existing ones down instead of
       // taking its place below them.
@@ -28027,6 +28021,7 @@ export default function ProjectDetailsPage() {
     onChangeValue: (nextValue: string) => void,
     title: string,
     positionClassName: string,
+    sumCell: string,
   ) => {
     const displayValue = value.trim().length > 0 ? value : "0";
     if (expandedGapBubbleKey === bubbleKey) {
@@ -28035,11 +28030,14 @@ export default function ProjectDetailsPage() {
           autoFocus
           disabled={productionReadOnly}
           inputMode="decimal"
+          data-sum-cell={sumCell}
           value={value}
           onChange={(e) => onChangeValue(e.target.value)}
           onBlur={() => setExpandedGapBubbleKey("")}
           onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            e.currentTarget.blur();
           }}
           title={title}
           className={`${positionClassName} glass-bubble-pop flex h-9 w-9 items-center justify-center rounded-full px-0 text-center text-[11px] font-bold leading-tight`}
@@ -28053,6 +28051,7 @@ export default function ProjectDetailsPage() {
         disabled={productionReadOnly}
         onClick={() => setExpandedGapBubbleKey(bubbleKey)}
         title={title}
+        data-sum-cell={sumCell}
         className={`${positionClassName} flex h-5 w-5 items-center justify-center rounded-full text-[8px] font-bold leading-none hover:brightness-95`}
         style={gapBubbleStyle}
       >
@@ -28097,6 +28096,7 @@ export default function ProjectDetailsPage() {
       onValueChange, onValueBlur, onTopGapChange, onBetweenGapChange, topGapTitle, betweenGapTitle,
       fieldLabel, fieldBg, fieldBorder, fieldText, gapKey, compact, grainValue, grainCandidates,
     } = params;
+    const rowId = gapKey.split(":")[0];
     return (
       <div className="flex flex-col">
         {values.map((value, index) => {
@@ -28111,12 +28111,14 @@ export default function ProjectDetailsPage() {
                     onTopGapChange,
                     topGapTitle,
                     "absolute -top-2.5 left-1/2 z-20 -translate-x-1/2",
+                    `${rowId}::topGap`,
                   )
                 : null}
               <input
                 disabled={productionReadOnly}
                 inputMode="decimal"
                 title={`Front ${index + 1} ${fieldLabel}`}
+                data-sum-cell={`${rowId}::${fieldLabel === "width" ? "frontWidth" : "frontHeight"}_${index}`}
                 value={manual && !manual[index] && resolvedValues[index] > 0 ? formatDoorFrontHeightValue(resolvedValues[index]) : value}
                 onChange={(e) => onValueChange(index, e.target.value)}
                 onBlur={() => onValueBlur(index)}
@@ -28133,6 +28135,7 @@ export default function ProjectDetailsPage() {
                       (next) => onBetweenGapChange(index, next),
                       betweenGapTitle,
                       "absolute left-1/2 top-1/2 z-20 -translate-x-1/2 -translate-y-1/2",
+                      `${rowId}::betweenGap_${index}`,
                     )
                   : null}
               </div>
@@ -28793,7 +28796,8 @@ export default function ProjectDetailsPage() {
     const idx = cutlistDraftRows.findIndex((r) => r.id === row.id);
     let i = idx - 1;
     while (i >= 0 && subPartDraftRowIds.has(cutlistDraftRows[i].id)) i -= 1;
-    return i >= 0 ? String(cutlistDraftRows[i].height ?? "") : String(row.height ?? "");
+    // (Only a cabinet's: a Drawer row's Height is its drawers' letters — a bank under one has a Height of its own.)
+    return i >= 0 && isCabinetryPartType(cutlistDraftRows[i].partType) ? String(cutlistDraftRows[i].height ?? "") : String(row.height ?? "");
   };
 
   const onDraftDoorFrontHeightChange = (id: string, index: number, value: string) => {
@@ -30145,6 +30149,8 @@ export default function ProjectDetailsPage() {
       return next;
     });
     dismissAllWarningsForRow(id);
+    // (One taken out in Edit: only for good once it's saved — its Undo then.)
+    if (isCutlistListEditDraftId(id)) return;
     // Undo: back in the Cutlist Entry where it was (a sub part still one).
     offerUndo(`${String(row.name || "").trim() || "Row"} deleted`, () => {
       setCutlistDraftRows((prev) => putBackAt(prev, [{ index, item: row }], (r) => r.id));
@@ -30225,6 +30231,13 @@ export default function ProjectDetailsPage() {
         grain: Boolean(ownGrainValue),
         hingesUp: [],
         hingesDown: [],
+        // (Its own boxes' sums, its row's now.)
+        sums: normalizeRowSums({
+          height: sumShownInBox(row, `frontHeight_${index}`),
+          width: sumShownInBox(row, `frontWidth_${index}`),
+          quantity: sumShownInBox(row, `frontQuantity_${index}`),
+          depth: sumShownInBox(row, "depth"),
+        }),
         bankGroupId,
         bankFrontIndexes: [index + 1],
       };
@@ -30415,9 +30428,9 @@ export default function ProjectDetailsPage() {
     while (nextValues.length <= index) nextValues.push("");
     nextValues[index] = trimmed;
     const cleanedValues = normalizeDoorHingeValues(nextValues);
-    const nextRows = cutlistRows.map((r) =>
-      r.id === rowId ? { ...r, [direction === "up" ? "hingesUp" : "hingesDown"]: cleanedValues } : r,
-    );
+    const changed: CutlistRow = { ...row, [direction === "up" ? "hingesUp" : "hingesDown"]: cleanedValues };
+    const updated: CutlistRow = { ...changed, ...typedSumPatch(changed, fieldKey) };
+    const nextRows = cutlistRows.map((r) => (r.id === rowId ? updated : r));
     setCutlistRows(nextRows);
     await persistCutlistRows(nextRows);
   };
@@ -30502,13 +30515,13 @@ export default function ProjectDetailsPage() {
   // Same direct-persist pattern as commitDoorHingeValue, for the door's hinge-side (LH/RH) picker
   // that sits alongside the hinge position textboxes — independent of the shared editingCell
   // machinery since it's a single standalone field, not a whole cell's worth.
-  // A list row's drawers' own weights (drawerWeightPill): saved straight away, as a depth is.
+  // A list row's drawers' own weights: saved straight away, as a depth is.
   const commitDrawerWeights = async (rowId: string, weights: Record<string, string> | undefined) => {
     const nextRows = cutlistRows.map((r) => (r.id === rowId ? { ...r, drawerWeights: weights } : r));
     setCutlistRows(nextRows);
     await persistCutlistRows(nextRows);
   };
-  // A list row's drawers marked push to open (drawerPushPill): saved straight away, as a weight is.
+  // A list row's drawers marked push to open: saved straight away, as a weight is.
   const commitDrawerPushToOpen = async (rowId: string, keys: string[] | undefined) => {
     const nextRows = cutlistRows.map((r) => (r.id === rowId ? { ...r, drawerPushToOpen: keys } : r));
     setCutlistRows(nextRows);
@@ -30523,24 +30536,6 @@ export default function ProjectDetailsPage() {
     const weight = drawerWeightFor(breakdown, height, runner, String(row.drawerWeights?.[key] ?? ""));
     const available = drawerPushAvailable(breakdown, height, runner, weight);
     return { available, on: available && Boolean(row.drawerPushToOpen?.includes(key)) };
-  };
-  // A drawer's Push to open pill (DrawerPushPill), where its drawer type comes in push to open and it can be at its height,
-  // runner and weight — pressed, it's push to open (or Standard again).
-  const drawerPushPill = (row: CutlistRow, key: string, onPick: (keys: string[] | undefined) => void, size: "small" | "large") => {
-    const { available, on } = drawerPushInfo(row, key);
-    if (!available) return null;
-    return (
-      <DrawerPushPill
-        on={on}
-        editable={!productionReadOnly}
-        size={size}
-        onSet={(next) => {
-          const keys = (row.drawerPushToOpen ?? []).filter((item) => item !== key);
-          if (next) keys.push(key);
-          onPick(keys.length ? keys : undefined);
-        }}
-      />
-    );
   };
   // How much wider an Entry row's drawer box opens (DRAWER_BOX_OPEN_EXTRA).
   const drawerBoxOpenExtraFor = (rowId: string): number => (rowId ? DRAWER_BOX_OPEN_EXTRA : 0);
@@ -30560,129 +30555,77 @@ export default function ProjectDetailsPage() {
     const runner = drawerRunnerLength(breakdown, toNum(drawerDepthFor(row, key)), height);
     return drawerWeightOf(row, key) !== drawerWeightFor(breakdown, height, runner, "");
   };
-  // A drawer's runner weight, beside its depth (when its drawer type has weights) — DrawerWeightPill: faint when it's Auto
-  // (its drawer type's default, or the one its height and length come in), solid when it's its own; pressed, the next its
-  // height and length come in (back at the Auto one, Auto again). Coming in just the one: shown, not pressed.
-  const drawerWeightPill = (
-    row: CutlistRow,
-    key: string,
-    onPick: (weights: Record<string, string> | undefined) => void,
-    size: "small" | "large",
-    // (The hover wheel — the Cutlist Entry's open drawer box. `openWheel`: open it straight away — the box opened from its
-    // weight.)
-    wheel = false,
-    openWheel = false,
-  ) => {
-    const breakdown = drawerBreakdownForRoom(row.room);
-    if (!breakdown.hardwareWeights.length) return null;
-    const height = drawerDepthLabel(key);
-    const runner = drawerRunnerLength(breakdown, toNum(drawerDepthFor(row, key)), height);
-    const options = drawerWeightOptions(breakdown, height, runner);
-    if (!options.length) return null;
-    const weight = drawerWeightFor(breakdown, height, runner, String(row.drawerWeights?.[key] ?? ""));
-    const autoWeight = drawerWeightFor(breakdown, height, runner, "");
-    return (
-      <DrawerWeightPill
-        weights={breakdown.hardwareWeights}
-        options={options}
-        weight={weight}
-        autoWeight={autoWeight}
-        height={height}
-        runner={runner}
-        editable={!productionReadOnly}
-        size={size}
-        wheel={wheel}
-        openWheel={openWheel}
-        onSet={(next) => {
-          // (Back at its Auto weight: Auto again.)
-          const weights = { ...(row.drawerWeights ?? {}) };
-          if (next === autoWeight) delete weights[key];
-          else weights[key] = String(next);
-          onPick(Object.keys(weights).length ? weights : undefined);
-        }}
-      />
-    );
-  };
   // A list row's drawer at a depth of its own (withDrawerDepth): saved straight away, as a hinge is.
   const commitDrawerDepth = async (rowId: string, key: string, value: string) => {
     const row = cutlistRows.find((r) => r.id === rowId);
     if (!row) return;
-    const next = withDrawerDepth(row, key, numericDimensionText(evaluateDimensionMath(value) ?? value));
-    if (next.depth === row.depth && JSON.stringify(next.drawerDepths ?? {}) === JSON.stringify(row.drawerDepths ?? {})) return;
+    const changed = withDrawerDepth(row, key, numericDimensionText(evaluateDimensionMath(value) ?? value));
+    const sumPatch = typedSumPatch(changed, `drawerDepth_${key}`);
+    if (!sumPatch.sums && changed.depth === row.depth && JSON.stringify(changed.drawerDepths ?? {}) === JSON.stringify(row.drawerDepths ?? {})) return;
+    const next: CutlistRow = { ...changed, ...sumPatch };
     const nextRows = cutlistRows.map((r) => (r.id === rowId ? next : r));
     setCutlistRows(nextRows);
     await persistCutlistRows(nextRows);
   };
-  // A Drawer row in the list: each drawer's depth on a line of its own, its height's letter before it — in the row's own
-  // colours, as its other cells; double-clicked (tapped, on a phone or tablet) to change just that one, saved as it's
-  // left (or Enter; Escape leaves it as it was). Red, saying why, at a depth no runner of its room's drawer hardware fits.
-  const renderDrawerDepthLines = (row: CutlistRow, keys: string[], textColor: string, compact: boolean) => (
+  // A Drawer row in the list: each drawer's depth on a line of its own, its height's letter before it and its weight after —
+  // in the row's own colours, as its other cells; double-clicked, the Cutlist Entry's own box opens over it
+  // (renderOpenDrawerBox) to change just that one: its depth saved as it's left (or Enter; Escape leaves it as it was), its
+  // weight and Push to open straight away. Red, saying why, at a depth no runner of its room's drawer hardware fits.
+  const renderDrawerDepthLines = (row: CutlistRow, keys: string[], textColor: string) => (
     <div className="flex w-full flex-col items-center gap-[2px]">
       {keys.map((key) => {
         const saved = drawerDepthFor(row, key);
-        const issue = drawerDepthHardwareIssue(row.room, saved);
-        const editingThis = editingDrawerDepth?.rowId === row.id && editingDrawerDepth.key === key;
-        if (editingThis) {
-          // (Its height's letter staying where it was, small inside the box's left — as the Cutlist Entry's depth boxes.)
-          return (
-            <div key={key} className="relative w-full max-w-[96px]">
-              <span
-                className="pointer-events-none absolute left-1 top-1/2 inline-flex h-[15px] min-w-[15px] -translate-y-1/2 items-center justify-center rounded-full px-[3px] text-[9px] font-normal leading-none text-[var(--text-main)]"
-                style={{
-                  backgroundColor: "color-mix(in srgb, currentColor 12%, transparent)",
-                  border: "1px solid color-mix(in srgb, currentColor 35%, transparent)",
-                }}
-              >
-                {drawerDepthLabel(key)}
-              </span>
-              <input
-                autoFocus
-                inputMode="decimal"
-                title={`Depth for this ${drawerDepthLabel(key)} drawer`}
-                value={editingDrawerDepth.value}
-                onChange={(e) => setEditingDrawerDepth({ rowId: row.id, key, value: dimensionMathText(e.target.value) })}
-                onBlur={() => {
-                  setEditingDrawerDepth(null);
-                  void commitDrawerDepth(row.id, key, editingDrawerDepth.value);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    e.currentTarget.blur();
-                  }
-                  if (e.key === "Escape") setEditingDrawerDepth(null);
-                }}
-                className={`cutlist-field ${compact ? "h-8 text-[12px]" : "h-6 text-[11px]"} w-full rounded-[8px] border border-[var(--glass-border)] bg-[var(--panel-bg)] pl-6 pr-1 text-center text-[var(--text-main)]`}
-              />
-            </div>
-          );
-        }
-        const open = () => setEditingDrawerDepth({ rowId: row.id, key, value: saved });
+        const isOpen = openDrawerDepthBox?.rowId === row.id && openDrawerDepthBox.key === key;
+        const isClosing = !isOpen && closingDrawerDepthBox?.rowId === row.id && closingDrawerDepthBox.key === key;
+        const typed = isOpen ? openDrawerDepthBox.value : saved;
+        const issue = drawerDepthHardwareIssue(row.room, typed);
+        const weight = drawerWeightOf(row, key);
+        const open = () => {
+          if (!productionReadOnly) openDrawerBox(row.id, key, saved);
+        };
         return (
-          <span key={key} className="inline-flex items-center gap-1" style={{ color: issue ? "var(--danger-strong)" : textColor }}>
-          <button
-            type="button"
-            disabled={productionReadOnly}
-            onDoubleClick={compact ? undefined : open}
-            onClick={compact ? open : undefined}
-            title={issue || `Depth for this ${drawerDepthLabel(key)} drawer`}
-            className="inline-flex cursor-text items-center gap-1 whitespace-nowrap rounded-[6px] px-1 disabled:cursor-default disabled:opacity-100"
-            style={{ color: issue ? "var(--danger-strong)" : textColor }}
-          >
-            {/* (Its height's letter in a small round pill.) */}
+          <div key={key} data-sum-cell={`${row.id}::drawerDepth_${key}`} className="relative flex w-full justify-center">
             <span
-              className="inline-flex h-[15px] min-w-[15px] items-center justify-center rounded-full px-[3px] text-[9px] font-normal leading-none"
-              style={{
-                backgroundColor: "color-mix(in srgb, currentColor 12%, transparent)",
-                border: "1px solid color-mix(in srgb, currentColor 35%, transparent)",
-              }}
+              className={`inline-flex items-center gap-1 ${isOpen || isClosing ? "invisible" : ""}`}
+              style={{ color: issue ? "var(--danger-strong)" : textColor }}
             >
-              {drawerDepthLabel(key)}
+              <button
+                type="button"
+                disabled={productionReadOnly}
+                onDoubleClick={open}
+                title={issue || `This ${drawerDepthLabel(key)} drawer's depth${weight ? " and weight" : ""} — double-click to change`}
+                className="inline-flex cursor-text items-center gap-1 whitespace-nowrap rounded-[6px] px-1 disabled:cursor-default disabled:opacity-100"
+              >
+                {drawerLetterBubble(key, false)}
+                <span>{saved || "-"}</span>
+              </button>
+              {/* (Its weight, as the Cutlist Entry's closed box has it — pressed, the box too.) */}
+              {weight ? (
+                <span onClick={open} className={productionReadOnly ? "inline-flex" : "inline-flex cursor-pointer"}>
+                  <DrawerWeightBubble weight={weight} own={drawerWeightIsOwn(row, key)} />
+                </span>
+              ) : null}
             </span>
-            <span>{saved || "-"}</span>
-          </button>
-          {drawerWeightPill(row, key, (weights) => void commitDrawerWeights(row.id, weights), compact ? "large" : "small")}
-          </span>
+            {isOpen || isClosing
+              ? renderOpenDrawerBox(isOpen ? withDrawerDepth(row, key, typed) : row, key, {
+                  isClosing,
+                  issue,
+                  boxStyle: issue
+                    ? { borderColor: "var(--danger)", color: "var(--danger-strong)", boxShadow: "0 0 0 2px var(--danger-ring)" }
+                    : { borderColor: "var(--glass-border)", color: "var(--text-main)" },
+                  growFrom: 70,
+                  className: "top-1/2 h-[28px] -translate-y-1/2",
+                  value: typed,
+                  onType: (value) => setOpenDrawerDepthBox((prev) => (prev ? { ...prev, value } : prev)),
+                  onWeights: (weights) => void commitDrawerWeights(row.id, weights),
+                  onPush: (pushKeys) => void commitDrawerPushToOpen(row.id, pushKeys),
+                  onDone: (cancelled) => {
+                    if (!cancelled) void commitDrawerDepth(row.id, key, typed);
+                    closeDrawerDepthBox();
+                  },
+                })
+              : null}
+          </div>
         );
       })}
     </div>
@@ -30702,8 +30645,8 @@ export default function ProjectDetailsPage() {
             <span key={key} className="inline-flex items-center gap-1 whitespace-nowrap px-1" title={mm && mm !== label ? `${label}: ${mm}` : undefined}>
               <span aria-hidden="true" className="inline-block h-[15px] w-0" />
               {label}
-              {/* (Push to open, where its drawer type comes in it — pressed, the other.) */}
-              {drawerPushPill(row, key, (keys) => void commitDrawerPushToOpen(row.id, keys), "small")}
+              {/* (Push to open: only on one that is — turned on and off in its depth's drop-down.) */}
+              {drawerPushInfo(row, key).on ? <DrawerPushPill /> : null}
             </span>
           );
         })}
@@ -30712,15 +30655,12 @@ export default function ProjectDetailsPage() {
   };
   // ...and in the Cutlist Entry: a box for each drawer, in short — its height's letter in its bubble, its depth, and its
   // weight (kg) in a bubble the same. Clicked, it slides open wider both ways, the cursor in its depth: the letter, the
-  // depth to type and the weight (drawerWeightPill — hovered, the others it comes in) along one line, the depth staying
-  // dead centre. The row's top drawer's box widens its column, squeezing those either side of it (squeezedDrawerRowId);
+  // depth to type, dead centre, and its weight and Push to open in a drop-down under it (renderOpenDrawerBox). The row's top drawer's box widens its column, squeezing those either side of it (squeezedDrawerRowId);
   // those under it open out over the room beside them. Clicked away from (or Enter / Escape), it slides back closed to the
   // short form — at the same time as another sliding open, when one's clicked straight from it. Red, saying why, at a depth
   // no runner of its room's drawer hardware fits — as the list's.
-  const openDrawerBox = (rowId: string, key: string, value: string, wheel = false) => {
-    setOpenDrawerDepthBox((prev) =>
-      prev && prev.rowId === rowId && prev.key === key ? (wheel && !prev.wheel ? { ...prev, wheel } : prev) : { rowId, key, value, wheel },
-    );
+  const openDrawerBox = (rowId: string, key: string, value: string) => {
+    setOpenDrawerDepthBox((prev) => (prev && prev.rowId === rowId && prev.key === key ? prev : { rowId, key, value }));
     setClosingDrawerDepthBox((prev) => (prev && prev.rowId === rowId && prev.key === key ? null : prev));
   };
   // Slides it back closed (.drawer-box-close / -shrink, globals.css), then shows its short form — at once, with reduced
@@ -30734,6 +30674,141 @@ export default function ProjectDetailsPage() {
     window.setTimeout(() => {
       setClosingDrawerDepthBox((prev) => (prev && prev.rowId === box.rowId && prev.key === box.key ? null : prev));
     }, 200);
+  };
+  // A drawer's height's letter in its circle — small in short, and opened out, round at its weight's height: growing to it as
+  // the box opens and shrinking back as it closes — .drawer-box-letter, globals.css.
+  const drawerLetterBubble = (key: string, big: boolean) => (
+    <span
+      className={`inline-flex shrink-0 items-center justify-center rounded-full font-normal leading-none ${
+        big ? "drawer-box-letter h-6 w-6 text-[11px]" : "h-[15px] min-w-[15px] px-[3px] text-[9px]"
+      }`}
+      style={{
+        backgroundColor: "color-mix(in srgb, currentColor 12%, transparent)",
+        border: "1px solid color-mix(in srgb, currentColor 35%, transparent)",
+      }}
+    >
+      {drawerDepthLabel(key)}
+    </span>
+  );
+  // A drawer's box opened out over its short form, the same in the Cutlist Entry and the List: its letter, its depth to type,
+  // and the drop-down under it (DrawerBoxDropdown) with its weight and Push to open. `growFrom`: it slides out from that
+  // width over the room beside it (.drawer-box-grow / -shrink) — 0, it's its column that widens. `row`: as it is with the
+  // depth in the box, so the weights are the ones it comes in at that.
+  const renderOpenDrawerBox = (
+    row: CutlistRow,
+    key: string,
+    opts: {
+      isClosing: boolean;
+      issue: string;
+      boxStyle: React.CSSProperties;
+      growFrom: number;
+      className: string;
+      value: string;
+      onType: (typed: string) => void;
+      onWeights: (weights: Record<string, string> | undefined) => void;
+      onPush: (keys: string[] | undefined) => void;
+      onDone: (cancelled: boolean) => void;
+    },
+  ) => {
+    const { isClosing, issue, boxStyle, growFrom } = opts;
+    const breakdown = drawerBreakdownForRoom(row.room);
+    const height = drawerDepthLabel(key);
+    const runner = drawerRunnerLength(breakdown, toNum(drawerDepthFor(row, key)), height);
+    const options = breakdown.hardwareWeights.length ? drawerWeightOptions(breakdown, height, runner) : [];
+    const weight = drawerWeightOf(row, key);
+    const autoWeight = drawerWeightFor(breakdown, height, runner, "");
+    const pushInfo = drawerPushInfo(row, key);
+    const growTo = growFrom + drawerBoxOpenExtraFor(row.id);
+    return (
+      <>
+        <div
+          // (Over the entry's other fields — their dropdowns sit at z-[60]. Opening out from its middle, both ways, so its
+          // depth stays under the Depth heading.)
+          className={`${isClosing ? "drawer-box-close" : "drawer-box-open"} ${growFrom ? (isClosing ? "drawer-box-shrink" : "drawer-box-grow") : ""} ${
+            isClosing ? "pointer-events-none" : ""
+          } absolute ${opts.className} left-1/2 z-[70] -translate-x-1/2 overflow-hidden rounded-[8px] border text-[12px]`}
+          style={{
+            ...boxStyle,
+            ...(growFrom
+              ? {
+                  ["--drawer-box-from" as string]: `${growFrom}px`,
+                  ["--drawer-box-to" as string]: `${growTo}px`,
+                  width: isClosing ? growFrom : growTo,
+                }
+              : { width: "100%" }),
+            // (Solid, over what's beside it — the field's own wash on top.)
+            backgroundColor: "var(--panel-bg)",
+            backgroundImage: `linear-gradient(${String(boxStyle.backgroundColor ?? "transparent")}, ${String(boxStyle.backgroundColor ?? "transparent")})`,
+          }}
+          // (Pressing beside its depth keeps the cursor in it — so it stays open.)
+          onMouseDown={(e) => {
+            if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          onBlur={(e) => {
+            if (!isClosing && !e.currentTarget.contains(e.relatedTarget as Node | null)) opts.onDone(false);
+          }}
+          onKeyDown={(e) => {
+            if (!isClosing && (e.key === "Enter" || e.key === "Escape")) {
+              e.preventDefault();
+              opts.onDone(e.key === "Escape");
+            }
+          }}
+        >
+          {/* (The letter against its left — sliding out with it and back in to its short form's place, growing and shrinking
+              as it goes.) */}
+          <span className="absolute left-1 top-1/2 flex -translate-y-1/2">{drawerLetterBubble(key, true)}</span>
+          <input
+            autoFocus={!isClosing}
+            readOnly={isClosing}
+            tabIndex={isClosing ? -1 : undefined}
+            disabled={productionReadOnly}
+            inputMode="decimal"
+            data-sum-cell={`${row.id}::drawerDepth_${key}`}
+            // (Its working out clear of its drop-down.)
+            data-sum-tip-clear="[data-drawer-box-dropdown]"
+            title={issue || `Depth for this ${height} drawer`}
+            aria-label={isClosing ? undefined : `Depth for this ${height} drawer`}
+            aria-hidden={isClosing ? true : undefined}
+            aria-invalid={issue ? true : undefined}
+            value={opts.value}
+            onChange={(e) => {
+              if (!isClosing) opts.onType(dimensionMathText(e.target.value));
+            }}
+            className="absolute left-1/2 top-0 h-full w-[44px] -translate-x-1/2 bg-transparent text-center outline-none"
+            style={{ color: "inherit" }}
+          />
+          {/* (Closing: its weight's bubble fading in where its short form has it — .drawer-box-bubble, globals.css.) */}
+          {isClosing && weight ? (
+            <span className="drawer-box-bubble absolute right-1 top-1/2 flex -translate-y-1/2">
+              <DrawerWeightBubble weight={weight} own={drawerWeightIsOwn(row, key)} />
+            </span>
+          ) : null}
+        </div>
+        {isClosing ? null : (
+          <DrawerBoxDropdown
+            weights={options.length ? breakdown.hardwareWeights : []}
+            options={options}
+            weight={weight}
+            autoWeight={autoWeight}
+            push={pushInfo.available ? { on: pushInfo.on } : null}
+            editable={!productionReadOnly}
+            onSetWeight={(next) => {
+              // (Back at its Auto weight: Auto again.)
+              const weights = { ...(row.drawerWeights ?? {}) };
+              if (next === autoWeight) delete weights[key];
+              else weights[key] = String(next);
+              opts.onWeights(Object.keys(weights).length ? weights : undefined);
+            }}
+            onSetPush={(next) => {
+              const keys = (row.drawerPushToOpen ?? []).filter((item) => item !== key);
+              if (next) keys.push(key);
+              opts.onPush(keys.length ? keys : undefined);
+            }}
+          />
+        )}
+      </>
+    );
   };
   // (`closedWidth`: the column's own width (desktop) — its drawers' short forms staying that width, centred, while its top
   // one widens it; those under it opening out from it to it and DRAWER_BOX_OPEN_EXTRA more.)
@@ -30751,29 +30826,13 @@ export default function ProjectDetailsPage() {
         const isClosing = !isOpen && closingDrawerDepthBox?.rowId === draft.id && closingDrawerDepthBox.key === key;
         // (In short, its weight's number in a bubble as its letter's — DrawerWeightBubble.)
         const weightBubble = <DrawerWeightBubble weight={weight} own={ownWeight} />;
-        // (Its height's letter in its circle — small in short, and opened out, round at its weight's height: growing to it as
-        // the box opens and shrinking back as it closes — .drawer-box-letter, globals.css.)
-        const letterBubble = (big: boolean) => (
-          <span
-            className={`inline-flex shrink-0 items-center justify-center rounded-full font-normal leading-none ${
-              big ? "drawer-box-letter h-6 w-6 text-[11px]" : "h-[15px] min-w-[15px] px-[3px] text-[9px]"
-            }`}
-            style={{
-              backgroundColor: "color-mix(in srgb, currentColor 12%, transparent)",
-              border: "1px solid color-mix(in srgb, currentColor 35%, transparent)",
-            }}
-          >
-            {drawerDepthLabel(key)}
-          </span>
-        );
         const shortForm = (
           <button
             type="button"
             disabled={productionReadOnly}
             tabIndex={isOpen || isClosing ? -1 : undefined}
             aria-hidden={isOpen || isClosing ? true : undefined}
-            // (Its weight's bubble pressed: open, then its weights' wheel — at its full size, once it's grown in.)
-            onClick={(e) => openDrawerBox(draft.id, key, depth, Boolean((e.target as HTMLElement).closest("[data-drawer-weight-bubble]")))}
+            onClick={() => openDrawerBox(draft.id, key, depth)}
             onFocus={() => openDrawerBox(draft.id, key, depth)}
             title={issue || `This ${drawerDepthLabel(key)} drawer's depth${weight ? " and weight" : ""} — click to change`}
             className={`${className} relative flex items-center justify-center disabled:cursor-default ${isOpen || isClosing ? "invisible" : ""}`}
@@ -30785,7 +30844,7 @@ export default function ProjectDetailsPage() {
               ...(closedWidth ? { maxWidth: closedWidth, marginInline: "auto" } : {}),
             }}
           >
-            <span className="absolute left-1 top-1/2 flex -translate-y-1/2">{letterBubble(false)}</span>
+            <span className="absolute left-1 top-1/2 flex -translate-y-1/2">{drawerLetterBubble(key, false)}</span>
             <span className="min-w-0 truncate">{depth || "-"}</span>
             {/* (Its weight at the right, in a bubble as its letter's — just its number, so all three fit inside the box.) */}
             {weight ? <span className="absolute right-1 top-1/2 flex -translate-y-1/2">{weightBubble}</span> : null}
@@ -30793,113 +30852,33 @@ export default function ProjectDetailsPage() {
         );
         if (!isOpen && !isClosing) {
           return (
-            <div key={key} className="relative">
+            <div key={key} data-sum-cell={`${draft.id}::drawerDepth_${key}`} className="relative">
               {shortForm}
             </div>
           );
         }
-        // (Its weight and Push to open: the drop-down under it — DrawerBoxDropdown — while it's open.)
-        const dropdown = isOpen
-          ? (() => {
-              const breakdown = drawerBreakdownForRoom(draft.room);
-              const height = drawerDepthLabel(key);
-              const runner = drawerRunnerLength(breakdown, toNum(drawerDepthFor(draft, key)), height);
-              const options = breakdown.hardwareWeights.length ? drawerWeightOptions(breakdown, height, runner) : [];
-              const autoWeight = drawerWeightFor(breakdown, height, runner, "");
-              const pushInfo = drawerPushInfo(draft, key);
-              return (
-                <DrawerBoxDropdown
-                  weights={options.length ? breakdown.hardwareWeights : []}
-                  options={options}
-                  weight={weight}
-                  autoWeight={autoWeight}
-                  push={pushInfo.available ? { on: pushInfo.on } : null}
-                  editable={!productionReadOnly}
-                  onSetWeight={(next) => {
-                    // (Back at its Auto weight: Auto again.)
-                    const weights = { ...(draft.drawerWeights ?? {}) };
-                    if (next === autoWeight) delete weights[key];
-                    else weights[key] = String(next);
-                    updateDraftCutlistRow(draft.id, { drawerWeights: Object.keys(weights).length ? weights : undefined });
-                  }}
-                  onSetPush={(next) => {
-                    const keys = (draft.drawerPushToOpen ?? []).filter((item) => item !== key);
-                    if (next) keys.push(key);
-                    updateDraftCutlistRow(draft.id, { drawerPushToOpen: keys.length ? keys : undefined });
-                  }}
-                />
-              );
-            })()
-          : null;
-        const openExtra = drawerBoxOpenExtraFor(draft.id);
-        // (The top one: its column's width, the column itself sliding wider. Those under it: sliding out from the column's
-        // own width over the room beside them — .drawer-box-grow / -shrink.)
-        const ownsWidth = Boolean(closedWidth) && keyIndex > 0;
         return (
           <div key={key} className="relative">
             {/* (The short form, hidden, keeps its place in the column.) */}
             {shortForm}
-            <div
-              // (Over the entry's other fields — their dropdowns sit at z-[60]. Opening out from its middle, both ways, so its
-              // depth stays under the Depth heading.)
-              className={`${isClosing ? "drawer-box-close" : "drawer-box-open"} ${ownsWidth ? (isClosing ? "drawer-box-shrink" : "drawer-box-grow") : ""} ${
-                isClosing ? "pointer-events-none" : ""
-              } absolute inset-y-0 left-1/2 z-[70] -translate-x-1/2 overflow-hidden rounded-[8px] border text-[12px]`}
-              style={{
-                ...boxStyle,
-                ...(ownsWidth
-                  ? {
-                      ["--drawer-box-from" as string]: `${closedWidth}px`,
-                      ["--drawer-box-to" as string]: `${(closedWidth ?? 0) + openExtra}px`,
-                      width: isClosing ? closedWidth : (closedWidth ?? 0) + openExtra,
-                    }
-                  : { width: "100%" }),
-                // (Solid, over what's beside it — the field's own wash on top.)
-                backgroundColor: "var(--panel-bg)",
-                backgroundImage: `linear-gradient(${String(boxStyle.backgroundColor ?? "transparent")}, ${String(boxStyle.backgroundColor ?? "transparent")})`,
-              }}
-              // (Pressing its weight keeps the cursor in the depth — so it stays open.)
-              onMouseDown={(e) => {
-                if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
-              }}
-              onBlur={(e) => {
-                if (isOpen && !e.currentTarget.contains(e.relatedTarget as Node | null)) closeDrawerDepthBox();
-              }}
-              onKeyDown={(e) => {
-                if (isOpen && (e.key === "Enter" || e.key === "Escape")) {
-                  e.preventDefault();
-                  closeDrawerDepthBox();
-                }
-              }}
-            >
-              {/* (The letter against its left — sliding out with it and back in to its short form's place, growing and shrinking
-                  as it goes.) */}
-              <span className="absolute left-1 top-1/2 flex -translate-y-1/2">{letterBubble(true)}</span>
-              <input
-                autoFocus={isOpen}
-                readOnly={isClosing}
-                tabIndex={isClosing ? -1 : undefined}
-                disabled={productionReadOnly}
-                inputMode="decimal"
-                title={issue || `Depth for this ${drawerDepthLabel(key)} drawer`}
-                aria-label={isOpen ? `Depth for this ${drawerDepthLabel(key)} drawer` : undefined}
-                aria-hidden={isClosing ? true : undefined}
-                aria-invalid={issue ? true : undefined}
-                value={isOpen ? (openDrawerDepthBox?.value ?? depth) : depth}
-                onChange={(e) => {
-                  if (!isOpen) return;
-                  const typed = dimensionMathText(e.target.value);
-                  setOpenDrawerDepthBox((prev) => (prev ? { ...prev, value: typed } : prev));
-                  const next = withDrawerDepth(draft, key, typed);
-                  updateDraftCutlistRow(draft.id, { depth: next.depth, drawerDepths: next.drawerDepths });
-                }}
-                className="absolute left-1/2 top-0 h-full w-[44px] -translate-x-1/2 bg-transparent text-center outline-none"
-                style={{ color: "inherit" }}
-              />
-              {/* (Closing: its weight's bubble fading in where its short form has it — .drawer-box-bubble, globals.css.) */}
-              {isClosing && weight ? <span className="drawer-box-bubble absolute right-1 top-1/2 flex -translate-y-1/2">{weightBubble}</span> : null}
-            </div>
-            {dropdown}
+            {renderOpenDrawerBox(draft, key, {
+              isClosing,
+              issue,
+              boxStyle,
+              // (The top one: its column's width, the column itself sliding wider. Those under it: sliding out from the
+              // column's own width over the room beside them.)
+              growFrom: closedWidth && keyIndex > 0 ? closedWidth : 0,
+              className: "inset-y-0",
+              value: isOpen ? (openDrawerDepthBox?.value ?? depth) : depth,
+              onType: (typed) => {
+                setOpenDrawerDepthBox((prev) => (prev ? { ...prev, value: typed } : prev));
+                const next = withDrawerDepth(draft, key, typed);
+                updateDraftCutlistRow(draft.id, { depth: next.depth, drawerDepths: next.drawerDepths });
+              },
+              onWeights: (drawerWeights) => updateDraftCutlistRow(draft.id, { drawerWeights }),
+              onPush: (drawerPushToOpen) => updateDraftCutlistRow(draft.id, { drawerPushToOpen }),
+              onDone: () => closeDrawerDepthBox(),
+            })}
           </div>
         );
       })}
@@ -31012,6 +30991,7 @@ export default function ProjectDetailsPage() {
       const before = field === "fixed" ? settings.fixedShelves : settings.adjustableShelves;
       if (count === before) return;
       const shape = withCabinetSettings(customCabinet.shape, field === "fixed" ? { fixedShelves: count } : { adjustableShelves: count });
+      const sumPatch = typedSumPatch({ ...found.row, shape }, field === "fixed" ? "fixedShelf" : "adjustableShelf");
       const label = field === "fixed" ? "Fixed Shelf" : "Adjustable Shelf";
       const changedRowName = String(found.row.name || "Unnamed Row").trim();
       logCutlistActivity(`${changedRowName} | ${label}:`, {
@@ -31021,7 +31001,7 @@ export default function ProjectDetailsPage() {
         dedupeKey: `${found.initial ? "initial:change" : "change"}:${rowId}:${field}Shelves:${before}->${count}`,
         ...(found.initial ? { scope: "initial" as const } : {}),
       });
-      await saveListRowPatch(found.initial, rowId, { shape });
+      await saveListRowPatch(found.initial, rowId, { shape, ...sumPatch });
       return;
     }
     const patch: Partial<CutlistRow> =
@@ -31033,7 +31013,8 @@ export default function ProjectDetailsPage() {
           ? { adjustableShelf: String(editingAdjustableShelfRef.current ?? "").trim() }
           : { adjustableShelfDrilling: editingAdjustableShelfDrillingRef.current };
     setEditingShelfField(null);
-    await saveListRowPatch(Boolean(found?.initial), rowId, patch);
+    const sumPatch = found && part === "value" ? typedSumPatch({ ...found.row, ...patch }, field === "fixed" ? "fixedShelf" : "adjustableShelf") : {};
+    await saveListRowPatch(Boolean(found?.initial), rowId, { ...patch, ...sumPatch });
   };
   // A Cabinetry row's second-row fields in the List (desktop): Base / Wall, Full Top (a Base's), Fixed Shelf and Adj
   // Shelf with their drilling — each double-clicked to change. (A custom cabinet's: customCabinetFieldsRow — saved to its
@@ -31082,10 +31063,12 @@ export default function ProjectDetailsPage() {
               if (e.key === "Escape") cancelShelfFieldEdit();
             }}
             data-cutlist-shelf-field-edit={`${row.id}-fixed-value`}
+            data-sum-cell={`${row.id}::fixedShelf`}
             className="cutlist-field h-6 w-[36px] rounded-[7px] border border-[var(--glass-border)] bg-[var(--panel-bg)] px-1 text-center text-[11px] text-[var(--text-main)]"
           />
         ) : (
           <span
+            data-sum-cell={`${row.id}::fixedShelf`}
             onDoubleClick={() => startShelfFieldEdit(row, "fixed", "value")}
             className="whitespace-nowrap text-[11px]"
             style={{ color: opts.textColor }}
@@ -31154,10 +31137,12 @@ export default function ProjectDetailsPage() {
               if (e.key === "Escape") cancelShelfFieldEdit();
             }}
             data-cutlist-shelf-field-edit={`${row.id}-adjustable-value`}
+            data-sum-cell={`${row.id}::adjustableShelf`}
             className="cutlist-field h-6 w-[36px] rounded-[7px] border border-[var(--glass-border)] bg-[var(--panel-bg)] px-1 text-center text-[11px] text-[var(--text-main)]"
           />
         ) : (
           <span
+            data-sum-cell={`${row.id}::adjustableShelf`}
             onDoubleClick={() => startShelfFieldEdit(row, "adjustable", "value")}
             className="whitespace-nowrap text-[11px]"
             style={{ color: opts.textColor }}
@@ -31806,6 +31791,50 @@ export default function ProjectDetailsPage() {
     return { normalizedRow, blockingRowErrors, sheetRowIssues };
   };
 
+  // The boxes a warning's been put on that still have what it's about wrong with them — red until they're fixed, however long
+  // that takes, though the warning itself goes: each flagged row checked again as it is now, as Add to cutlist (or the list)
+  // checks it.
+  const cutlistUnfixedCells = (() => {
+    const unfixed = new Set<string>();
+    for (const [rowId, flagged] of Object.entries(cutlistCellWarnings)) {
+      const fields = Object.keys(flagged);
+      const issuesNow = (): CutlistValidationIssue[] => {
+        const draft = cutlistDraftRows.find((row) => row.id === rowId);
+        if (draft) return checkProductionDraftForCutlist(draft, 0).rowErrors;
+        const initialDraft = initialCutlistDraftRows.find((row) => row.id === rowId);
+        if (initialDraft) {
+          return checkInitialDraftForCutlist(initialDraft, 0, String(initialDraft.partType || initialActiveCutlistPartType || "").trim()).blockingRowErrors;
+        }
+        const found = findListRow(rowId);
+        if (!found) return [];
+        const board = String(found.row.board || "").trim();
+        return validateCutlistRowInput(
+          found.row,
+          String(found.row.partType || "").trim(),
+          "",
+          found.initial ? { boardSheetText: initialMeasureBoardSheetFor(board), boardMaxEdge: initialMeasureBoardMaxEdgeFor(board) } : undefined,
+        );
+      };
+      const wrong = rowId === "single" ? new Set(fields) : new Set<string>(issuesNow().map((issue) => issue.field));
+      for (const field of fields) {
+        // (A list cell that wouldn't take what's typed in it: still open on it.)
+        const stillOpen =
+          (editingCell?.rowId === rowId && editingCell.key === field) || (initialEditingCell?.rowId === rowId && initialEditingCell.key === field);
+        if (wrong.has(field) || stillOpen) unfixed.add(`${rowId}::${field}`);
+      }
+    }
+    return unfixed;
+  })();
+  // (One fixed: its red and its line of the warning go there and then.)
+  const lastUnfixedCellsRef = useRef(cutlistUnfixedCells);
+  useEffect(() => {
+    for (const key of lastUnfixedCellsRef.current) {
+      if (cutlistUnfixedCells.has(key)) continue;
+      dismissCutlistFieldBubbleByKey(key);
+      clearCutlistCellFlash(key);
+    }
+    lastUnfixedCellsRef.current = cutlistUnfixedCells;
+  });
   const addInitialDraftRowsToCutlist = async () => {
     if (!project || !salesAccess.edit) return;
     const nextWarnings: Record<string, Record<string, string>> = {};
@@ -32087,19 +32116,48 @@ export default function ProjectDetailsPage() {
       target?.focus({ preventScroll: true });
     }, 300);
   };
-  // A List part tapped: its Edit sheet — the part held as a draft (its id CUTLIST_LIST_EDIT_PREFIX's), edited with the
-  // entry's own fields; Save puts it back over the part, Close lets it go.
-  const [cutlistListEdit, setCutlistListEdit] = useState<{ scope: "production" | "initial"; rowId: string; draftId: string; open: boolean } | null>(null);
+  // A List part being edited (a phone's Edit sheet; a computer's Edit piece): the part held as a draft (its id
+  // CUTLIST_LIST_EDIT_PREFIX's), edited with the entry's own fields; Save puts it back over the part, Close lets it go. On a
+  // computer, with its sub parts under it, as in the entry (`subRowIds`: whose part each of those drafts is — one added
+  // there has none yet).
+  const [cutlistListEdit, setCutlistListEdit] = useState<{
+    scope: "production" | "initial";
+    rowId: string;
+    draftId: string;
+    open: boolean;
+    subRowIds?: Record<string, string>;
+  } | null>(null);
   const [cutlistListEditDeleteArmed, setCutlistListEditDeleteArmed] = useState(false);
+  // A part as that draft has it — its Clashing in its two halves (one kept just whole, split) — and whether a draft's still
+  // just as its part is.
+  const cutlistListEditDraftFor = (row: CutlistRow, id: string): CutlistDraftRow => {
+    const whole = !row.clashLeft && !row.clashRight && row.clashing ? splitClashing(String(row.clashing)) : null;
+    return { ...row, ...(whole ? { clashLeft: whole.left, clashRight: whole.right } : {}), id };
+  };
+  const cutlistListEditUnchanged = (draft: CutlistDraftRow, row: CutlistRow) =>
+    JSON.stringify({ ...draft, id: "" }) === JSON.stringify(cutlistListEditDraftFor(row, ""));
   const openCutlistListEdit = (scope: "production" | "initial", rowId: string) => {
     const row = (scope === "production" ? cutlistRows : initialCutlistRows).find((item) => item.id === rowId);
     if (!row) return;
     const draftId = `${CUTLIST_LIST_EDIT_PREFIX}${row.id}_${Date.now().toString(36)}`;
-    const draft: CutlistDraftRow = { ...row, id: draftId };
-    if (scope === "production") setCutlistDraftRows((prev) => [...prev.filter((item) => !isCutlistListEditDraftId(item.id)), draft]);
-    else setInitialCutlistDraftRows((prev) => [...prev.filter((item) => !isCutlistListEditDraftId(item.id)), draft]);
+    const draft = cutlistListEditDraftFor(row, draftId);
+    const subRowIds: Record<string, string> = {};
+    if (scope === "production") {
+      const subs =
+        isCompactProjectViewport || row.parentRowId
+          ? []
+          : cutlistRows
+              .filter((item) => item.parentRowId === row.id)
+              .map((item) => {
+                const subId = cutlistListEditSubDraftId(draftId, item.id);
+                subRowIds[subId] = item.id;
+                return cutlistListEditDraftFor(item, subId);
+              });
+      setCutlistDraftRows((prev) => [...prev.filter((item) => !isCutlistListEditDraftId(item.id)), draft, ...subs]);
+      setSubPartDraftRowIds((prev) => new Set([...Array.from(prev).filter((id) => !isCutlistListEditDraftId(id)), ...subs.map((item) => item.id)]));
+    } else setInitialCutlistDraftRows((prev) => [...prev.filter((item) => !isCutlistListEditDraftId(item.id)), draft]);
     setCutlistListEditDeleteArmed(false);
-    setCutlistListEdit({ scope, rowId, draftId, open: true });
+    setCutlistListEdit({ scope, rowId, draftId, open: true, subRowIds });
   };
   // A part's part type changed in its Edit sheet: as a List cell's own change makes it (commitCellEdit) — its shape let go
   // (all but a Custom part type), a cabinet's shelves kept and its clashing cleared or the other way round, a drawer's
@@ -32137,6 +32195,17 @@ export default function ProjectDetailsPage() {
       row.bankGroupId === bank && row.id !== changed.id && row.partType !== nextType ? { ...row, ...partTypeSwitchPatch(row, nextType) } : row,
     );
   };
+  // ...and its grain: one front turned the other way, its bank turned with it — as a front's Grain switch in the list does.
+  const withBankFollowingGrain = (rows: CutlistRow[], changed: CutlistRow, previousGrainValue: string) => {
+    const value = String(changed.grainValue ?? "");
+    const axis = value.match(/^([HWD])\s*:/i)?.[1]?.toUpperCase();
+    if (!changed.bankGroupId || !axis || value === previousGrainValue) return rows;
+    return rows.map((row) => {
+      if (row.id === changed.id || row.bankGroupId !== changed.bankGroupId) return row;
+      const match = grainDimensionOptionsForRow(row).find((option) => option.toUpperCase().startsWith(`${axis}:`));
+      return match ? { ...row, grainValue: match, grain: true } : row;
+    });
+  };
   // Its part type picker: its cutlist's part types, in their colours (not Custom — that's drawn; a Custom part keeps its own).
   const renderListEditPartType = (draft: CutlistDraftRow, options: string[], disabled: boolean, onPick: (patch: Partial<CutlistDraftRow>) => void) => (
     <div className="space-y-1">
@@ -32162,9 +32231,12 @@ export default function ProjectDetailsPage() {
     dismissAllWarningsForRow(edit.draftId);
     // (Once it's slid away — what's in it there till then.)
     window.setTimeout(() => {
-      const keep = (prev: CutlistDraftRow[]) => prev.filter((item) => item.id !== edit.draftId);
-      if (edit.scope === "production") setCutlistDraftRows(keep);
-      else setInitialCutlistDraftRows(keep);
+      const isItsDraft = (id: string) => id === edit.draftId || isCutlistListEditSubDraftOf(id, edit.draftId);
+      const keep = (prev: CutlistDraftRow[]) => prev.filter((item) => !isItsDraft(item.id));
+      if (edit.scope === "production") {
+        setCutlistDraftRows(keep);
+        setSubPartDraftRowIds((prev) => (Array.from(prev).some(isItsDraft) ? new Set(Array.from(prev).filter((id) => !isItsDraft(id))) : prev));
+      } else setInitialCutlistDraftRows(keep);
       setCutlistListEdit((current) => (current?.draftId === edit.draftId ? null : current));
     }, 240);
   };
@@ -32193,37 +32265,65 @@ export default function ProjectDetailsPage() {
     const edit = cutlistListEdit;
     if (!edit?.open) return;
     if (edit.scope === "production") {
-      if (productionReadOnly) return;
-      const draft = cutlistDraftRows.find((row) => row.id === edit.draftId);
-      const before = cutlistRows.find((row) => row.id === edit.rowId);
-      if (!draft || !before) return;
-      const { normalizedRow, rowErrors } = checkProductionDraftForCutlist(draft, 0);
-      if (rowErrors.length) {
-        const warnings = { [draft.id]: makeWarningMapForRow(rowErrors) };
+      const main = cutlistDraftRows.find((row) => row.id === edit.draftId);
+      if (productionReadOnly || !main || !cutlistRows.some((row) => row.id === edit.rowId)) {
+        closeCutlistListEdit();
+        return;
+      }
+      // (The part, then its sub parts: those changed, those added, and those taken out of it.)
+      const parts = [main, ...cutlistDraftRows.filter((row) => isCutlistListEditSubDraftOf(row.id, edit.draftId))].map((draft) => {
+        const rowId = draft.id === edit.draftId ? edit.rowId : (edit.subRowIds?.[draft.id] ?? "");
+        return { draft, saved: rowId ? cutlistRows.find((row) => row.id === rowId) : undefined };
+      });
+      const keptIds = new Set(parts.flatMap(({ saved }) => (saved ? [saved.id] : [])));
+      const takenOutIds = new Set(Object.values(edit.subRowIds ?? {}).filter((id) => !keptIds.has(id)));
+      const takenOut = cutlistRows.filter((row) => takenOutIds.has(row.id));
+      const changed = parts.filter(({ draft, saved }) => !saved || !cutlistListEditUnchanged(draft, saved));
+      if (!changed.length && !takenOut.length) {
+        closeCutlistListEdit();
+        return;
+      }
+      const checked = changed.map((part) => ({ ...part, ...checkProductionDraftForCutlist(part.draft, 0) }));
+      const warnings = Object.fromEntries(checked.flatMap(({ draft, rowErrors }) => (rowErrors.length ? [[draft.id, makeWarningMapForRow(rowErrors)]] : [])));
+      if (Object.keys(warnings).length) {
         setCutlistCellWarnings((prev) => ({ ...prev, ...warnings }));
         flashCutlistWarningCells(warnings);
         return;
       }
-      // (A door set up as drawers is split into its fronts, as Add to cutlist does — the first keeping the part's id.)
-      const made = expandAcceptedRowForCutlist({ ...normalizedRow, id: before.id });
-      const replacement = made.length === 1 ? [{ ...made[0], id: before.id }] : made;
-      const at = cutlistRows.findIndex((row) => row.id === before.id);
-      // (A bank's front: its whole bank to the new part type with it.)
-      const next = withBankFollowingPartType(
-        [...cutlistRows.slice(0, at), ...replacement, ...cutlistRows.slice(at + 1)],
-        { id: before.id, bankGroupId: before.bankGroupId, partType: replacement[0]?.partType },
-        String(before.partType || ""),
-      );
-      logCutlistListEditChanges(before, replacement[0], "production");
+      let next = cutlistRows.filter((row) => !takenOutIds.has(row.id));
+      for (const { saved, normalizedRow } of checked) {
+        // (A door set up as drawers is split into its fronts, as Add to cutlist does — the first keeping the part's id.)
+        const made = expandAcceptedRowForCutlist(normalizedRow);
+        if (!saved) {
+          next = [...next, ...made.map((row) => ({ ...row, parentRowId: edit.rowId }))];
+          logCutlistActivity(`${normalizedRow.name || "Part"} added to ${normalizedRow.room || "Project Cutlist"}`, { partType: normalizedRow.partType });
+          continue;
+        }
+        const replacement = made.map((row, index) => (index === 0 ? { ...row, id: saved.id } : row));
+        const at = next.findIndex((row) => row.id === saved.id);
+        next = [...next.slice(0, at), ...replacement, ...next.slice(at + 1)];
+        // (A bank's front: its grain turned, or its part type changed, goes for its whole bank.)
+        next = withBankFollowingGrain(next, replacement[0], String(saved.grainValue ?? ""));
+        next = withBankFollowingPartType(
+          next,
+          { id: saved.id, bankGroupId: saved.bankGroupId, partType: replacement[0]?.partType },
+          String(saved.partType || ""),
+        );
+        logCutlistListEditChanges(saved, replacement[0], "production");
+      }
+      for (const row of takenOut) logCutlistActivity(`${row.name || "Part"} removed`, { partType: row.partType });
+      if (takenOut.length) offerCutlistRowsUndo("production", takenOutOf(cutlistRows, (row) => takenOutIds.has(row.id)));
       setCutlistRows(next);
       closeCutlistListEdit();
       await persistCutlistRows(next);
       return;
     }
-    if (salesReadOnly) return;
     const draft = initialCutlistDraftRows.find((row) => row.id === edit.draftId);
     const before = initialCutlistRows.find((row) => row.id === edit.rowId);
-    if (!draft || !before) return;
+    if (salesReadOnly || !draft || !before || cutlistListEditUnchanged(draft, before)) {
+      closeCutlistListEdit();
+      return;
+    }
     const partType = String(draft.partType || before.partType || "").trim();
     const { normalizedRow, blockingRowErrors } = checkInitialDraftForCutlist(draft, 0, partType);
     if (blockingRowErrors.length) {
@@ -32232,7 +32332,14 @@ export default function ProjectDetailsPage() {
       flashCutlistWarningCells(warnings);
       return;
     }
-    const updated: CutlistRow = { ...normalizedRow, id: before.id, includeInNesting: before.includeInNesting };
+    // (Its Clashing as it was left — none, if that's what it has — not its part type's, as a new row's blank one is.)
+    const ownClash = isCabinetryPartType(partType) ? null : { left: String(draft.clashLeft ?? ""), right: String(draft.clashRight ?? "") };
+    const updated: CutlistRow = {
+      ...normalizedRow,
+      ...(ownClash ? { clashLeft: ownClash.left, clashRight: ownClash.right, clashing: joinClashing(ownClash.left, ownClash.right) } : {}),
+      id: before.id,
+      includeInNesting: before.includeInNesting,
+    };
     const next = initialCutlistRows.map((row) => (row.id === before.id ? updated : row));
     logCutlistListEditChanges(before, updated, "initial");
     setInitialCutlistRows(next);
@@ -32263,10 +32370,30 @@ export default function ProjectDetailsPage() {
       return;
     }
     closeCutlistListEdit();
-    if (scope === "production") {
-      await removeCutlistRow(rowId, true);
+    if (scope === "production") await removeCutlistRow(rowId, true);
+    else await removeInitialCutlistListRow(rowId);
+  };
+  // Edit piece's own X, on its row as the entry's is: a filled-in part's fields pointed at first, then (double-clicked) the
+  // part gone from the list. Initial Measure's: at once, as its entry's. Undo brings either back.
+  const removeCutlistListEditPart = (force: boolean) => {
+    const edit = cutlistListEdit;
+    if (!edit?.open) return;
+    if (edit.scope === "initial") {
+      closeCutlistListEdit();
+      void removeInitialCutlistListRow(edit.rowId);
       return;
     }
+    const draft = cutlistDraftRows.find((row) => row.id === edit.draftId);
+    if (!draft || productionReadOnly) return;
+    const filled = force ? {} : draftRowGuardedFields(draft);
+    if (Object.keys(filled).length) {
+      flashCutlistWarningCells({ [draft.id]: filled });
+      return;
+    }
+    closeCutlistListEdit();
+    void removeCutlistRow(edit.rowId, true);
+  };
+  const removeInitialCutlistListRow = async (rowId: string) => {
     if (salesReadOnly) return;
     const removed = initialCutlistRows.find((row) => row.id === rowId);
     if (!removed) return;
@@ -32380,6 +32507,7 @@ export default function ProjectDetailsPage() {
     hingeSide,
     onHingeSideChange,
     inline = false,
+    compact = false,
     doorHeight,
     doorWidth,
     partName,
@@ -32403,8 +32531,9 @@ export default function ProjectDetailsPage() {
     // The part's name: the drawing's pop-up title.
     partName?: string;
     // On one line (the Production Cutlist Entry's manual door): the door's drawing with its hinges (to scale, from
-    // doorHeight × doorWidth), the side switch, then Up and Down.
+    // doorHeight × doorWidth), the side switch, then Up and Down. `compact`: in a sub part's smaller row.
     inline?: boolean;
+    compact?: boolean;
     doorHeight?: string;
     doorWidth?: string;
   }) => {
@@ -32451,7 +32580,7 @@ export default function ProjectDetailsPage() {
     };
     if (inline) {
       return (
-        <div className="flex items-center gap-[10px] whitespace-nowrap pt-[6px] text-[12px]" style={{ color: text }}>
+        <div className={`flex items-center gap-[10px] whitespace-nowrap ${compact ? "pt-[4px] text-[11px]" : "pt-[6px] text-[12px]"}`} style={{ color: text }}>
           <DoorHingeZoom
             height={doorHeight}
             width={doorWidth}
@@ -32461,17 +32590,17 @@ export default function ProjectDetailsPage() {
             color={text}
             maxWidth={64}
             maxGrowWidth={180}
-            maxHeight={34}
+            maxHeight={compact ? 28 : 34}
             title={partName}
           />
           <span className="font-medium">Hinges</span>
-          {onHingeSideChange ? <HingeSideToggle value={hingeSide ?? ""} onChange={onHingeSideChange} disabled={disabled} /> : null}
+          {onHingeSideChange ? <HingeSideToggle value={hingeSide ?? ""} onChange={onHingeSideChange} disabled={disabled} compact={compact} /> : null}
           {(["up", "down"] as const).map((direction) => (
             <Fragment key={`hinge_inline_${direction}`}>
               <span aria-hidden="true" className="h-6 w-px shrink-0" style={{ backgroundColor: border }} />
               <span className="font-medium">{directionLabel(direction)}</span>
               <div className="flex flex-nowrap items-center gap-[4px]">
-                {renderHingeInputs(direction, "h-8 w-[52px] rounded-[8px] text-[12px]")}
+                {renderHingeInputs(direction, compact ? "h-6 w-[46px] rounded-[8px] text-[10px]" : "h-8 w-[52px] rounded-[8px] text-[12px]")}
               </div>
             </Fragment>
           ))}
@@ -32551,6 +32680,7 @@ export default function ProjectDetailsPage() {
     doorHeight?: string,
     doorWidth?: string,
     partName?: string,
+    rowId?: string,
   ) => (
     <div className="flex min-h-[52px] w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-2 pl-[120px] text-left text-[12px]">
       {/* (Pointed at: bigger, with each hinge's measurement; clicked: bigger again in a pop-up.) */}
@@ -32567,7 +32697,12 @@ export default function ProjectDetailsPage() {
               {hingeSide === "Top" ? (direction === "up" ? "LH" : "RH") : direction === "up" ? "Up" : "Down"}
             </span>
             {normalizeDoorHingeValues(direction === "up" ? upValues : downValues).map((value, index) => (
-              <span key={`hinge_${direction}_view_${index}`} className={doorHingeValueChipClass} style={doorHingeValueChipStyle}>
+              <span
+                key={`hinge_${direction}_view_${index}`}
+                data-sum-cell={rowId ? `${rowId}::hinges_${direction}_${index}` : undefined}
+                className={doorHingeValueChipClass}
+                style={doorHingeValueChipStyle}
+              >
                 {value}
               </span>
             ))}
@@ -32584,6 +32719,7 @@ export default function ProjectDetailsPage() {
     const renderInput = (direction: "up" | "down", index: number) => (
       <input
         key={`hinge_${direction}_edit_${index}`}
+        data-sum-cell={`${row.id}::hinges_${direction}_${index}`}
         autoFocus
         value={editingHingeCellDraft}
         inputMode="numeric"
@@ -32623,6 +32759,7 @@ export default function ProjectDetailsPage() {
             return (
               <span
                 key={`hinge_${direction}_view_${index}`}
+                data-sum-cell={`${row.id}::hinges_${direction}_${index}`}
                 onDoubleClick={() => {
                   setEditingHingeCellDraft(value);
                   setEditingHingeCell({ rowId: row.id, direction, index });
@@ -32818,12 +32955,14 @@ export default function ProjectDetailsPage() {
     [cutlistPartTypeFilter, visibleRowsAllCabinetry],
   );
 
+  // (Initial Measure's Entry rows — not a List part's being changed in Edit, held with them.)
+  const initialEntryDraftRows = useMemo(() => initialCutlistDraftRows.filter((row) => !isCutlistListEditDraftId(row.id)), [initialCutlistDraftRows]);
   const initialDraftEntryShowsShelvesHeader = useMemo(() => {
-    if (initialCutlistDraftRows.length) {
-      return initialCutlistDraftRows.every((row) => isCabinetryPartType(row.partType));
+    if (initialEntryDraftRows.length) {
+      return initialEntryDraftRows.every((row) => isCabinetryPartType(row.partType));
     }
     return isCabinetryPartType(initialActiveCutlistPartType || initialCutlistEntry.partType);
-  }, [initialActiveCutlistPartType, initialCutlistDraftRows, initialCutlistEntry.partType]);
+  }, [initialActiveCutlistPartType, initialEntryDraftRows, initialCutlistEntry.partType]);
 
   const singleEntryShowsShelvesHeader = useMemo(
     () => isCabinetryPartType(cutlistEntry.partType),
@@ -33427,6 +33566,17 @@ export default function ProjectDetailsPage() {
     else addDraftRowForPartType(partType, extra);
     const row: CutlistRow = { ...createDraftCutlistRow(partType, room, extra), id };
     openCutlistShapeEditor(e, initial ? { mode: "draft", rowId: id, scope: "initial" } : { mode: "draft", rowId: id }, row);
+  };
+  // ...and one picked as a sub part: the same, under its main row, on that row's board.
+  const addCustomSubPartDraft = (e: ReactMouseEvent<HTMLElement>, mainRowId: string, partType: string) => {
+    const mainRow = cutlistDraftRows.find((r) => r.id === mainRowId);
+    if (!mainRow || subPartDraftRowIds.has(mainRowId)) return;
+    const sized = shapeRowFields(createTemplateShape("L"), null);
+    const id = subPartDraftIdUnder(mainRowId, `draft_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+    const extra: Partial<CutlistDraftRow> = { id, quantity: "1", shape: sized.shape, ...shapeSizePatch(sized), clashLeft: "", clashRight: "", clashing: "" };
+    addSubPartDraftRow(mainRowId, partType, extra);
+    const row: CutlistRow = { ...createDraftCutlistRow(partType, mainRow.room, { name: mainRow.name, board: mainRow.board, ...extra }), id };
+    openCutlistShapeEditor(e, { mode: "draft", rowId: id }, row);
   };
   const pickInitialEntryPartType = (e: ReactMouseEvent<HTMLElement>, v: string) => {
     if (isCustomPartType(v)) {
@@ -37364,217 +37514,17 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     cncRowTapRef.current = { key, at: now, timer };
   };
 
-  // Edit piece (the CNC Cutlist's and Nesting's — right-clicked, or a CNC row double clicked): the piece's cutlist row in a
-  // pop-up of its own, as the Cutlist List has it but every field a box to change, saved back to the row on Save — so the
-  // piece changes everywhere it is. A cabinet's, drawer's or door's piece: that cabinet's, drawer's or door's row.
+  // Edit piece (the Cutlist List's, the CNC Cutlist's and Nesting's — right-clicked, or a CNC row double clicked): the piece's
+  // cutlist row as it is in the Cutlist Entry, in a pop-up (renderCutlistPieceEditPopup; a phone or tablet: the phone Cutlist
+  // List's Edit sheet — its Entry card's fields), saved back to the row — so the piece changes everywhere it is. A cabinet's,
+  // drawer's or door's piece: that cabinet's, drawer's or door's row.
   const cutlistRowIdForPiece = (pieceRowId: string) =>
     parseDerivedNestingRowId(String(pieceRowId || "").replace(/__cfg_instance_\d+/, "")).parentRowId;
   const openCutlistPieceEdit = (pieceRowId: string) => {
     const row = cutlistRows.find((r) => r.id === cutlistRowIdForPiece(pieceRowId));
     if (!row) return;
     setNestingTooltip(null);
-    // (A phone or tablet: the phone Cutlist List's Edit sheet — its Entry card's fields — over the CNC Cutlist or Nesting.)
-    if (isCompactProjectViewport) {
-      openCutlistListEdit("production", row.id);
-      return;
-    }
-    setCutlistPieceEdit({ rowId: row.id, draft: { ...row }, issues: {}, saving: false });
-  };
-  // ...an Initial Measure list row's (its right-click menu): the same pop-up, with Initial Measure's boards, part types and
-  // grain, saved back to Initial Measure.
-  const openInitialCutlistPieceEdit = (rowId: string) => {
-    const row = initialCutlistRows.find((r) => r.id === rowId);
-    if (!row) return;
-    if (isCompactProjectViewport) {
-      openCutlistListEdit("initial", row.id);
-      return;
-    }
-    setCutlistPieceEdit({ rowId: row.id, draft: { ...row }, issues: {}, saving: false, scope: "initial" });
-  };
-  const patchCutlistPieceEdit = (patch: Partial<CutlistRow> | ((draft: CutlistRow) => Partial<CutlistRow>)) =>
-    setCutlistPieceEdit((prev) => {
-      if (!prev || prev.saving) return prev;
-      const change = typeof patch === "function" ? patch(prev.draft) : patch;
-      const draft = { ...prev.draft, ...change };
-      // (Its Clashing whole kept with its two parts, as an Entry row's is — updateDraftCutlistRow.)
-      if ("clashLeft" in change || "clashRight" in change) draft.clashing = joinClashing(String(draft.clashLeft ?? ""), String(draft.clashRight ?? ""));
-      if ("height" in change || "width" in change || "depth" in change) Object.assign(draft, edgesPatchForSizeChange(prev.draft, draft));
-      return { ...prev, draft, issues: {} };
-    });
-  // What changing one thing changes with it, as each field's own change in the list does (commitCellEdit): a new part type
-  // its shelves or clashing let go, a new board its grain (none on it) and lacquer clashing, a drawer's heights its count,
-  // a door's count its side, new sizes their grain.
-  const finishCutlistPieceEdit = (previous: CutlistRow, draft: CutlistRow): CutlistRow => {
-    let updated: CutlistRow = { ...draft };
-    const partType = String(updated.partType || "");
-    if (partType !== String(previous.partType || "")) {
-      if (updated.shape && !isCustomPartType(partType)) updated.shape = undefined;
-      if (isCabinetryPartType(partType)) {
-        updated.clashing = "";
-        updated.clashLeft = "";
-        updated.clashRight = "";
-        updated.fixedShelfDrilling = normalizeDrillingValue(updated.fixedShelfDrilling);
-        updated.adjustableShelfDrilling = normalizeDrillingValue(updated.adjustableShelfDrilling);
-      } else {
-        updated.fixedShelf = "";
-        updated.adjustableShelf = "";
-        updated.fixedShelfDrilling = "No";
-        updated.adjustableShelfDrilling = "No";
-      }
-    }
-    const clashTouched =
-      String(updated.clashLeft ?? "") !== String(previous.clashLeft ?? "") || String(updated.clashRight ?? "") !== String(previous.clashRight ?? "");
-    if (String(updated.board ?? "") !== String(previous.board ?? "")) {
-      if (!boardGrainFor(String(updated.board ?? "").trim())) {
-        updated.grainValue = "";
-        updated.grain = false;
-      }
-      if (!clashTouched) {
-        const clashed = withBoardLacquerClashing(updated);
-        updated.clashLeft = clashed.clashLeft;
-        updated.clashRight = clashed.clashRight;
-        updated.clashing = clashed.clashing;
-      }
-    }
-    if (clashTouched && !isCabinetryPartType(partType)) {
-      updated.clashing = joinClashing(String(updated.clashLeft ?? ""), String(updated.clashRight ?? "")).trim().toUpperCase().replace(/\b2SH\b/g, "2S");
-      const split = splitClashing(updated.clashing);
-      updated.clashLeft = split.left;
-      updated.clashRight = split.right;
-    }
-    if (isClassicDrawerRowLike(updated)) {
-      const tokens = parseDrawerHeightTokens(String(updated.height ?? ""));
-      updated.height = formatDrawerHeightTokens(tokens);
-      updated.quantity = String(Math.max(1, tokens.length));
-    }
-    if (String(updated.quantity ?? "") !== String(previous.quantity ?? "")) {
-      const mirrored = deriveDoorHingeSideForQuantity(partType, String(updated.quantity ?? ""));
-      if (mirrored) updated.hingeSide = mirrored;
-    }
-    if (isDoorPartType(partType)) {
-      updated.hingesUp = normalizeDoorHingeValues(updated.hingesUp);
-      updated.hingesDown = normalizeDoorHingeValues(updated.hingesDown);
-    }
-    const sizeChanged =
-      String(updated.board ?? "") !== String(previous.board ?? "") ||
-      String(updated.height ?? "") !== String(previous.height ?? "") ||
-      String(updated.width ?? "") !== String(previous.width ?? "") ||
-      String(updated.depth ?? "") !== String(previous.depth ?? "");
-    if (sizeChanged && String(updated.grainValue ?? "") === String(previous.grainValue ?? "")) updated = autoSelectGrainValueForRow(updated);
-    return updated;
-  };
-  // Edit piece's Save for an Initial Measure row: what changing one thing changes with it there (a new board without a grain
-  // its grain, a new part type its shape, a drawer's heights its count), checked as its cells are (its sheet size only
-  // noted, as there), then saved to Initial Measure.
-  const saveInitialCutlistPieceEdit = async () => {
-    const edit = cutlistPieceEdit;
-    if (!edit || edit.saving || salesReadOnly) return;
-    const previous = initialCutlistRows.find((r) => r.id === edit.rowId);
-    if (!previous) {
-      setCutlistPieceEdit(null);
-      return;
-    }
-    const updated: CutlistRow = { ...edit.draft };
-    const partType = String(updated.partType || "");
-    if (partType !== String(previous.partType || "") && updated.shape && !isCustomPartType(partType)) updated.shape = undefined;
-    if (String(updated.board ?? "") !== String(previous.board ?? "") && !initialMeasureBoardGrainFor(String(updated.board ?? "").trim())) {
-      updated.grainValue = "";
-      updated.grain = false;
-    }
-    if (!isCabinetryPartType(partType)) {
-      const split = splitClashing(joinClashing(String(updated.clashLeft ?? ""), String(updated.clashRight ?? "")).trim().toUpperCase());
-      updated.clashLeft = split.left;
-      updated.clashRight = split.right;
-      updated.clashing = joinClashing(split.left, split.right);
-    }
-    if (isClassicDrawerRowLike(updated)) {
-      const tokens = parseDrawerHeightTokens(String(updated.height ?? ""));
-      updated.height = formatDrawerHeightTokens(tokens);
-      updated.quantity = String(Math.max(1, tokens.length));
-    }
-    if (isDoorPartType(partType)) {
-      updated.hingesUp = normalizeDoorHingeValues(updated.hingesUp);
-      updated.hingesDown = normalizeDoorHingeValues(updated.hingesDown);
-    }
-    if (JSON.stringify(updated) === JSON.stringify(previous)) {
-      setCutlistPieceEdit(null);
-      return;
-    }
-    const issues = validateCutlistRowInput(updated, partType.trim(), cutlistRowLabelFor(updated, "Entry"), {
-      boardSheetText: initialMeasureChosenSheetTextForRow(updated),
-      boardMaxEdge: initialMeasureBoardMaxEdgeFor(String(updated.board || "").trim()),
-    }).filter((issue) => !isSheetSizeIssue(issue));
-    if (issues.length) {
-      const byField: Record<string, string> = {};
-      for (const issue of issues) {
-        const key = String(issue.field).startsWith("hinges_") ? "hinges" : String(issue.field);
-        if (!byField[key]) byField[key] = issue.message;
-      }
-      setCutlistPieceEdit({ ...edit, draft: updated, issues: byField });
-      return;
-    }
-    const next = initialCutlistRows.map((r) => (r.id === updated.id ? updated : r));
-    logCutlistListEditChanges(previous, updated, "initial");
-    setCutlistPieceEdit({ ...edit, draft: updated, saving: true });
-    setInitialCutlistRows(next);
-    await persistInitialCutlistRows(next);
-    setCutlistPieceEdit(null);
-  };
-  const saveCutlistPieceEdit = async () => {
-    const edit = cutlistPieceEdit;
-    if (edit?.scope === "initial") return saveInitialCutlistPieceEdit();
-    if (!edit || edit.saving || productionReadOnly) return;
-    const previous = cutlistRows.find((r) => r.id === edit.rowId);
-    if (!previous) {
-      setCutlistPieceEdit(null);
-      return;
-    }
-    const updated = finishCutlistPieceEdit(previous, edit.draft);
-    if (JSON.stringify(updated) === JSON.stringify(previous)) {
-      setCutlistPieceEdit(null);
-      return;
-    }
-    const issues = validateCutlistRowInput(updated, String(updated.partType || "").trim(), cutlistRowLabelFor(updated, "Entry"));
-    if (issues.length) {
-      const byField: Record<string, string> = {};
-      for (const issue of issues) {
-        const key = String(issue.field).startsWith("hinges_") ? "hinges" : String(issue.field);
-        if (!byField[key]) byField[key] = issue.message;
-      }
-      setCutlistPieceEdit({ ...edit, draft: updated, issues: byField });
-      return;
-    }
-    let next = cutlistRows.map((r) => (r.id === updated.id ? updated : r));
-    // (A bank's front: its grain goes for the whole bank, as its Grain switch in the list does.)
-    const axis = String(updated.grainValue ?? "").match(/^([HWD])\s*:/i)?.[1]?.toUpperCase();
-    if (updated.bankGroupId && axis && String(updated.grainValue ?? "") !== String(previous.grainValue ?? "")) {
-      next = next.map((r) => {
-        if (r.id === updated.id || r.bankGroupId !== updated.bankGroupId) return r;
-        const match = grainDimensionOptionsForRow(r).find((c) => c.toUpperCase().startsWith(`${axis}:`));
-        return match ? { ...r, grainValue: match, grain: true } : r;
-      });
-    }
-    // (A bank's front: its whole bank to the new part type with it.)
-    next = withBankFollowingPartType(next, updated, String(previous.partType || ""));
-    const changedName = String(updated.name || previous.name || "Unnamed Row").trim();
-    if (previous.partType !== updated.partType) {
-      logCutlistActivity(`${changedName} | Part Type:`, { partType: previous.partType, partTypeTo: updated.partType });
-    }
-    for (const key of ["board", "name", "height", "width", "depth", "quantity", "clashing", "grain"] as CutlistEditableField[]) {
-      const before = cutlistValueForActivity(previous, key);
-      const after = cutlistValueForActivity(updated, key);
-      if (before === after) continue;
-      logCutlistActivity(`${changedName} | ${cutlistFieldLabel(key)}:`, {
-        partType: updated.partType || previous.partType,
-        valueFrom: before,
-        valueTo: after,
-        dedupeKey: `change:${updated.id}:${key}:${before}->${after}`,
-      });
-    }
-    setCutlistPieceEdit({ ...edit, draft: updated, saving: true });
-    setCutlistRows(next);
-    await persistCutlistRows(next);
-    setCutlistPieceEdit(null);
+    openCutlistListEdit("production", row.id);
   };
   // Change grain direction (Nesting's and the CNC Cutlist's menus): a piece's grain turned the other way — along its width
   // instead of its height, or back — as its Grain switch in the list does (a bank's fronts all together). Only a piece
@@ -37712,6 +37662,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     void checkCutlistRowHistory(rowId, "production");
   };
   const openEntryRowMenu = (e: React.MouseEvent<HTMLElement>, draftId: string) => {
+    if (isCutlistListEditDraftId(draftId)) return;
     const at = rowMenuPoint(e);
     if (at) setEntryRowMenu({ ...at, draftId });
   };
@@ -37750,6 +37701,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     void checkCutlistRowHistory(rowId, "initial");
   };
   const openInitialEntryRowMenu = (e: React.MouseEvent<HTMLElement>, draftId: string) => {
+    if (isCutlistListEditDraftId(draftId)) return;
     const at = rowMenuPoint(e);
     if (at) setInitialEntryRowMenu({ ...at, draftId });
   };
@@ -37805,7 +37757,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     const currentRoom = String(row.room || "").trim();
     const flip = initialPieceGrainFlip(row.id);
     const items: PieceMenuItem[] = [
-      { key: "edit", icon: <Pencil size={14} />, label: "Edit piece", run: () => openInitialCutlistPieceEdit(row.id) },
+      { key: "edit", icon: <Pencil size={14} />, label: "Edit piece", run: () => openCutlistListEdit("initial", row.id) },
       {
         key: "move",
         icon: <FolderInput size={14} />,
@@ -38225,11 +38177,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       document.body,
     );
   };
-  // Edit piece's pop-up: the row's own columns (the list's), headed in its part type's colours, each field a box, then what
-  // its kind has under it in the list (a cabinet's Base / Wall and shelves, a door's hinges, a shaped piece's shape) — and
-  // Cancel / Save. What's wrong with it, when Save was pressed, under it and its boxes edged red.
-  // (Each column its field's width in the Cutlist Entry — cutlistEntryGridTemplateFor — and the cell's padding, 12px; the
-  // Part one the list's.)
+  // A row's History's columns: each its field's width in the Cutlist Entry — cutlistEntryGridTemplateFor — and the cell's
+  // padding, 12px; the Part one the list's.
   const PIECE_EDIT_COLUMN_PX: Partial<Record<CutlistEditableField, number>> = {
     partType: 128,
     board: 242,
@@ -38241,403 +38190,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     clashing: 184,
     information: 228,
     grain: 108,
-  };
-  const renderCutlistPieceEditPopup = () => {
-    const edit = cutlistPieceEdit;
-    if (!edit || typeof document === "undefined") return null;
-    const draft = edit.draft;
-    const partType = String(draft.partType || "").trim();
-    const color = partTypeColors[partType || "Unassigned"] ?? "#CBD5E1";
-    const palette = cutlistTablePalette(color);
-    const isInitialEdit = edit.scope === "initial";
-    const readOnly = (isInitialEdit ? salesReadOnly : productionReadOnly) || edit.saving;
-    const shape = cutlistRowShape(draft);
-    const isCabinetryRow = isCabinetryPartType(partType) && !shape;
-    const isClassicDrawer = isClassicDrawerRowLike(draft);
-    const isDoorRow = isDoorPartType(partType) && !draft.bankGroupId && normalizeDoorModeValue(draft.doorMode) !== "drawer";
-    const fieldText = "#111111";
-    const fieldColors = (key: string): React.CSSProperties =>
-      edit.issues[key]
-        ? { backgroundColor: "#FEF2F2", borderColor: "#F87171", color: "#000000" }
-        : { backgroundColor: "#FFFFFF", borderColor: palette.fieldBorder, color: fieldText };
-    const boxClass = "cutlist-field h-8 w-full min-w-0 rounded-[8px] border px-2 text-[12px]";
-    const dropdownClass = "h-8 w-full min-w-0 rounded-[8px] border px-2 text-[12px]";
-    const shown = (text: string) => <span className="block truncate px-1 text-center text-[12px] font-medium">{text || "-"}</span>;
-    const numberBox = (key: "height" | "width" | "depth" | "quantity") => (
-      <input
-        data-sum-cell={`${draft.id}::${key}`}
-        value={String(draft[key] ?? "")}
-        disabled={readOnly}
-        inputMode="numeric"
-        aria-label={cutlistFieldLabel(key)}
-        onChange={(e) => {
-          const value = sanitizeCutlistNumericInput(key, e.target.value);
-          patchCutlistPieceEdit({ [key]: value } as Partial<CutlistRow>);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") void saveCutlistPieceEdit();
-        }}
-        className={`${boxClass} text-center`}
-        style={fieldColors(key)}
-      />
-    );
-    const clash = draft.clashLeft || draft.clashRight ? { left: String(draft.clashLeft ?? ""), right: String(draft.clashRight ?? "") } : splitClashing(String(draft.clashing ?? ""));
-    const infoLines = informationLinesFromValue(String(draft.information ?? ""));
-    // (The list's columns, less a Room one.)
-    const columns = (isInitialEdit ? initialCutlistListColumnDefs : cutlistListColumnDefs).filter((col) => (col.key as CutlistEditableField) !== "room");
-    const renderField = (key: CutlistEditableField): ReactNode => {
-      switch (key) {
-        case "partType":
-          return (
-            <GlassSelectDropdown
-              fullWidth
-              value={partType}
-              options={Array.from(new Set([partType, ...(isInitialEdit ? initialMeasurePartTypeOptions : partTypeOptions)].filter(Boolean)))}
-              disabled={readOnly}
-              onChange={(next) => patchCutlistPieceEdit({ partType: next })}
-              getOptionColor={(opt) => partTypeColors[opt || "Unassigned"]}
-              className={dropdownClass}
-              style={fieldColors("partType")}
-            />
-          );
-        case "board":
-          return (
-            <BoardPillDropdown
-              value={String(draft.board ?? "")}
-              options={Array.from(new Set([String(draft.board ?? ""), ...(isInitialEdit ? initialMeasureBoardOptions : cutlistBoardOptions)].filter(Boolean)))}
-              disabled={readOnly}
-              bg={fieldColors("board").backgroundColor as string}
-              border={fieldColors("board").borderColor as string}
-              text={fieldText}
-              getSize={boardSizeFor}
-              getLabel={boardDisplayLabel}
-              onChange={(next) => patchCutlistPieceEdit({ board: next })}
-            />
-          );
-        case "name":
-          return (
-            <input
-              value={String(draft.name ?? "")}
-              disabled={readOnly}
-              aria-label="Part name"
-              onChange={(e) => patchCutlistPieceEdit({ name: e.target.value })}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") void saveCutlistPieceEdit();
-              }}
-              className={boxClass}
-              style={fieldColors("name")}
-            />
-          );
-        case "height":
-          if (shape) return shown(String(draft.height ?? ""));
-          if (isClassicDrawer) {
-            return (
-              <DrawerHeightDropdown
-                value={String(draft.height ?? "")}
-                options={drawerHeightLetterOptionsForRoom(draft.room)}
-                optionValues={drawerBreakdownForRoom(draft.room).letterValueMap}
-                disabled={readOnly}
-                bg={fieldColors("height").backgroundColor as string}
-                border={fieldColors("height").borderColor as string}
-                text={fieldText}
-                onAdd={(token) =>
-                  patchCutlistPieceEdit((d) => ({
-                    height: formatDrawerHeightTokens([...parseDrawerHeightTokens(String(d.height ?? "")), String(token || "").trim()].filter(Boolean)),
-                  }))
-                }
-                onRemove={(token) =>
-                  patchCutlistPieceEdit((d) => {
-                    const tokens = parseDrawerHeightTokens(String(d.height ?? ""));
-                    const at = tokens.findIndex((item) => item.toLowerCase() === String(token || "").trim().toLowerCase());
-                    if (at >= 0) tokens.splice(at, 1);
-                    return { height: formatDrawerHeightTokens(tokens) };
-                  })
-                }
-              />
-            );
-          }
-          return numberBox("height");
-        case "width":
-          return shape ? shown(String(draft.width ?? "")) : numberBox("width");
-        case "depth":
-          if (shape) return shown(cutlistShapeRowDepth(draft, shape));
-          if (isDrawerPartType(partType) && drawerDepthKeys(draft).length > 0) return renderDrawerDepthLines(draft, drawerKeysInHeightOrder(draft), palette.text, false);
-          return numberBox("depth");
-        case "quantity":
-          return isClassicDrawer ? shown(String(draft.quantity ?? "")) : numberBox("quantity");
-        case "clashing":
-          if (shape) return shown(cutlistRowBandedLengthText(draft, shape));
-          if (isCabinetryRow) {
-            return (
-              <BoardPillDropdown
-                value={String(draft.cabinetryClashBottom ?? "")}
-                options={CLASH_BOTTOM_OPTIONS}
-                disabled={readOnly}
-                bg="#FFFFFF"
-                border={palette.fieldBorder}
-                text={fieldText}
-                getSize={() => ""}
-                getLabel={(v) => v}
-                onChange={(v) => patchCutlistPieceEdit({ cabinetryClashBottom: v, cabinetryClashBottomManual: Boolean(v) })}
-              />
-            );
-          }
-          return (
-            <div className="flex items-center gap-1.5">
-              {renderPieceEdges(draft, {
-                size: 26,
-                onChange: readOnly ? undefined : (edges) => patchCutlistPieceEdit({ edges, ...clashingFromEdges(edges) }),
-              })}
-            <div className="grid min-w-0 flex-1 grid-cols-2 gap-1">
-              <GlassSelectDropdown
-                fullWidth
-                value={clash.left}
-                options={["", ...CLASH_LEFT_OPTIONS]}
-                disabled={readOnly || isDrawerPartType(partType)}
-                onChange={(next) => patchCutlistPieceEdit({ clashLeft: next, clashRight: clash.right })}
-                className={dropdownClass}
-                style={fieldColors("clashing")}
-              />
-              <GlassSelectDropdown
-                fullWidth
-                value={clash.right}
-                options={["", ...CLASH_RIGHT_OPTIONS]}
-                disabled={readOnly}
-                onChange={(next) => patchCutlistPieceEdit({ clashLeft: clash.left, clashRight: next })}
-                className={dropdownClass}
-                style={fieldColors("clashing")}
-              />
-            </div>
-            </div>
-          );
-        case "information":
-          return (
-            <div className="grid gap-1">
-              {infoLines.map((line, index) => (
-                <div key={`piece_edit_info_${index}`} className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={readOnly}
-                    aria-label={index === 0 ? "Add a line" : "Remove this line"}
-                    onClick={() =>
-                      patchCutlistPieceEdit({
-                        information: informationValueFromLines(index === 0 ? [...infoLines, ""] : infoLines.filter((_, at) => at !== index)),
-                      })
-                    }
-                    className="glass-shine inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-white hover:brightness-95 disabled:opacity-55"
-                    style={glassShineStyle(index === 0 ? "#16A34A" : "var(--danger)")}
-                  >
-                    {index === 0 ? <Plus size={15} strokeWidth={2.8} /> : <X size={14} strokeWidth={2.8} />}
-                  </button>
-                  <input
-                    value={line}
-                    disabled={readOnly}
-                    placeholder="Information"
-                    onChange={(e) => {
-                      const nextLines = [...infoLines];
-                      nextLines[index] = e.target.value;
-                      patchCutlistPieceEdit({ information: informationValueFromLines(nextLines) });
-                    }}
-                    className={boxClass}
-                    style={fieldColors("information")}
-                  />
-                </div>
-              ))}
-            </div>
-          );
-        case "grain":
-          return (isInitialEdit ? initialMeasureBoardGrainFor : boardGrainFor)(String(draft.board ?? "").trim()) ? (
-            <GrainDimensionToggle
-              value={String(draft.grainValue ?? "")}
-              options={isInitialEdit ? initialMeasureGrainDimensionChoicesForRow(draft) : grainDimensionChoicesForRow(draft)}
-              disabled={readOnly}
-              onChange={(v) => patchCutlistPieceEdit({ grainValue: v, grain: Boolean(v) })}
-              size="compact"
-            />
-          ) : (
-            shown("")
-          );
-        default:
-          return null;
-      }
-    };
-    const shelfFields = (field: "fixed" | "adjustable") => {
-      const qtyKey = field === "fixed" ? "fixedShelf" : "adjustableShelf";
-      const drillKey = field === "fixed" ? "fixedShelfDrilling" : "adjustableShelfDrilling";
-      const qty = String(draft[qtyKey] ?? "");
-      return (
-        <div className="flex items-center gap-1.5">
-          <span className="whitespace-nowrap text-[12px] font-medium">{field === "fixed" ? "Fixed Shelf" : "Adj Shelf"}</span>
-          <input
-            value={qty}
-            disabled={readOnly}
-            inputMode="numeric"
-            aria-label={field === "fixed" ? "Fixed Shelf" : "Adjustable Shelf"}
-            onChange={(e) => patchCutlistPieceEdit({ [qtyKey]: wholeMathText(e.target.value) } as Partial<CutlistRow>)}
-            className="cutlist-field h-8 w-[44px] rounded-[8px] border px-1 text-center text-[12px]"
-            style={fieldColors(qtyKey)}
-          />
-          {hasShelfQuantity(qty) ? (
-            <>
-              <span className="whitespace-nowrap text-[12px] font-medium">Drilled</span>
-              <div className="w-[124px] shrink-0">
-                <BoardPillDropdown
-                  value={normalizeDrillingValue(draft[drillKey])}
-                  options={drillingOptionsForShelfQuantity(qty)}
-                  hideBlankOption
-                  disabled={readOnly}
-                  bg="#FFFFFF"
-                  border={palette.fieldBorder}
-                  text={fieldText}
-                  getSize={() => ""}
-                  getLabel={(v) => v}
-                  onChange={(v) => patchCutlistPieceEdit({ [drillKey]: normalizeDrillingValue(v) } as Partial<CutlistRow>)}
-                />
-              </div>
-            </>
-          ) : null}
-        </div>
-      );
-    };
-    const subRow: ReactNode = shape
-      ? renderCustomEntrySecondRow({
-          shape,
-          board: String(draft.board ?? ""),
-          color,
-          readOnly: isInitialEdit ? salesReadOnly : productionReadOnly,
-          // (The shape's own editor, on the row itself: this pop-up closes, without what's been changed in it.)
-          onEdit: (e) => {
-            setCutlistPieceEdit(null);
-            openCutlistShapeEditor(e, { mode: "row", rowId: draft.id, ...(isInitialEdit ? { scope: "initial" as const } : {}) });
-          },
-        })
-      : isCabinetryRow
-        ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <CabinetryKindToggle
-                value={draft.cabinetryKind || "base"}
-                disabled={readOnly}
-                onChange={(next) => patchCutlistPieceEdit((d) => cabinetryKindChangePatch(d, next))}
-              />
-              {(draft.cabinetryKind || "base") === "base" ? (
-                <label className="inline-flex items-center gap-1" title="Force a full Top instead of Rails on this Base cabinet">
-                  <input
-                    type="checkbox"
-                    disabled={readOnly}
-                    checked={Boolean(draft.cabinetryFullTop)}
-                    onChange={(e) => patchCutlistPieceEdit({ cabinetryFullTop: e.target.checked })}
-                    className="h-3.5 w-3.5"
-                  />
-                  <span className="whitespace-nowrap text-[12px] font-medium">Full Top</span>
-                </label>
-              ) : null}
-              <span aria-hidden="true" className="mx-1 h-8 w-px shrink-0" style={{ backgroundColor: palette.divider }} />
-              {shelfFields("fixed")}
-              <span aria-hidden="true" className="mx-1 h-8 w-px shrink-0" style={{ backgroundColor: palette.divider }} />
-              {shelfFields("adjustable")}
-            </div>
-          )
-        : isDoorRow
-          ? renderDoorHingeEditor({
-              inline: true,
-              partName: String(draft.name ?? ""),
-              doorHeight: String(draft.height ?? ""),
-              doorWidth: String(draft.width ?? ""),
-              upValues: normalizeDoorHingeValues(draft.hingesUp),
-              downValues: normalizeDoorHingeValues(draft.hingesDown),
-              onChange: (direction, index, value) =>
-                patchCutlistPieceEdit((d) =>
-                  direction === "up"
-                    ? { hingesUp: updateDoorHingeValues(normalizeDoorHingeValues(d.hingesUp), index, value) }
-                    : { hingesDown: updateDoorHingeValues(normalizeDoorHingeValues(d.hingesDown), index, value) },
-                ),
-              disabled: readOnly,
-              bg: "#FFFFFF",
-              border: edit.issues.hinges ? "#F87171" : palette.fieldBorder,
-              text: fieldText,
-              rowKey: `piece_edit_${draft.id}`,
-              rowLabel: cutlistRowLabelFor(draft, "Entry"),
-              maxValue: maxDoorHingeValueForRowLike(draft),
-              hingeSide: draft.hingeSide,
-              onHingeSideChange: (v) => patchCutlistPieceEdit({ hingeSide: v }),
-            })
-          : null;
-    const issueMessages = Array.from(new Set(Object.values(edit.issues)));
-    const close = () => setCutlistPieceEdit(null);
-    const tableWidth = columns.reduce((sum, col) => sum + (PIECE_EDIT_COLUMN_PX[col.key] ?? 120), 0);
-    return createPortal(
-      <div
-        className="fixed inset-0 z-[2147483600] flex items-center justify-center px-4"
-        onKeyDown={(e) => {
-          if (e.key !== "Escape") return;
-          e.stopPropagation();
-          close();
-        }}
-      >
-        {/* (Clicked off, or its X: saved and closed — or kept open, its problems showing, if it can't be saved. Escape closes
-            it without saving.) */}
-        <button type="button" aria-label="Save and close" onClick={() => void saveCutlistPieceEdit()} className="glass-modal-backdrop absolute inset-0" />
-        <div role="dialog" aria-modal="true" aria-label="Edit piece" className="glass-modal-panel relative flex max-h-[92vh] w-full max-w-[1840px] flex-col overflow-hidden">
-          <GlassModalHeader title={String(draft.name || "").trim() || "Edit piece"} onClose={() => void saveCutlistPieceEdit()} closeLabel="Save and close" />
-          <div className="glass-scroll min-h-0 flex-1 overflow-auto px-5 pb-4 pt-1">
-            <div className="overflow-x-auto rounded-[12px] border" style={{ borderColor: palette.border }}>
-              <table className="w-full text-left text-[12px]" style={{ tableLayout: "fixed", minWidth: tableWidth }}>
-                <thead style={{ backgroundColor: palette.headerBg, color: "#000000" }}>
-                  <tr>
-                    {columns.map((col) => (
-                      <th
-                        key={col.key}
-                        className={`px-1.5 py-2 text-[12px] font-medium ${isCenteredCutlistColumn(col.key) ? "text-center" : ""}`}
-                        // (Black, on the th itself — the app's table headings are greyed. Information: whatever's left.)
-                        style={{ width: col.key === "information" ? undefined : PIECE_EDIT_COLUMN_PX[col.key] ?? 120, color: "#000000" }}
-                      >
-                        {col.label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr style={{ backgroundColor: palette.rowBg, color: palette.text }}>
-                    {columns.map((col) => (
-                      <td key={col.key} className="px-1.5 py-2 align-top">
-                        {renderField(col.key)}
-                      </td>
-                    ))}
-                  </tr>
-                  {subRow ? (
-                    <tr className="border-t" style={{ backgroundColor: palette.subRowBg, color: palette.text, borderTopColor: palette.divider }}>
-                      {/* (A door's: in from the start, as the list's hinge row — its drawing of a wide door grows left.) */}
-                      <td colSpan={columns.length} className={`py-2.5 pr-3 ${isDoorRow && !shape && !isCabinetryRow ? "pl-[124px]" : "pl-3"}`}>
-                        {subRow}
-                      </td>
-                    </tr>
-                  ) : null}
-                </tbody>
-              </table>
-            </div>
-            {issueMessages.length ? (
-              <div className="mt-3 grid gap-1 text-[12px] font-medium" style={{ color: "var(--danger)" }}>
-                {issueMessages.map((message) => (
-                  <p key={message}>{message}</p>
-                ))}
-              </div>
-            ) : null}
-          </div>
-          <div className="flex items-center justify-end gap-2 border-t px-5 py-3" style={{ borderColor: "var(--glass-border)" }}>
-            <button
-              type="button"
-              disabled={readOnly}
-              onClick={() => void saveCutlistPieceEdit()}
-              className="glass-shine inline-flex h-9 items-center rounded-full border px-5 text-[13px] font-medium text-white hover:brightness-95 disabled:opacity-55"
-              style={glassShineStyle("var(--brand)")}
-            >
-              {edit.saving ? "Saving…" : "Save"}
-            </button>
-          </div>
-        </div>
-      </div>,
-      document.body,
-    );
   };
 
   const cutlistFullscreenNow = resolvedTab === "production" && productionAccess.view && productionNav === "cutlist";
@@ -39266,38 +38818,16 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   borderTop: tailBorder,
                 },
               };
-              // The wrapper is positioned exactly on the anchor's own edge (its true rendered
-              // top/bottom/left/right, not an estimate), then shifted back by the bubble's own
-              // *real* rendered size via a CSS transform percentage — so the tail always touches
-              // the cell exactly, regardless of how tall the message makes the bubble.
-              const wrapperStyleByPlacement: Record<CutlistBubblePlacement, React.CSSProperties> = {
-                above: {
-                  left: bubble.anchor.centerX,
-                  top: bubble.anchor.top - CUTLIST_BUBBLE_GAP,
-                  transform: "translate(-50%, -100%)",
-                },
-                below: {
-                  left: bubble.anchor.centerX,
-                  top: bubble.anchor.bottom + CUTLIST_BUBBLE_GAP,
-                  transform: "translateX(-50%)",
-                },
-                right: {
-                  left: bubble.anchor.right + CUTLIST_BUBBLE_GAP,
-                  top: bubble.anchor.centerY,
-                  transform: "translateY(-50%)",
-                },
-                left: {
-                  left: bubble.anchor.left - CUTLIST_BUBBLE_GAP,
-                  top: bubble.anchor.centerY,
-                  transform: "translate(-100%, -50%)",
-                },
-              };
               return (
                 <div
                   key={bubble.id}
+                  ref={(el) => {
+                    if (el) cutlistFieldBubbleElRefs.current[bubble.id] = el;
+                    else delete cutlistFieldBubbleElRefs.current[bubble.id];
+                  }}
                   style={{
                     position: "fixed",
-                    ...wrapperStyleByPlacement[bubble.placement],
+                    ...cutlistBubbleWrapperStyle(bubble.placement, bubble.anchor),
                     zIndex: 2147483647,
                     pointerEvents: "none",
                   }}
@@ -39370,6 +38900,1820 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           document.body,
         )
       : null;
+  // ---- The Cutlist Entry's headings, rows and pickers: the Entry's own, and what Edit piece (renderCutlistPieceEditPopup)
+  // draws its part with — the same ones, so it has all the same options there as it does in the Entry. ----
+  // (`edit`: in Edit. Its X takes the part out of the list; no + on a part that's a sub part itself.)
+  type EntryRowEdit = { onRemove: (force: boolean) => void; canAddSubParts: boolean };
+  const renderProductionEntryHeader = () => (
+    <div
+      className="grid gap-2 text-[11px] font-medium"
+      style={{
+        gridTemplateColumns: cutlistEntryGridTemplate,
+        color: "var(--text-main)",
+        // (Over the rows' fields, wherever they are: the rows' inset beside the Rooms column — 12px clear
+        // of the side, their 1px edge, then 6px in at the X's end, 12px at the other; the bar's own 4px
+        // already there.)
+        marginLeft: isCutlistRoomsPanelShown ? 15 : 0,
+        marginRight: isCutlistRoomsPanelShown ? 21 : 0,
+        transition: cutlistRoomsShapeTransition(["margin"]),
+      }}
+    >
+      <p></p>
+      {cutlistEntryColumnDefs.map((col) => (
+        <p
+          key={`draft_header_${col.key}`}
+          className={isCenteredCutlistColumn(col.key) ? "text-center" : ""}
+          style={col.key === "clashing" ? cutlistEntryCellStyle("clashing", 3) : cutlistEntryCellStyle(col.key)}
+        >
+            {col.label}
+        </p>
+      ))}
+    </div>
+  );
+  // A row of the Production Cutlist's Entry — one with sub parts in a box round them all.
+  const renderProductionEntryRowGroup = (rowGroup: { main: CutlistDraftRow; subs: CutlistDraftRow[] }, edit?: EntryRowEdit) => {
+    const groupRows = rowGroup.subs.length > 0 ? [rowGroup.main, ...rowGroup.subs] : [rowGroup.main];
+    const groupInner = groupRows.map((draft) => {
+    const isSubPartDraft = subPartDraftRowIds.has(draft.id);
+    // Beside the Rooms column: each row round-ended, 12px clear of both sides — its X as near its end
+    // as it is to its top and bottom (level with the round, on a row one field high), its fields 12px
+    // in from the other end; a row with sub-parts as one, in its own rounded box (it's the box that's
+    // clear of the sides then).
+    const inGroupWrapper = rowGroup.subs.length > 0;
+    const roundedRowStyle: React.CSSProperties = {
+      ...(isCutlistRoomsPanelShown
+        ? inGroupWrapper
+          ? // (In its group's box, which has the border round them all: just a line under it.)
+            { borderStyle: "solid", borderTopWidth: 0, borderLeftWidth: 0, borderRightWidth: 0 }
+          : {
+              borderLeftWidth: 1,
+              borderRightWidth: 1,
+              borderStyle: "solid",
+              marginLeft: 12,
+              marginRight: 12,
+              borderRadius: 22,
+            }
+        : {}),
+      transition: cutlistRoomsShapeTransition(["margin", "padding", "border-radius", "border-width"]),
+    };
+    // A sub-part front bank's own "Height" field only ever exists internally
+    // (there's no separate overall-height box once the front-bank UI takes over
+    // that column) — its per-front split should always track the main row's own
+    // real Height live, not a one-time copy taken when the sub was created, so
+    // editing the main row's Height later still reflows the sub's fronts.
+    // (Only a cabinet's: a Drawer row's Height is its drawers' letters.)
+    const frontBankHeightSource = isSubPartDraft && isCabinetryPartType(rowGroup.main.partType) ? rowGroup.main.height : draft.height;
+    // Height's own cell has no wrapping div (cutlistEntryCellStyle is spread
+    // straight onto the <input>), so the grid's align-items already centers it
+    // correctly. Every OTHER field has a wrapping <div style={cutlistEntryCellStyle(...)}>
+    // as the actual grid item — align-items on the grid centers THAT DIV, but
+    // the div's own (block) child still sits at ITS top by default. Spreading
+    // this into each such wrapper's own style forces the div itself to center
+    // its child, matching Height's behavior exactly.
+    // marginLeft: -4 compensates for the sub row's own left padding growing from
+    // 1px to 5px (to reveal more of the main row's colour) — without this, every
+    // field would drift 4px right of where the main row's header columns sit.
+    // width: "100%" has to come with it — a grid item with no explicit width and
+    // a negative margin doesn't just shift position, the browser grows its
+    // auto-width to fill the margin's "missing" space instead, silently making
+    // every field a few px wider than the main row's matching column. Explicit
+    // width forces a plain shift with no such side effect. The X (delete)
+    // button's own cell intentionally has no compensation, so it's the one thing
+    // that visibly moves into the bigger gap.
+    const subCellCenterStyle: React.CSSProperties | undefined = isSubPartDraft
+      ? { display: "flex", alignItems: "center", marginLeft: -4, width: "100%" }
+      : undefined;
+    // (Board and Part Name: the same shift, but stacked — what goes under them (a cabinet's Base / Wall
+    // and shelves, a door's hinges) is under them, as in a main row, not beside.)
+    const subCellStackStyle: React.CSSProperties | undefined = isSubPartDraft ? { marginLeft: -4, width: "100%" } : undefined;
+    const color = partTypeColors[draft.partType] ?? "#CBD5E1";
+    const draftPalette = cutlistTablePalette(color);
+    const draftTextColor = draftPalette.text;
+    const draftFieldBg = "#FFFFFF";
+    const draftFieldBorder = draftPalette.fieldBorder;
+    const draftIsCabinetry = isCabinetryPartType(draft.partType);
+    // (A Custom piece: its shape — its Height and Width the shape's, its banding drawn on it.)
+    const draftShape = cutlistRowShape(draft);
+        const draftIsDoor = isDoorPartType(draft.partType);
+        const draftDoorMode = selectedDoorModeValue(draft.doorMode);
+    const isFrontBankRow = draftIsDoor && (draftDoorMode === "drawer" || draftDoorMode === "door");
+    const frontBankCount = isFrontBankRow ? Math.max(1, Number.parseInt(draft.doorFrontCount || "1", 10) || 1) : 0;
+    const frontBankTopGapValue = isFrontBankRow ? String(draft.doorTopGap ?? "") : "";
+    // Always shown for a front-bank row — a cleared gap displays
+    // as "0" inside the bubble instead of the bubble disappearing.
+    const frontBankHasTopGapLabel = isFrontBankRow;
+    const frontBankHasBetweenGapLabel = isFrontBankRow;
+    const draftBoardAllowsGrain = productionBoardAllowsGrainForValue(String(draft.board ?? "").trim());
+  const draftGrainValue = productionBoardAllowsGrainForValue(String(draft.board ?? "").trim()) ? String(draft.grainValue ?? "").trim() : "";
+  const draftHeightGrainMatch = matchesGrainDimension(draftGrainValue, draft.height, "height");
+  const draftWidthGrainMatch = matchesGrainDimension(draftGrainValue, draft.width, "width");
+  const draftDepthGrainMatch = matchesGrainDimension(draftGrainValue, draft.depth, "depth");
+  const boardWarn = warningForCell(draft.id, "board");
+  const nameWarn = warningForCell(draft.id, "name");
+  const heightWarn = warningForCell(draft.id, "height");
+  const widthWarn = warningForCell(draft.id, "width");
+  const depthWarn = warningForCell(draft.id, "depth");
+  const quantityWarn = warningForCell(draft.id, "quantity");
+  if (draftIsDoor && !manualCutlistUsesPlainDoorRows && draftDoorMode === "") {
+    return (
+      <div
+        key={draft.id}
+        data-context-lift="true"
+        onContextMenu={(e) => openEntryRowMenu(e, draft.id)}
+        className="relative overflow-visible border-y px-3 py-3"
+        style={{ backgroundColor: draftPalette.rowBg, color: draftTextColor, borderColor: draftPalette.border, ...roundedRowStyle }}
+      >
+        <div className="grid grid-cols-[32px_minmax(0,360px)] items-start gap-4">
+          <button
+            type="button"
+            disabled={productionReadOnly}
+            onClick={() => removeDraftCutlistRow(draft.id)}
+            className="glass-shine h-8 w-8 rounded-full border text-[11px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
+            style={glassShineStyle("var(--danger)")}
+          >
+            <X size={15} className="mx-auto" strokeWidth={2.8} />
+          </button>
+          <div className="space-y-3">
+            {!manualCutlistUsesPlainDoorRows ? renderDoorModeConfigurator({
+              mode: draftDoorMode,
+              frontCount: normalizeDoorFrontCountValue(draft.doorFrontCount),
+              onModeChange: (mode) => onDraftDoorModeChange(draft.id, mode),
+              onFrontCountChange: (count) => onDraftDoorFrontCountChange(draft.id, count),
+              disabled: productionReadOnly,
+              textColor: draftTextColor,
+              borderColor: draftFieldBorder,
+              fieldBg: draftFieldBg,
+              fieldText: draftTextColor,
+            }) : null}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (draftIsDoor && !manualCutlistUsesPlainDoorRows && draftDoorMode !== "manual") {
+    return (
+      <div
+        key={draft.id}
+        data-context-lift="true"
+        onContextMenu={(e) => openEntryRowMenu(e, draft.id)}
+        className="relative overflow-visible border-y px-3 py-3"
+        style={{ backgroundColor: draftPalette.rowBg, color: draftTextColor, borderColor: draftPalette.border, ...roundedRowStyle }}
+      >
+        <div className="grid grid-cols-[32px_minmax(0,360px)_minmax(0,1fr)] items-start gap-4">
+          <button
+            type="button"
+            disabled={productionReadOnly}
+            onClick={() => removeDraftCutlistRow(draft.id)}
+            className="glass-shine h-8 w-8 rounded-full border text-[11px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
+            style={glassShineStyle("var(--danger)")}
+          >
+            <X size={15} className="mx-auto" strokeWidth={2.8} />
+          </button>
+          <div className="space-y-3">
+            {!manualCutlistUsesPlainDoorRows ? renderDoorModeConfigurator({
+              mode: draftDoorMode,
+              frontCount: normalizeDoorFrontCountValue(draft.doorFrontCount),
+              onModeChange: (mode) => onDraftDoorModeChange(draft.id, mode),
+              onFrontCountChange: (count) => onDraftDoorFrontCountChange(draft.id, count),
+              disabled: productionReadOnly,
+              textColor: draftTextColor,
+              borderColor: draftFieldBorder,
+              fieldBg: draftFieldBg,
+              fieldText: draftTextColor,
+            }) : null}
+            <div className="space-y-1">
+              <p className="text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Board Type</p>
+              <div className="relative z-[120] pointer-events-auto">
+                <BoardPillDropdown
+                  value={draft.board}
+                  options={cutlistBoardOptions}
+                  disabled={productionReadOnly}
+                  title={boardWarn || undefined}
+                  className={warningClassForCell(draft.id, "board")}
+                  bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
+                  border={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
+                  text={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).color ?? draftTextColor}
+                  getSize={boardSizeFor}
+                  getLabel={boardDisplayLabel}
+                  onChange={(next) => onDraftBoardChange(draft.id, next)}
+                />
+              </div>
+            </div>
+            <div className={`grid gap-2 ${draftBoardAllowsGrain ? "grid-cols-[minmax(0,1fr)_120px]" : "grid-cols-1"}`}>
+              <div className="space-y-1">
+                <p className="text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Part Name</p>
+                <PartNameSuggestionInput
+                  disabled={productionReadOnly}
+                  title={nameWarn || undefined}
+                  value={draft.name}
+                  options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
+                            matchPartType={draft.partType}
+                  onChange={(next) => updateDraftCutlistRow(draft.id, { name: next })}
+                  className={`h-8 rounded-[8px] border bg-transparent px-2 text-[12px] ${warningClassForCell(draft.id, "name")}`}
+                  style={warningStyleForCell(draft.id, "name", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
+                />
+              </div>
+              {draftBoardAllowsGrain ? (
+                <div className="space-y-1">
+                  <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Grain</p>
+                  <GrainDimensionToggle
+                    value={String(draft.grainValue ?? "")}
+                    options={grainDimensionChoicesForRow(draft)}
+                    disabled={productionReadOnly}
+                    onChange={(v) => applyDraftRowGrainValue(draft, v)}
+                  />
+                </div>
+              ) : null}
+            </div>
+            <div className="grid grid-cols-5 gap-2">
+              <div className="space-y-1">
+                <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Height</p>
+                <input disabled={productionReadOnly} inputMode="decimal" title={heightWarn || undefined} value={draft.height} onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+              </div>
+              <div className="space-y-1">
+                <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Width</p>
+                <input disabled={productionReadOnly} inputMode="decimal" title={widthWarn || undefined} value={draft.width} onChange={(e) => onDraftDoorOverallWidthChange(draft.id, e.target.value)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+              </div>
+              <div className="space-y-1">
+                <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Quantity</p>
+                <input disabled={productionReadOnly || (isDrawerPartType(draft.partType) && !draftIsDoor)} inputMode="numeric" pattern="[0-9]*" title={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`} style={{ ...warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }) }} />
+              </div>
+              <div className="space-y-1 col-span-2">
+                <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Clashing</p>
+                <div className="grid grid-cols-2 gap-2">
+                <BoardPillDropdown
+                  value={draft.clashLeft ?? ""}
+                  options={CLASH_LEFT_OPTIONS}
+                  disabled={productionReadOnly}
+                  bg={draftFieldBg}
+                  border={draftFieldBorder}
+                  text={draftTextColor}
+                  size="default"
+                  getSize={() => ""}
+                  getLabel={(v) => v}
+                  onChange={(v) => updateDraftCutlistRow(draft.id, { clashLeft: v })}
+                />
+                <BoardPillDropdown
+                  value={draft.clashRight ?? ""}
+                  options={CLASH_RIGHT_OPTIONS}
+                  disabled={productionReadOnly}
+                  bg={draftFieldBg}
+                  border={draftFieldBorder}
+                  text={draftTextColor}
+                  size="default"
+                  getSize={() => ""}
+                  getLabel={(v) => v}
+                  onChange={(v) => updateDraftCutlistRow(draft.id, { clashRight: v })}
+                />
+                </div>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <p className="text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Information</p>
+              <div className="grid gap-[2px]">
+                {informationLinesFromValue(draft.information).map((line, idx) => (
+                  <div key={`${draft.id}_configured_info_${idx}`} className="flex items-center gap-[3px]">
+                    <button
+                      type="button"
+                      disabled={productionReadOnly}
+                      onClick={() => (idx === 0 ? onDraftAddInformationLine(draft.id) : onDraftRemoveInformationLine(draft.id, idx))}
+                      className={
+                        idx === 0
+                          ? "glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full border text-[20px] font-semibold leading-none text-white hover:brightness-95 disabled:opacity-55"
+                          : "glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full border text-[11px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
+                      }
+                      style={glassShineStyle(idx === 0 ? "#16A34A" : "var(--danger)")}
+                    >
+                      {idx === 0 ? <Plus size={16} className="mx-auto" strokeWidth={2.8} /> : <X size={15} className="mx-auto" strokeWidth={2.8} />}
+                    </button>
+                    <input
+                      disabled={productionReadOnly}
+                      value={line}
+                      onChange={(e) => onDraftInformationLineChange(draft.id, idx, e.target.value)}
+                      placeholder="Information"
+                      className="cutlist-field h-8 flex-1 rounded-[8px] border bg-transparent px-2 text-[12px]"
+                      style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+            {draftDoorMode === "door" ? (
+              <div className="space-y-1">
+                {renderDoorHingeEditor({
+                  upValues: normalizeDoorHingeValues(draft.hingesUp),
+                  downValues: normalizeDoorHingeValues(draft.hingesDown),
+                  onChange: (direction, index, value) => onDraftCutlistHingeChange(draft.id, direction, index, value),
+                  disabled: productionReadOnly,
+                  bg: draftFieldBg,
+                  border: draftFieldBorder,
+                  text: draftTextColor,
+                  rowKey: `${draft.id}_configured_door_hinges`,
+                  rowLabel: draft.name || "Draft",
+                  tall: true,
+                  hingeSide: draft.hingeSide,
+                  onHingeSideChange: (v) => updateDraftCutlistRow(draft.id, { hingeSide: v }),
+                })}
+              </div>
+            ) : null}
+          </div>
+          <div className="self-stretch">
+            {!manualCutlistUsesPlainDoorRows ? renderDoorSetupDesigner({
+              mode: draftDoorMode === "drawer" ? "drawer" : "door",
+              frontCount: normalizeDoorFrontCountValue(draft.doorFrontCount),
+              overallHeight: String(draft.height ?? ""),
+              overallWidth: String(draft.width ?? ""),
+              topGap: String(draft.doorTopGap ?? ""),
+              betweenGap: String(draft.doorBetweenGap ?? ""),
+              sideLeft: normalizeDoorSideValue(draft.doorSideLeft),
+              sideRight: normalizeDoorSideValue(draft.doorSideRight),
+              sideLeftGap: String(draft.doorSideLeftGap ?? ""),
+              sideRightGap: String(draft.doorSideRightGap ?? ""),
+              frontWidths: normalizeDoorFrontWidths(
+                draft.doorFrontWidths,
+                Number.parseInt(draft.doorFrontCount || "", 10) || 0,
+              ),
+              frontWidthManual: normalizeDoorFrontWidthManual(
+                draft.doorFrontWidthManual,
+                Number.parseInt(draft.doorFrontCount || "", 10) || 0,
+              ),
+              frontHeights: normalizeDoorFrontHeights(
+                draft.doorFrontHeights,
+                Number.parseInt(draft.doorFrontCount || "", 10) || 0,
+              ),
+              frontHeightManual: normalizeDoorFrontHeightManual(
+                draft.doorFrontHeightManual,
+                Number.parseInt(draft.doorFrontCount || "", 10) || 0,
+              ),
+              onTopGapChange: (value) => onDraftDoorGapChange(draft.id, "doorTopGap", value),
+              onBetweenGapChange: (value) => onDraftDoorGapChange(draft.id, "doorBetweenGap", value),
+              onSideChange: (key, value) => onDraftDoorSideChange(draft.id, key, value),
+              onSideGapChange: (key, value) => onDraftDoorSideGapChange(draft.id, key, value),
+              onFrontWidthChange: (index, value) => onDraftDoorFrontWidthChange(draft.id, index, value),
+              onFrontHeightChange: (index, value) => onDraftDoorFrontHeightChange(draft.id, index, value),
+              onFrontWidthBlur: (index) => onDraftDoorFrontWidthBlur(draft.id, index),
+              onFrontHeightBlur: (index) => onDraftDoorFrontHeightBlur(draft.id, index),
+              disabled: productionReadOnly,
+              textColor: draftTextColor,
+              borderColor: draftFieldBorder,
+              fieldBg: draftFieldBg,
+              fieldText: draftTextColor,
+            }) : null}
+          </div>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <Fragment key={draft.id}>
+      <div
+        data-cutlist-entry-grid={edit ? "production-edit" : "production-draft"}
+        data-cutlist-entry-row={draft.id}
+        // (Right-clicked: its menu — Duplicate, Move, Clear and more — lifting as it opens.)
+        data-context-lift="true"
+        onContextMenu={(e) => openEntryRowMenu(e, draft.id)}
+        className={`relative grid gap-2 overflow-visible ${draftIsDoor || draftIsCabinetry || isDrawerPartType(draft.partType) ? "items-start" : "items-center"} ${isSubPartDraft ? "pl-[2px] pr-[8px] rounded-[16px] border" : "py-1 px-1 border-y"}`}
+        style={{
+          gridTemplateColumns: cutlistEntryGridTemplateFor(squeezedDrawerRowId === draft.id ? drawerBoxOpenExtraFor(draft.id) : 0),
+          backgroundColor: draftPalette.rowBg,
+          color: draftTextColor,
+          borderColor: draftPalette.border,
+          marginTop: isSubPartDraft ? 0 : undefined,
+          paddingTop: isSubPartDraft ? 2 : undefined,
+          paddingBottom: isSubPartDraft ? 2 : undefined,
+          ...(isSubPartDraft
+            ? {}
+            : {
+                ...roundedRowStyle,
+                // (6px: the X — 2px wider than its column, either side — 5px from the end, as from the
+                // top and bottom.)
+                paddingLeft: isCutlistRoomsPanelShown ? 6 : undefined,
+                paddingRight: isCutlistRoomsPanelShown ? 12 : undefined,
+              }),
+        }}
+      >
+      <div className="flex flex-col items-center gap-1">
+        <button
+          type="button"
+          disabled={productionReadOnly}
+          onClick={() => (edit && !isSubPartDraft ? edit.onRemove(false) : removeDraftCutlistRow(draft.id))}
+          onDoubleClick={() => (edit && !isSubPartDraft ? edit.onRemove(true) : removeDraftCutlistRow(draft.id, true))}
+          title="Delete row (double-click to force delete a filled-in row)"
+          // (Round, with the glass shine — red; the rows' + buttons green.)
+          className={`glass-shine rounded-full border font-semibold text-white hover:brightness-95 disabled:opacity-55 ${isSubPartDraft ? "h-6 w-6 text-[9px]" : "h-8 w-8 text-[11px]"}`}
+          style={glassShineStyle("var(--danger)")}
+        >
+          <X size={isSubPartDraft ? 11 : 15} className="mx-auto" strokeWidth={2.8} />
+        </button>
+        {!isSubPartDraft && (!edit || edit.canAddSubParts) && (isCabinetryPartType(draft.partType) || isDrawerPartType(draft.partType)) && (
+          <button
+            type="button"
+            disabled={productionReadOnly}
+            onClick={(e) => {
+              subPartTypePickerModalOriginElRef.current = e.currentTarget;
+              setSubPartTypePickerOrigin(captureGlassModalOrigin(e));
+              setSubPartTypePickerMainRowId(draft.id);
+            }}
+            className="glass-shine inline-flex h-8 w-8 items-center justify-center rounded-full border font-semibold text-white hover:brightness-95 disabled:opacity-55"
+            style={glassShineStyle("#16A34A")}
+            title="Add sub part"
+            aria-label="Add sub part"
+          >
+            {/* (Bigger than the X's 15: a + of the same size looks the smaller of the two.) */}
+            <Plus size={19} className="mx-auto" strokeWidth={2.8} />
+          </button>
+        )}
+      </div>
+      <div ref={registerCutlistWarnCellRef(draft.id, "board")} className="relative z-[120] pointer-events-auto" style={{ ...cutlistEntryCellStyle("board"), ...subCellStackStyle }}>
+        {isFrontBankRow ? (() => {
+          const boardManualArr = normalizeDoorFrontBoardManual(draft.doorFrontBoardManual, frontBankCount);
+          const boardValuesArr = normalizeDoorFrontBoards(draft.doorFrontBoards, frontBankCount);
+          return renderFrontFieldStack(
+            frontBankCount,
+            boardManualArr,
+            "Linked board — untick to give this front its own board",
+            (index, linked) => onDraftFrontBoardLinkToggle(draft.id, index, linked),
+            (index) => (
+              <BoardPillDropdown
+                value={boardManualArr[index] ? boardValuesArr[index] : boardValuesArr[index] || draft.board}
+                options={cutlistBoardOptions}
+                disabled={productionReadOnly}
+                bg={draftFieldBg}
+                border={draftFieldBorder}
+                text={draftTextColor}
+                size="compact"
+                className={isSubPartDraft ? "!h-6 !text-[10px]" : "!h-8 !text-[11px]"}
+                reserveRightIcon
+                getSize={boardSizeFor}
+                getLabel={boardDisplayLabel}
+                onChange={(next) => onDraftFrontBoardChange(draft.id, index, next)}
+              />
+            ),
+            undefined,
+            isSubPartDraft,
+          );
+        })() : (
+          <BoardPillDropdown
+            value={draft.board}
+            options={cutlistBoardOptions}
+            disabled={productionReadOnly}
+            title={boardWarn || undefined}
+            size={isSubPartDraft ? "compact" : "default"}
+            className={warningClassForCell(draft.id, "board")}
+            bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
+            border={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
+            text={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).color ?? draftTextColor}
+            getSize={boardSizeFor}
+            getLabel={boardDisplayLabel}
+            onChange={(next) => onDraftBoardChange(draft.id, next)}
+          />
+        )}
+        {draftIsCabinetry ? (
+          <div className="mt-1 inline-flex w-max max-w-none items-center gap-1">
+            <CabinetryKindToggle
+              value={draft.cabinetryKind || "base"}
+              disabled={productionReadOnly}
+              size={isSubPartDraft ? "compact" : "default"}
+              onChange={(next) => updateDraftCutlistRow(draft.id, cabinetryKindChangePatch(draft, next))}
+            />
+            {(draft.cabinetryKind || "base") === "base" ? (
+              <label className="ml-1 inline-flex items-center gap-1" title="Force a full Top instead of Rails on this Base cabinet">
+                <input
+                  type="checkbox"
+                  disabled={productionReadOnly}
+                  checked={Boolean(draft.cabinetryFullTop)}
+                  onChange={(e) => updateDraftCutlistRow(draft.id, { cabinetryFullTop: e.target.checked })}
+                  className="h-3.5 w-3.5"
+                />
+                <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Full Top</span>
+              </label>
+            ) : null}
+            <div className={`${isSubPartDraft ? "h-6" : "h-8"} mx-1 w-px shrink-0`} style={{ backgroundColor: draftFieldBorder }} />
+            <div className="flex items-center gap-1">
+              <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Fixed Shelf</span>
+              <input inputMode="numeric"
+                disabled={productionReadOnly}
+                title="Fixed Shelf"
+                data-sum-cell={`${draft.id}::fixedShelf`} value={draft.fixedShelf ?? ""}
+                onChange={(e) => updateDraftCutlistRow(draft.id, { fixedShelf: wholeMathText(e.target.value) })}
+                className={`cutlist-field ${isSubPartDraft ? "h-6" : "h-8"} w-[36px] rounded-[7px] border bg-transparent px-1 text-center text-[11px]`}
+                style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+              />
+              {hasShelfQuantity(draft.fixedShelf) && (
+                <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Drilled</span>
+              )}
+              {hasShelfQuantity(draft.fixedShelf) && (
+                <div className="w-[112px] shrink-0">
+                  <BoardPillDropdown
+                    value={normalizeDrillingValue(draft.fixedShelfDrilling)}
+                    options={drillingOptionsForShelfQuantity(draft.fixedShelf)}
+                    hideBlankOption
+                    disabled={productionReadOnly}
+                    bg={draftFieldBg}
+                    border={draftFieldBorder}
+                    text={draftTextColor}
+                    // (The size of the Entry's other dropdowns; a sub part's row, its smaller one.)
+                    size={isSubPartDraft ? "compact" : "default"}
+                    className={isSubPartDraft ? "!h-6 !rounded-[7px] !text-[11px]" : undefined}
+                    getSize={() => ""}
+                    getLabel={(v) => v}
+                    onChange={(v) => updateDraftCutlistRow(draft.id, { fixedShelfDrilling: normalizeDrillingValue(v) })}
+                  />
+                </div>
+              )}
+            </div>
+            <div className={`${isSubPartDraft ? "h-6" : "h-8"} mx-1 w-px shrink-0`} style={{ backgroundColor: draftFieldBorder }} />
+            <div className="flex items-center gap-1">
+              <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Adj Shelf</span>
+              <input inputMode="numeric"
+                disabled={productionReadOnly}
+                title="Adjustable Shelf"
+                data-sum-cell={`${draft.id}::adjustableShelf`} value={draft.adjustableShelf ?? ""}
+                onChange={(e) => updateDraftCutlistRow(draft.id, { adjustableShelf: wholeMathText(e.target.value) })}
+                className={`cutlist-field ${isSubPartDraft ? "h-6" : "h-8"} w-[36px] rounded-[7px] border bg-transparent px-1 text-center text-[11px]`}
+                style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+              />
+              {hasShelfQuantity(draft.adjustableShelf) && (
+                <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Drilled</span>
+              )}
+              {hasShelfQuantity(draft.adjustableShelf) && (
+                <div className="w-[112px] shrink-0">
+                  <BoardPillDropdown
+                    value={normalizeDrillingValue(draft.adjustableShelfDrilling)}
+                    options={drillingOptionsForShelfQuantity(draft.adjustableShelf)}
+                    hideBlankOption
+                    disabled={productionReadOnly}
+                    bg={draftFieldBg}
+                    border={draftFieldBorder}
+                    text={draftTextColor}
+                    // (The size of the Entry's other dropdowns; a sub part's row, its smaller one.)
+                    size={isSubPartDraft ? "compact" : "default"}
+                    className={isSubPartDraft ? "!h-6 !rounded-[7px] !text-[11px]" : undefined}
+                    getSize={() => ""}
+                    getLabel={(v) => v}
+                    onChange={(v) => updateDraftCutlistRow(draft.id, { adjustableShelfDrilling: normalizeDrillingValue(v) })}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        ) : null}
+      </div>
+      <div
+        ref={registerCutlistWarnCellRef(draft.id, "name")}
+        className="relative z-[20] grid gap-[4px] overflow-visible"
+        style={{ ...cutlistEntryCellStyle("name"), ...subCellStackStyle }}
+      >
+        {isFrontBankRow ? (() => {
+          const nameManualArr = normalizeDoorFrontManualArray(draft.doorFrontNameManual, frontBankCount);
+          const nameValuesArr = normalizeDoorFrontTextArray(draft.doorFrontNames, frontBankCount);
+          return renderFrontFieldStack(
+            frontBankCount,
+            nameManualArr,
+            "Linked name — untick to give this front its own name",
+            (index, linked) => onDraftFrontNameLinkToggle(draft.id, index, linked),
+            (index) => (
+              <PartNameSuggestionInput
+                disabled={productionReadOnly}
+                value={nameManualArr[index] ? nameValuesArr[index] : nameValuesArr[index] || draft.name}
+                placeholder={nameManualArr[index] ? draft.name : undefined}
+                options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
+                            matchPartType={draft.partType}
+                onChange={(next) => onDraftFrontNameChange(draft.id, index, next)}
+                className={`${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} rounded-[6px] border bg-transparent px-1 pr-5 cs-frontbank-ghost`}
+                style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+              />
+            ),
+            undefined,
+            isSubPartDraft,
+          );
+        })() : (
+          <PartNameSuggestionInput
+            disabled={productionReadOnly}
+            title={nameWarn || undefined}
+            value={draft.name}
+            options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
+                            matchPartType={draft.partType}
+            onChange={(next) => updateDraftCutlistRow(draft.id, { name: next })}
+            className={`${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} rounded-[8px] border bg-transparent px-2 ${warningClassForCell(draft.id, "name")}`}
+            style={warningStyleForCell(draft.id, "name", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
+          />
+        )}
+        {draftIsDoor
+          && !manualCutlistUsesPlainDoorRows
+          ? renderDoorModeConfigurator({
+              mode: draftDoorMode,
+              frontCount: normalizeDoorFrontCountValue(draft.doorFrontCount),
+              onModeChange: (mode) => onDraftDoorModeChange(draft.id, mode),
+              onFrontCountChange: (count) => onDraftDoorFrontCountChange(draft.id, count),
+              disabled: productionReadOnly,
+              textColor: draftTextColor,
+              borderColor: draftFieldBorder,
+              fieldBg: draftFieldBg,
+              fieldText: draftTextColor,
+            })
+          : null}
+        {draftIsDoor && draftDoorMode !== "manual" && !manualCutlistUsesPlainDoorRows
+          ? (
+            <div style={cutlistEntryCellStyle("information", 2)}>
+              {!manualCutlistUsesPlainDoorRows ? renderDoorSetupDesigner({
+                mode: draftDoorMode === "drawer" ? "drawer" : "door",
+                frontCount: normalizeDoorFrontCountValue(draft.doorFrontCount),
+                overallHeight: String(draft.height ?? ""),
+                overallWidth: String(draft.width ?? ""),
+                topGap: String(draft.doorTopGap ?? ""),
+                betweenGap: String(draft.doorBetweenGap ?? ""),
+                sideLeft: normalizeDoorSideValue(draft.doorSideLeft),
+                sideRight: normalizeDoorSideValue(draft.doorSideRight),
+                sideLeftGap: String(draft.doorSideLeftGap ?? ""),
+                sideRightGap: String(draft.doorSideRightGap ?? ""),
+                frontWidths: normalizeDoorFrontWidths(
+                  draft.doorFrontWidths,
+                  Number.parseInt(draft.doorFrontCount || "", 10) || 0,
+                ),
+                frontWidthManual: normalizeDoorFrontWidthManual(
+                  draft.doorFrontWidthManual,
+                  Number.parseInt(draft.doorFrontCount || "", 10) || 0,
+                ),
+                frontHeights: normalizeDoorFrontHeights(
+                  draft.doorFrontHeights,
+                  Number.parseInt(draft.doorFrontCount || "", 10) || 0,
+                ),
+                frontHeightManual: normalizeDoorFrontHeightManual(
+                  draft.doorFrontHeightManual,
+                  Number.parseInt(draft.doorFrontCount || "", 10) || 0,
+                ),
+                onTopGapChange: (value) => onDraftDoorGapChange(draft.id, "doorTopGap", value),
+                onBetweenGapChange: (value) => onDraftDoorGapChange(draft.id, "doorBetweenGap", value),
+                onSideChange: (key, value) => onDraftDoorSideChange(draft.id, key, value),
+                onSideGapChange: (key, value) => onDraftDoorSideGapChange(draft.id, key, value),
+                onFrontWidthChange: (index, value) => onDraftDoorFrontWidthChange(draft.id, index, value),
+                onFrontHeightChange: (index, value) => onDraftDoorFrontHeightChange(draft.id, index, value),
+                onFrontWidthBlur: (index) => onDraftDoorFrontWidthBlur(draft.id, index),
+                onFrontHeightBlur: (index) => onDraftDoorFrontHeightBlur(draft.id, index),
+                disabled: productionReadOnly,
+                textColor: draftTextColor,
+                borderColor: draftFieldBorder,
+                fieldBg: draftFieldBg,
+                fieldText: draftTextColor,
+              }) : null}
+            </div>
+          )
+          : null}
+            {/* (A sub part's too: any sub part has all its part type's own fields, as in a row of its own.) */}
+            {/* (Not a drawer bank's front, split off on its own in the list: it's a drawer.) */}
+            {draftIsDoor && draftDoorMode !== "drawer" && !draft.bankGroupId ? (
+            <div className={`relative w-0 overflow-visible ${isSubPartDraft ? "h-[34px]" : "h-[42px]"}`}>
+            <div className="pointer-events-auto absolute left-0 top-0">
+              {renderDoorHingeEditor({
+              inline: true,
+              compact: isSubPartDraft,
+              partName: draft.name,
+              doorHeight: String(draft.height ?? ""),
+              doorWidth: String(draft.width ?? ""),
+                upValues: normalizeDoorHingeValues(draft.hingesUp),
+                downValues: normalizeDoorHingeValues(draft.hingesDown),
+              onChange: (direction, index, value) => onDraftCutlistHingeChange(draft.id, direction, index, value),
+              disabled: productionReadOnly,
+              bg: draftFieldBg,
+              border: draftFieldBorder,
+              text: draftTextColor,
+              rowKey: draft.id,
+              rowLabel: cutlistRowLabelFor(draft, "Entry"),
+              maxValue: maxDoorHingeValueForRowLike(draft),
+              hingeSide: draft.hingeSide,
+              onHingeSideChange: (v) => updateDraftCutlistRow(draft.id, { hingeSide: v }),
+            })}
+          </div>
+        </div>
+        ) : null}
+      </div>
+      {/* (A Custom piece's Height and Width: its shape's outer size — not typed.) */}
+      {draftShape ? (
+        <input ref={registerCutlistWarnCellRef(draft.id, "height")} value={draft.height} readOnly tabIndex={-1} title="Set by the shape — Edit shape to change it" className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full cursor-default rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("height"), marginLeft: isSubPartDraft ? -4 : undefined }} />
+      ) : isDrawerPartType(draft.partType) ? (
+        <div ref={registerCutlistWarnCellRef(draft.id, "height")} style={{ ...cutlistEntryCellStyle("height"), display: "flex", alignItems: "center", marginLeft: isSubPartDraft ? -4 : undefined, width: isSubPartDraft ? "100%" : undefined }}>
+        <DrawerHeightDropdown
+          value={String(draft.height || "")}
+          options={drawerHeightLetterOptionsForRoom(draft.room)}
+          optionValues={drawerBreakdownForRoom(draft.room).letterValueMap}
+          disabled={productionReadOnly}
+          title={heightWarn || undefined}
+          compact={isSubPartDraft}
+          className={warningClassForCell(draft.id, "height")}
+          bg={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
+          border={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
+          text={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).color ?? draftTextColor}
+          onAdd={(token) => addDraftDrawerHeightToken(draft.id, token)}
+          onRemove={(token) => removeDraftDrawerHeightToken(draft.id, token)}
+        />
+        </div>
+      ) : isFrontBankRow && draftDoorMode === "drawer" ? (
+        (() => {
+          const frontHeights = normalizeDoorFrontHeights(draft.doorFrontHeights, frontBankCount);
+          const frontHeightManual = normalizeDoorFrontHeightManual(draft.doorFrontHeightManual, frontBankCount);
+          const seamCount = Math.max(0, frontBankCount - 1);
+          const frontBetweenGaps = resolveDrawerBankBetweenGaps(draft, seamCount);
+          const resolvedFrontHeights = resolveDrawerBankFrontHeights(
+            frontHeights,
+            String(frontBankHeightSource ?? ""),
+            frontBankTopGapValue,
+            frontBetweenGaps,
+            frontHeightManual,
+          ).heights;
+          return (
+            <div ref={registerCutlistWarnCellRef(draft.id, "height")} style={cutlistEntryCellStyle("height")}>
+              {renderFrontSplitStack({
+                count: frontBankCount,
+                values: frontHeights,
+                resolvedValues: resolvedFrontHeights,
+      manual: frontHeightManual,
+                topGapValue: frontBankTopGapValue,
+                betweenGaps: frontBetweenGaps,
+                hasTopGapLabel: frontBankHasTopGapLabel,
+                hasBetweenGapLabel: frontBankHasBetweenGapLabel,
+                onValueChange: (index, value) => onDraftDoorFrontHeightChange(draft.id, index, value),
+                onValueBlur: (index) => onDraftDoorFrontHeightBlur(draft.id, index),
+                onTopGapChange: (next) => onDraftDoorGapChange(draft.id, "doorTopGap", next),
+                onBetweenGapChange: (index, next) => onDraftFrontBetweenGapChange(draft.id, index, next),
+                topGapTitle: "Below bench to top of door/drawer — editing this stops it following the settings default",
+                betweenGapTitle: "Horizontal gap between drawers — editing this stops it following the settings default",
+                fieldLabel: "height",
+                fieldBg: draftFieldBg,
+                fieldBorder: draftFieldBorder,
+                fieldText: draftTextColor,
+                gapKey: draft.id,
+                compact: isSubPartDraft,
+                grainValue: draft.grainValue,
+                grainCandidates: draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined,
+              })}
+            </div>
+          );
+        })()
+      ) : isFrontBankRow ? (
+        (() => {
+          const heightManualArr = normalizeDoorFrontHeightManual(draft.doorFrontHeightManual, frontBankCount);
+          const heightValuesArr = normalizeDoorFrontHeights(draft.doorFrontHeights, frontBankCount);
+          return (
+            <div ref={registerCutlistWarnCellRef(draft.id, "height")} style={cutlistEntryCellStyle("height")}>
+              {renderFrontFieldStack(
+                frontBankCount,
+                heightManualArr,
+                "Linked height — untick to give this front its own height",
+                (index, linked) => onDraftFrontHeightLinkToggle(draft.id, index, linked),
+                (index) => {
+                  const frontHeightValue = heightManualArr[index] ? heightValuesArr[index] : heightValuesArr[index] || draft.height;
+                  return (
+                  <input
+                    disabled={productionReadOnly}
+                    inputMode="decimal"
+                    title={`Front ${index + 1} height`} data-sum-cell={`${draft.id}::frontHeight_${index}`}
+                    value={frontHeightValue}
+                    placeholder={heightManualArr[index] ? draft.height : undefined}
+                    onChange={(e) => onDraftFrontHeightChange(draft.id, index, e.target.value)}
+                    className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost`}
+                    style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor, ...(grainAxisSelected(String(draft.grainValue ?? ""), "height", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
+                  />
+                  );
+                },
+                undefined,
+                isSubPartDraft,
+              )}
+            </div>
+          );
+        })()
+      ) : (
+        <input ref={registerCutlistWarnCellRef(draft.id, "height")} disabled={productionReadOnly} inputMode="decimal" title={heightWarn || undefined} value={draft.height} onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("height"), marginLeft: isSubPartDraft ? -4 : undefined }} />
+      )}
+      <div ref={registerCutlistWarnCellRef(draft.id, "width")} style={{ ...cutlistEntryCellStyle("width"), ...subCellCenterStyle }}>
+        {draftShape ? (
+          <input value={draft.width} readOnly tabIndex={-1} title="Set by the shape — Edit shape to change it" className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full cursor-default rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+        ) : isFrontBankRow && draftDoorMode === "door" ? (() => {
+          const frontWidths = normalizeDoorFrontWidths(draft.doorFrontWidths, frontBankCount);
+          const frontWidthManual = normalizeDoorFrontWidthManual(draft.doorFrontWidthManual, frontBankCount);
+          const seamCount = Math.max(0, frontBankCount - 1);
+          const frontBetweenGaps = resolveDrawerBankBetweenGaps(draft, seamCount);
+          const resolvedFrontWidths = resolveDrawerBankFrontHeights(
+            frontWidths,
+            String(draft.width ?? ""),
+            "0",
+            frontBetweenGaps,
+            frontWidthManual,
+          ).heights;
+          return renderFrontSplitStack({
+            count: frontBankCount,
+            values: frontWidths,
+            resolvedValues: resolvedFrontWidths,
+    manual: frontWidthManual,
+            topGapValue: "0",
+            betweenGaps: frontBetweenGaps,
+            hasTopGapLabel: false,
+            hasBetweenGapLabel: frontBankHasBetweenGapLabel,
+            onValueChange: (index, value) => onDraftFrontWidthSplitChange(draft.id, index, value),
+            onValueBlur: (index) => onDraftFrontWidthSplitBlur(draft.id, index),
+            onTopGapChange: () => {},
+            onBetweenGapChange: (index, next) => onDraftFrontBetweenGapChange(draft.id, index, next),
+            topGapTitle: "",
+            betweenGapTitle: "Vertical gap between doors — editing this stops it following the settings default",
+            fieldLabel: "width",
+            fieldBg: draftFieldBg,
+            fieldBorder: draftFieldBorder,
+            fieldText: draftTextColor,
+            gapKey: `${draft.id}:w`,
+            compact: isSubPartDraft,
+            grainValue: draft.grainValue,
+            grainCandidates: draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined,
+          });
+        })() : isFrontBankRow ? (() => {
+          const widthManualArr = normalizeDoorFrontWidthManual(draft.doorFrontWidthManual, frontBankCount);
+          const widthValuesArr = normalizeDoorFrontWidths(draft.doorFrontWidths, frontBankCount);
+          return renderFrontFieldStack(
+            frontBankCount,
+            widthManualArr,
+            "Linked width — untick to give this front its own width",
+            (index, linked) => onDraftFrontWidthLinkToggle(draft.id, index, linked),
+            (index) => {
+              const frontWidthValue = widthManualArr[index] ? widthValuesArr[index] : widthValuesArr[index] || draft.width;
+              return (
+              <input
+                disabled={productionReadOnly}
+                inputMode="decimal"
+                title={`Front ${index + 1} width`} data-sum-cell={`${draft.id}::frontWidth_${index}`}
+                value={frontWidthValue}
+                placeholder={widthManualArr[index] ? draft.width : undefined}
+                onChange={(e) => onDraftFrontWidthChange(draft.id, index, e.target.value)}
+                className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost`}
+                style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor, ...(grainAxisSelected(String(draft.grainValue ?? ""), "width", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
+              />
+              );
+            },
+            undefined,
+            isSubPartDraft,
+          );
+        })() : (
+          <input disabled={productionReadOnly} inputMode="decimal" title={widthWarn || undefined} value={draft.width} onChange={(e) => onDraftDoorOverallWidthChange(draft.id, e.target.value)} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+        )}
+      </div>
+      <div ref={registerCutlistWarnCellRef(draft.id, "depth")} style={{ ...cutlistEntryCellStyle("depth"), ...subCellCenterStyle }}>
+        {draftShape ? (
+          // (A Custom piece's Depth: set by the shape — a custom cabinet's; a flat piece's blank.)
+          <input
+            value={cutlistShapeRowDepth(draft, draftShape)}
+            readOnly
+            tabIndex={-1}
+            title="Set by the shape — Edit shape to change it"
+            className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full cursor-default rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "depth")}`}
+            style={{
+              ...warningStyleForCell(draft.id, "depth", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }),
+              ...(cutlistShapeRowDepth(draft, draftShape) && draftDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}),
+            }}
+          />
+        ) : isFrontBankRow || draftIsDoor ? null : isDrawerPartType(draft.partType) && drawerDepthKeys(draft).length > 0 ? (
+          // (Drawers: a depth for each.)
+          renderDrawerDepthBoxes(
+            draft,
+            drawerKeysInHeightOrder(draft),
+            `${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "depth")}`,
+            { ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) },
+            // (Its column's own width — cutlistEntryGridTemplateFor.)
+            70,
+          )
+        ) : (
+          <input disabled={productionReadOnly} inputMode="decimal" title={depthWarn || undefined} value={draft.depth} onChange={(e) => updateDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "depth")}`} style={{ ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+        )}
+      </div>
+      <div ref={registerCutlistWarnCellRef(draft.id, "quantity")} style={{ ...cutlistEntryCellStyle("quantity"), ...subCellCenterStyle }}>
+        {isFrontBankRow ? (() => {
+          const quantityManualArr = normalizeDoorFrontManualArray(draft.doorFrontQuantityManual, frontBankCount);
+          const quantityValuesArr = normalizeDoorFrontTextArray(draft.doorFrontQuantities, frontBankCount);
+          return renderFrontFieldStack(
+            frontBankCount,
+            quantityManualArr,
+            "Linked quantity — untick to give this front its own quantity",
+            (index, linked) => onDraftFrontQuantityLinkToggle(draft.id, index, linked),
+            (index) => (
+              <input
+                disabled={productionReadOnly}
+                inputMode="numeric"
+                pattern="[0-9]*"
+                title={`Front ${index + 1} quantity`} data-sum-cell={`${draft.id}::frontQuantity_${index}`}
+                value={quantityManualArr[index] ? quantityValuesArr[index] : quantityValuesArr[index] || draft.quantity}
+                placeholder={quantityManualArr[index] ? draft.quantity : undefined}
+                onChange={(e) => onDraftFrontQuantityChange(draft.id, index, e.target.value)}
+                className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost`}
+                style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+              />
+            ),
+            undefined,
+            isSubPartDraft,
+          );
+        })() : (
+          <input disabled={productionReadOnly || (isDrawerPartType(draft.partType) && !draftIsDoor)} inputMode="numeric" pattern="[0-9]*" title={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`} style={warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })} />
+        )}
+      </div>
+      {draftShape ? (
+        <>
+        {/* (A Custom piece: its Clashing just how much of it's banded; under the row, what it is, Edit and its drawing.) */}
+        <div style={{ ...cutlistEntryCellStyle("clashing", 3), ...subCellCenterStyle }}>
+          <span className="block w-full truncate text-center text-[12px]" style={{ color: draftTextColor }} title="Clashing — set on the shape">
+            {cutlistRowBandedLengthText(draft, draftShape)}
+          </span>
+        </div>
+        {renderCustomEntrySecondRow({
+          shape: draftShape,
+          board: draft.board,
+          color,
+          readOnly: productionReadOnly,
+          compact: isSubPartDraft,
+          // (4px under the first row — the row's 8px gap less 4 — as a Cabinetry row's + sits under its X.)
+          style: { order: 100000, gridColumn: "2 / -1", marginTop: -4, ...(isSubPartDraft ? { marginLeft: -4 } : {}) },
+          onEdit: (e) => openCutlistShapeEditor(e, { mode: "draft", rowId: draft.id }),
+          extra: isCabinetShape(draftShape)
+            ? renderCustomCabinetDraftFields(draft, draftShape, { readOnly: productionReadOnly, textColor: draftTextColor, fieldBg: draftFieldBg, fieldBorder: draftFieldBorder, compact: isSubPartDraft, onPatch: (patch) => updateDraftCutlistRow(draft.id, patch) })
+            : null,
+        })}
+        </>
+      ) : draftIsCabinetry ? (
+        <div style={{ ...cutlistEntryCellStyle("clashing", 3), ...subCellCenterStyle }}>
+          <BoardPillDropdown
+            value={draft.cabinetryClashBottom || ""}
+            options={CLASH_BOTTOM_OPTIONS}
+            disabled={productionReadOnly}
+            bg={draftFieldBg}
+            border={draftFieldBorder}
+            text={draftTextColor}
+            size={isSubPartDraft ? "compact" : "default"}
+            getSize={() => ""}
+            getLabel={(v) => v}
+            onChange={(v) => {
+              updateDraftCutlistRow(draft.id, { cabinetryClashBottom: v, cabinetryClashBottomManual: Boolean(v) });
+            }}
+          />
+        </div>
+      ) : (
+        <>
+          <div className="flex items-center justify-center" style={{ ...cutlistEntrySubCellStyle("clashing", 0), ...subCellCenterStyle }}>
+            {renderDraftPieceEdges(draft, "production", isSubPartDraft ? 20 : 24)}
+          </div>
+          <div style={{ ...cutlistEntrySubCellStyle("clashing", 1), ...subCellCenterStyle }}>
+            <BoardPillDropdown
+              value={draft.clashLeft ?? ""}
+              options={CLASH_LEFT_OPTIONS}
+              disabled={productionReadOnly || isDrawerPartType(draft.partType)}
+              bg={draftFieldBg}
+              border={draftFieldBorder}
+              text={draftTextColor}
+              size={isSubPartDraft ? "compact" : "default"}
+              getSize={() => ""}
+              getLabel={(v) => v}
+              onChange={(v) => updateDraftCutlistRow(draft.id, { clashLeft: v })}
+            />
+          </div>
+          <div style={{ ...cutlistEntrySubCellStyle("clashing", 2), ...subCellCenterStyle }}>
+            <BoardPillDropdown
+              value={draft.clashRight ?? ""}
+              options={CLASH_RIGHT_OPTIONS}
+              disabled={productionReadOnly || isDrawerPartType(draft.partType)}
+              bg={draftFieldBg}
+              border={draftFieldBorder}
+              text={draftTextColor}
+              size={isSubPartDraft ? "compact" : "default"}
+              getSize={() => ""}
+              getLabel={(v) => v}
+              onChange={(v) => updateDraftCutlistRow(draft.id, { clashRight: v })}
+            />
+          </div>
+        </>
+      )}
+      <div className="grid gap-1" style={{ ...cutlistEntryCellStyle("information"), ...(isSubPartDraft ? { alignItems: "center", marginLeft: -4, width: "100%" } : null) }}>
+        {informationLinesFromValue(draft.information).map((line, idx) => (
+          <div key={`${draft.id}_info_${idx}`} className="flex items-center gap-[3px]">
+            <button
+              type="button"
+              disabled={productionReadOnly}
+              onClick={() => (idx === 0 ? onDraftAddInformationLine(draft.id) : onDraftRemoveInformationLine(draft.id, idx))}
+              className={`glass-shine inline-flex items-center justify-center rounded-full border font-semibold text-white hover:brightness-95 disabled:opacity-55 ${isSubPartDraft ? "h-6 w-6" : "h-7 w-7"} ${idx === 0 ? "text-[20px] leading-none" : "text-[11px]"}`}
+              style={glassShineStyle(idx === 0 ? "#16A34A" : "var(--danger)")}
+            >
+              {idx === 0 ? (
+                <Plus size={isSubPartDraft ? 13 : 16} className="mx-auto" strokeWidth={2.8} />
+              ) : (
+                <X size={isSubPartDraft ? 12 : 15} className="mx-auto" strokeWidth={2.8} />
+              )}
+            </button>
+            <input
+              disabled={productionReadOnly}
+              value={line}
+              onChange={(e) => onDraftInformationLineChange(draft.id, idx, e.target.value)}
+              placeholder="Information"
+              className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} flex-1 rounded-[8px] border bg-transparent px-2`}
+              style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+            />
+          </div>
+        ))}
+      </div>
+      {showCutlistGrainColumn && (
+        draftBoardAllowsGrain ? (
+          <div style={{ ...cutlistEntryCellStyle("grain"), ...subCellCenterStyle }}>
+            <GrainDimensionToggle
+              value={String(draft.grainValue ?? "")}
+              options={grainDimensionChoicesForRow(draft)}
+              disabled={productionReadOnly}
+              size={isSubPartDraft ? "compact" : "default"}
+              onChange={(v) => applyDraftRowGrainValue(draft, v)}
+            />
+          </div>
+        ) : (
+          <div style={cutlistEntryCellStyle("grain")} />
+        )
+      )}
+    </div>
+    </Fragment>
+  );
+    });
+    if (rowGroup.subs.length === 0) {
+      return <Fragment key={rowGroup.main.id}>{groupInner}</Fragment>;
+    }
+    const mainColor = partTypeColors[rowGroup.main.partType] ?? "#CBD5E1";
+    return (
+      <div
+        key={rowGroup.main.id}
+        className="overflow-hidden"
+        style={{
+          // (Its sub-parts in a deeper wash of the main row's part type, round them; its border round the
+          // lot, following its round corners.)
+          backgroundColor: cutlistTablePalette(mainColor).subRowBg,
+          borderStyle: "solid",
+          borderColor: cutlistTablePalette(mainColor).border,
+          borderWidth: isCutlistRoomsPanelShown ? 1 : "1px 0",
+          marginLeft: isCutlistRoomsPanelShown ? 12 : 0,
+          marginRight: isCutlistRoomsPanelShown ? 12 : 0,
+          borderRadius: isCutlistRoomsPanelShown ? 22 : 0,
+          transition: cutlistRoomsShapeTransition(["margin", "border-radius"]),
+        }}
+      >
+        {groupInner[0]}
+        {/* Left padding is 5px here (matching the right side) — up from the 1px
+            that used to keep Board/Name/Height/etc lined up with the main row's
+            header columns. Since this whole wrapper is OUTSIDE the row's own grid
+            (not just its padding), margin-ing the row itself would move its entire
+            bordered box — including the border the user is measuring "the gap"
+            against — right back to where it started, undoing this. Instead, every
+            field cell EXCEPT the X (delete) button gets its own -4px marginLeft
+            (subCellCenterStyle, plus the Height/Information cells that don't use
+            it) to cancel the 4px this padding adds versus the old 1px — so those
+            fields land at the exact same absolute position as before, and only the
+            X button (uncompensated) visibly moves into the bigger gap. Top/bottom
+            padding (5px each) is a plain visible gap, split evenly so the sub
+            row's own box sits centered instead of flush against one edge.
+            flex-col + gap-1 puts a small gap between each sub row. */}
+        <div
+          className="flex flex-col gap-1 pl-[5px] pr-[5px] pt-[5px] pb-[5px]"
+          style={{
+            // (In by the same 2px / 8px more as the row's ends.)
+            paddingLeft: isCutlistRoomsPanelShown ? 7 : undefined,
+            paddingRight: isCutlistRoomsPanelShown ? 13 : undefined,
+            transition: cutlistRoomsShapeTransition(["padding"]),
+          }}
+        >
+          {groupInner.slice(1)}
+        </div>
+      </div>
+    );
+  };
+  const renderInitialEntryHeader = (shelves: boolean) => (
+    <div
+      className="grid gap-2 text-[11px] font-medium"
+      style={{
+        gridTemplateColumns: initialCutlistEntryGridTemplate,
+        color: "var(--text-main)",
+        // (The rows' inset beside the Rooms column — as the production cutlist's: 12px clear, their 1px
+        // edge, 4px in at the X's end; the bar's own 4px already there.)
+        marginLeft: isCutlistRoomsPanelShown ? 13 : 0,
+        marginRight: isCutlistRoomsPanelShown ? 21 : 0,
+        transition: cutlistRoomsShapeTransition(["margin"]),
+      }}
+    >
+      <p></p>
+      {initialCutlistEntryColumnDefs.map((col) => (
+        <p
+          key={`im_entry_full_header_${col.key}`}
+          className={isCenteredCutlistColumn(col.key) ? "text-center" : ""}
+          style={col.key === "clashing" ? initialCutlistEntryCellStyle("clashing", 3) : initialCutlistEntryCellStyle(col.key)}
+        >
+          {col.key === "clashing" ? (shelves ? "Shelves" : "Clashing") : col.label}
+        </p>
+      ))}
+    </div>
+  );
+  const renderInitialEntryRow = (draft: CutlistDraftRow, edit?: EntryRowEdit) => {
+    const color = partTypeColors[draft.partType] ?? "#CBD5E1";
+    // (A pale wash of its part type, white fields edged in it, words in a dark shade of it — as the
+    // production cutlist's.)
+    const draftPalette = cutlistTablePalette(color);
+    const draftTextColor = draftPalette.text;
+    const draftFieldBg = "#FFFFFF";
+    const draftFieldBorder = draftPalette.fieldBorder;
+    const draftIsCabinetry = isCabinetryPartType(draft.partType);
+    const draftBoardAllowsGrain = initialMeasureBoardGrainFor(String(draft.board ?? "").trim());
+    // (A Custom piece: its shape — its Height and Width the shape's, its banding drawn on it — as Production's.)
+    const draftShape = cutlistRowShape(draft);
+    const draftHeightGrainMatch = matchesGrainDimension(String(draft.grainValue ?? ""), draft.height, "height");
+    const draftWidthGrainMatch = matchesGrainDimension(String(draft.grainValue ?? ""), draft.width, "width");
+    return (
+      <div
+        key={draft.id}
+        data-cutlist-entry-grid={edit ? "initial-edit" : "initial-draft"}
+        data-cutlist-entry-row={draft.id}
+        // (Right-clicked: its menu — Duplicate, Move, Clear and more — lifting as it opens.)
+        data-context-lift="true"
+        onContextMenu={(e) => openInitialEntryRowMenu(e, draft.id)}
+        className="relative grid items-center gap-2 overflow-visible border-y px-1 py-1"
+        style={{
+          gridTemplateColumns: initialCutlistEntryGridTemplate,
+          backgroundColor: draftPalette.rowBg,
+          color: draftTextColor,
+          borderColor: draftPalette.border,
+          // Beside the Rooms column: round-ended, 12px clear of both sides, its X as near its end as
+          // it is to its top and bottom — as the production cutlist's.
+          ...(isCutlistRoomsPanelShown
+            ? {
+                borderLeftWidth: 1,
+                borderRightWidth: 1,
+                borderStyle: "solid",
+                marginLeft: 12,
+                marginRight: 12,
+                borderRadius: 22,
+                // (4px: its X — its column's own width here — 5px from the end, as from the top and bottom.)
+                paddingLeft: 4,
+                paddingRight: 12,
+              }
+            : {}),
+          transition: cutlistRoomsShapeTransition(["margin", "padding", "border-radius", "border-width"]),
+        }}
+      >
+        <button
+          type="button"
+          disabled={salesReadOnly}
+          onClick={() => (edit ? edit.onRemove(false) : removeInitialDraftCutlistRow(draft.id))}
+          className="glass-shine h-8 w-8 rounded-full border text-[11px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
+          style={glassShineStyle("var(--danger)")}
+        >
+          <X size={15} className="mx-auto" strokeWidth={2.8} />
+        </button>
+        <div ref={registerCutlistWarnCellRef(draft.id, "board")} className="relative z-[120] pointer-events-auto" style={initialCutlistEntryCellStyle("board")}>
+          <BoardPillDropdown
+            value={draft.board}
+            options={initialMeasureBoardOptions}
+            disabled={salesReadOnly}
+            title={warningForCell(draft.id, "board") || undefined}
+            className={warningClassForCell(draft.id, "board")}
+            bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
+            border={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
+            text={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).color ?? draftTextColor}
+            getSize={boardSizeFor}
+            getLabel={boardDisplayLabel}
+            onChange={(next) => onInitialDraftBoardChange(draft.id, next)}
+          />
+        </div>
+        {/* (A name longer than the box scrolls along it while it isn't being typed in, as on the phone.) */}
+        <ScrollWhenIdleInput
+          ref={registerCutlistWarnCellRef(draft.id, "name")}
+          disabled={salesReadOnly}
+          value={draft.name}
+          onChange={(e) => updateInitialDraftCutlistRow(draft.id, { name: e.target.value })}
+          title={warningForCell(draft.id, "name") || undefined}
+          className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] ${warningClassForCell(draft.id, "name")}`}
+          containerStyle={initialCutlistEntryCellStyle("name")}
+          style={warningStyleForCell(draft.id, "name", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
+        />
+        {/* (A Custom piece's Height and Width: its shape's outer size — not typed.) */}
+        {draftShape ? (
+          <input
+            ref={registerCutlistWarnCellRef(draft.id, "height")}
+            value={draft.height}
+            readOnly
+            tabIndex={-1}
+            title="Set by the shape — Edit shape to change it"
+            className={`cutlist-field h-8 cursor-default rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`}
+            style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...initialCutlistEntryCellStyle("height") }}
+          />
+        ) : isDrawerPartType(draft.partType) ? (
+          <div ref={registerCutlistWarnCellRef(draft.id, "height")} style={initialCutlistEntryCellStyle("height")}>
+            <DrawerHeightDropdown
+              value={String(draft.height || "")}
+              options={drawerHeightLetterOptions}
+              disabled={salesReadOnly}
+              bg={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
+              border={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
+              text={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).color ?? draftTextColor}
+              onAdd={(token) => addInitialDraftDrawerHeightToken(draft.id, token)}
+              onRemove={(token) => removeInitialDraftDrawerHeightToken(draft.id, token)}
+            />
+          </div>
+        ) : (
+          <input
+            ref={registerCutlistWarnCellRef(draft.id, "height")}
+            disabled={salesReadOnly}
+            inputMode="numeric"
+            pattern="[0-9]*"
+            value={draft.height}
+            onChange={(e) => updateInitialDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })}
+            title={warningForCell(draft.id, "height") || undefined}
+            className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`}
+            style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("height") }}
+          />
+        )}
+        {draftShape ? (
+          <input
+            ref={registerCutlistWarnCellRef(draft.id, "width")}
+            value={draft.width}
+            readOnly
+            tabIndex={-1}
+            title="Set by the shape — Edit shape to change it"
+            className={`cutlist-field h-8 cursor-default rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`}
+            style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...initialCutlistEntryCellStyle("width") }}
+          />
+        ) : (
+        <input
+          ref={registerCutlistWarnCellRef(draft.id, "width")}
+          disabled={salesReadOnly}
+          inputMode="numeric"
+          pattern="[0-9]*"
+          value={draft.width}
+          onChange={(e) => updateInitialDraftCutlistRow(draft.id, { width: dimensionMathText(e.target.value) })}
+          title={warningForCell(draft.id, "width") || undefined}
+          className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`}
+          style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("width") }}
+        />
+        )}
+        {draftShape ? (
+          // (A Custom piece's Depth: set by the shape — a custom cabinet's; a flat piece's blank.)
+          <input
+            ref={registerCutlistWarnCellRef(draft.id, "depth")}
+            value={cutlistShapeRowDepth(draft, draftShape)}
+            readOnly
+            tabIndex={-1}
+            title="Set by the shape — Edit shape to change it"
+            className={`cutlist-field h-8 cursor-default rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "depth")}`}
+            style={{
+              ...warningStyleForCell(draft.id, "depth", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }),
+              ...(matchesGrainDimension(String(draft.grainValue ?? ""), cutlistShapeRowDepth(draft, draftShape), "depth") ? { fontWeight: 700, textDecoration: "underline" } : {}),
+              ...initialCutlistEntryCellStyle("depth"),
+            }}
+          />
+        ) : (
+        <input
+          ref={registerCutlistWarnCellRef(draft.id, "depth")}
+          disabled={salesReadOnly}
+          inputMode="numeric"
+          pattern="[0-9]*"
+          value={draft.depth}
+          onChange={(e) => updateInitialDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })}
+          title={warningForCell(draft.id, "depth") || undefined}
+          className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "depth")}`}
+          style={{ ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("depth") }}
+        />
+        )}
+        <input
+          ref={registerCutlistWarnCellRef(draft.id, "quantity")}
+          disabled={salesReadOnly || isDrawerPartType(draft.partType)}
+          inputMode="numeric"
+          pattern="[0-9]*"
+          value={draft.quantity}
+          onChange={(e) => updateInitialDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })}
+          title={warningForCell(draft.id, "quantity") || undefined}
+          className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`}
+          style={{ ...warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("quantity") }}
+        />
+        {draftShape ? (
+          <>
+          {/* (A Custom piece: its Clashing just how much of it's banded; under the row, what it is, Edit and its drawing.) */}
+          <div className="flex items-center" style={initialCutlistEntryCellStyle("clashing", 3)}>
+            <span className="block w-full truncate text-center text-[12px]" style={{ color: draftTextColor }} title="Clashing — set on the shape">
+              {cutlistRowBandedLengthText(draft, draftShape)}
+            </span>
+          </div>
+          {renderCustomEntrySecondRow({
+            shape: draftShape,
+            board: draft.board,
+            color,
+            readOnly: salesReadOnly,
+            // (4px under the first row, as Production's.)
+            style: { order: 100000, gridColumn: "2 / -1", marginTop: -4 },
+            onEdit: (e) => openCutlistShapeEditor(e, { mode: "draft", rowId: draft.id, scope: "initial" }),
+            extra: isCabinetShape(draftShape)
+              ? renderCustomCabinetDraftFields(draft, draftShape, { readOnly: salesReadOnly, textColor: draftTextColor, fieldBg: draftFieldBg, fieldBorder: draftFieldBorder, onPatch: (patch) => updateInitialDraftCutlistRow(draft.id, patch) })
+              : null,
+          })}
+          </>
+        ) : draftIsCabinetry ? (
+          <div className="grid content-start gap-[1px]" style={initialCutlistEntryCellStyle("clashing", 3)}>
+            <div className="grid content-start gap-0">
+              <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-[4px]">
+                <span className="block pr-[3px] text-right text-[9px] font-bold leading-none" style={{ color: draftTextColor }}>Fixed Shelf</span>
+                <input inputMode="numeric"
+                  disabled={salesReadOnly}
+                  data-sum-cell={`${draft.id}::fixedShelf`} value={draft.fixedShelf ?? ""}
+                  onChange={(e) => updateInitialDraftCutlistRow(draft.id, { fixedShelf: wholeMathText(e.target.value) })}
+                  className="cutlist-field h-[18px] w-full min-w-0 rounded-[5px] border bg-transparent px-1 text-[9px]"
+                  style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+                />
+              </div>
+              {hasShelfQuantity(draft.fixedShelf) && (
+                <div className="mt-[2px] grid grid-cols-[78px_minmax(0,1fr)] items-center gap-[4px]">
+                  <span className="inline-flex w-full items-center justify-end gap-[2px] pr-[3px] text-[9px] font-bold leading-none" style={{ color: draftTextColor }}>
+                    <DrillingArrowIcon color={draftTextColor} />
+                    Drilling
+                  </span>
+                  <div className="w-full min-w-0">
+                    <BoardPillDropdown
+                      value={normalizeDrillingValue(draft.fixedShelfDrilling)}
+                      options={DRILLING_OPTIONS}
+                      disabled={salesReadOnly}
+                      bg={draftFieldBg}
+                      border={draftFieldBorder}
+                      text={draftTextColor}
+                      size="compact"
+                      className="!h-[18px] !rounded-[5px] !text-[9px]"
+                      getSize={() => ""}
+                      getLabel={(v) => v}
+                      onChange={(v) => updateInitialDraftCutlistRow(draft.id, { fixedShelfDrilling: normalizeDrillingValue(v) })}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="grid content-start gap-0">
+              <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-[4px]">
+                <span className="block pr-[3px] text-right text-[9px] font-bold leading-none" style={{ color: draftTextColor }}>Adjustable Shelf</span>
+                <input inputMode="numeric"
+                  disabled={salesReadOnly}
+                  data-sum-cell={`${draft.id}::adjustableShelf`} value={draft.adjustableShelf ?? ""}
+                  onChange={(e) => updateInitialDraftCutlistRow(draft.id, { adjustableShelf: wholeMathText(e.target.value) })}
+                  className="cutlist-field h-[18px] w-full min-w-0 rounded-[5px] border bg-transparent px-1 text-[9px]"
+                  style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+                />
+              </div>
+              {hasShelfQuantity(draft.adjustableShelf) && (
+                <div className="mt-[2px] grid grid-cols-[78px_minmax(0,1fr)] items-center gap-[4px]">
+                  <span className="inline-flex w-full items-center justify-end gap-[2px] pr-[3px] text-[9px] font-bold leading-none" style={{ color: draftTextColor }}>
+                    <DrillingArrowIcon color={draftTextColor} />
+                    Drilling
+                  </span>
+                  <div className="w-full min-w-0">
+                    <BoardPillDropdown
+                      value={normalizeDrillingValue(draft.adjustableShelfDrilling)}
+                      options={DRILLING_OPTIONS}
+                      disabled={salesReadOnly}
+                      bg={draftFieldBg}
+                      border={draftFieldBorder}
+                      text={draftTextColor}
+                      size="compact"
+                      className="!h-[18px] !rounded-[5px] !text-[9px]"
+                      getSize={() => ""}
+                      getLabel={(v) => v}
+                      onChange={(v) => updateInitialDraftCutlistRow(draft.id, { adjustableShelfDrilling: normalizeDrillingValue(v) })}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-center" style={initialCutlistEntrySubCellStyle("clashing", 0)}>
+              {renderDraftPieceEdges(draft, "initial", 24)}
+            </div>
+            <div style={initialCutlistEntrySubCellStyle("clashing", 1)}>
+              <BoardPillDropdown
+                value={draft.clashLeft ?? ""}
+                options={CLASH_LEFT_OPTIONS}
+                disabled={salesReadOnly || isDrawerPartType(draft.partType)}
+                bg={draftFieldBg}
+                border={draftFieldBorder}
+                text={draftTextColor}
+                size="default"
+                getSize={() => ""}
+                getLabel={(v) => v}
+                onChange={(v) => updateInitialDraftCutlistRow(draft.id, { clashLeft: v })}
+              />
+            </div>
+            <div style={initialCutlistEntrySubCellStyle("clashing", 2)}>
+              <BoardPillDropdown
+                value={draft.clashRight ?? ""}
+                options={CLASH_RIGHT_OPTIONS}
+                disabled={salesReadOnly || isDrawerPartType(draft.partType)}
+                bg={draftFieldBg}
+                border={draftFieldBorder}
+                text={draftTextColor}
+                size="default"
+                getSize={() => ""}
+                getLabel={(v) => v}
+                onChange={(v) => updateInitialDraftCutlistRow(draft.id, { clashRight: v })}
+              />
+            </div>
+          </>
+        )}
+        <div className="grid gap-[2px]" style={initialCutlistEntryCellStyle("information")}>
+          {informationLinesFromValue(draft.information).map((line, idx) => (
+            <div key={`${draft.id}_im_info_${idx}`} className="flex items-center gap-[3px]">
+              <button
+                type="button"
+                disabled={salesReadOnly}
+                onClick={() => (idx === 0 ? onInitialDraftAddInformationLine(draft.id) : onInitialDraftRemoveInformationLine(draft.id, idx))}
+                className={
+                  idx === 0
+                    ? "glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full border text-[20px] font-semibold leading-none text-white hover:brightness-95 disabled:opacity-55"
+                    : "glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full border text-[11px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
+                }
+                style={glassShineStyle(idx === 0 ? "#16A34A" : "var(--danger)")}
+              >
+                {idx === 0 ? <Plus size={16} className="mx-auto" strokeWidth={2.8} /> : <X size={15} className="mx-auto" strokeWidth={2.8} />}
+              </button>
+              <input
+                disabled={salesReadOnly}
+                value={line}
+                onChange={(e) => onInitialDraftInformationLineChange(draft.id, idx, e.target.value)}
+                placeholder="Information"
+                className="cutlist-field h-8 flex-1 rounded-[8px] border bg-transparent px-2 text-[12px]"
+                style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+              />
+            </div>
+          ))}
+        </div>
+        {showInitialCutlistGrainColumn && (
+          draftBoardAllowsGrain ? (
+            <div ref={registerCutlistWarnCellRef(draft.id, "grain")} style={initialCutlistEntryCellStyle("grain")}>
+              <GrainDimensionToggle
+                value={String(draft.grainValue ?? "")}
+                options={initialMeasureGrainDimensionChoicesForRow(draft)}
+                disabled={salesReadOnly}
+                onChange={(v) => applyInitialDraftRowGrainValue(draft, v)}
+              />
+            </div>
+          ) : (
+            <div style={initialCutlistEntryCellStyle("grain")} />
+          )
+        )}
+      </div>
+    );
+  };
+  // Its + (Add sub part): the part types one can be, beside it.
+  const renderSubPartTypePicker = () =>
+    shouldRenderSubPartTypePickerModal && typeof document !== "undefined"
+    ? createPortal(
+        (() => {
+          const closeSubPartTypePicker = () => setSubPartTypePickerMainRowId("");
+          // Don't offer the main row's own part type as a sub-part choice — a row can't
+          // meaningfully have a sub-part of the exact same type as itself.
+          const pickerMainRow = cutlistDraftRows.find((row) => row.id === subPartTypePickerMainRowId);
+          const pickerPartTypeOptions = partTypeOptions.filter(
+            (v) => v.trim().toLowerCase() !== String(pickerMainRow?.partType || "").trim().toLowerCase(),
+          );
+          // Anchored dropdown-style popover instead of a centered modal — pops out to the
+          // right of the clicked "+" button, matching its own height, one row, no wrap.
+          const anchor = subPartTypePickerOrigin;
+          const buttonHeight = anchor?.height ?? 32;
+          const panelPad = 6;
+          const panelHeight = buttonHeight + panelPad * 2;
+          const panelLeft = anchor ? anchor.left : 12;
+          const panelTop = (anchor ? anchor.top : 12) - panelPad;
+          return (
+            <div className="fixed inset-0" style={{ zIndex: 2147483647 }}>
+              <button
+                type="button"
+                aria-label="Close sub part type picker backdrop"
+                // Same as the Doors/Drawers picker's backdrop: a press off it only closes it.
+                onPointerDown={() => {
+                  closeSubPartTypePicker();
+                  swallowNextClick();
+                }}
+                onClick={closeSubPartTypePicker}
+                className="absolute inset-0"
+                style={{ background: "transparent" }}
+              />
+              <div
+                ref={subPartTypePickerPanelRef}
+                // anchoredGlassPanelStyle, not .glass-modal-panel: stays pinned beside its
+                // button (and free to overflow) even if the keyboard is up.
+                className="absolute flex items-center overflow-visible"
+                style={{
+                  ...anchoredGlassPanelStyle(isDarkMode),
+                  left: panelLeft,
+                  top: panelTop,
+                  height: panelHeight,
+                  width: "max-content",
+                  maxWidth: "calc(100vw - 24px)",
+                  padding: `${panelPad}px`,
+                  gap: 6,
+                  borderRadius: 8,
+                  zIndex: 2147483647,
+                }}
+              >
+                {pickerPartTypeOptions.map((v) => {
+                      const color = partTypeColors[v] ?? "#CBD5E1";
+                      return (
+                        <button
+                          key={v}
+                          type="button"
+                          onClick={(e) => {
+                            doorDrawerPickerModalOriginElRef.current = e.currentTarget;
+                            const mainRowId = subPartTypePickerMainRowId;
+                            const mainRow = cutlistDraftRows.find((row) => row.id === mainRowId);
+                            // (A Custom part type: its row added and the shape editor open on it, as its own pill does.)
+                              if (isCustomPartType(v)) {
+                                closeSubPartTypePicker();
+                                addCustomSubPartDraft(e, mainRowId, v);
+                                return;
+                              }
+                              if (mainRow && isDoorPartType(v)) {
+                              // Route through the same Doors/Drawers popup used for a
+                              // top-level quick-add, in sub-part mode, so the user can
+                              // still review/adjust it when the cabinet's name doesn't
+                              // match a "N Drawer" pattern.
+                              closeSubPartTypePicker();
+                              const mainName = String(mainRow.name || "");
+                              const drawerCountMatch = mainName.match(/(\d+)\s*Drawers?\b/i);
+                              const doorMatch = mainName.match(/\d+\s*Doors?\b/i);
+                              setDoorDrawerPickerMainRowId(mainRowId);
+                              setDoorDrawerPickerPartType(v);
+                              setDoorDrawerPickerOrigin(captureGlassModalOrigin(e));
+                              if (drawerCountMatch) {
+                                setDrawerBankCountDraft(drawerCountMatch[1]);
+                                setDoorDrawerPickerStep("drawerCount");
+                                setDoorDrawerPickerSuggestedMode("");
+                              } else {
+                                setDoorDrawerPickerStep("choose");
+                                setDoorDrawerPickerSuggestedMode(doorMatch ? "door" : "");
+                              }
+                              return;
+                            }
+                            addSubPartDraftRow(mainRowId, v);
+                            closeSubPartTypePicker();
+                          }}
+                          style={{
+                            height: buttonHeight,
+                            backgroundColor: color,
+                            borderColor: color,
+                            color: isLightHex(color) ? "#1F2937" : "#F8FAFC",
+                          }}
+                      className="shrink-0 whitespace-nowrap rounded-[8px] border px-3 text-[12px] font-medium hover:brightness-95"
+                    >
+                      {v}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          );
+        })(),
+        document.body,
+      )
+    : null;
+  // Front's Doors or Drawers — and how many drawers.
+  const renderDoorDrawerPicker = () =>
+    shouldRenderDoorDrawerPickerModal && typeof document !== "undefined"
+    ? createPortal(
+        (() => {
+          // In the part type's colour (partTypePickerColors).
+          const pickerColors = partTypePickerColors(partTypeColors[doorDrawerPickerColorPartType] ?? "#CBD5E1");
+          const closeDoorDrawerPicker = () => {
+            setDoorDrawerPickerPartType("");
+            setDoorDrawerPickerMainRowId("");
+            setDoorDrawerPickerSuggestedMode("");
+          };
+          const confirmDrawerCount = () => {
+            const count = Number.parseInt(drawerBankCountDraft, 10) || 1;
+            if (doorDrawerPickerMainRowId) {
+              addCabinetDrawerBankSubPartDraftRow(doorDrawerPickerMainRowId, doorDrawerPickerPartType, count);
+            } else {
+              addDrawerFrontsDraftRow(doorDrawerPickerPartType, count);
+            }
+            closeDoorDrawerPicker();
+          };
+          // Anchored dropdown-style popover instead of a centered modal: pins
+          // to the left edge of the clicked part-type button and drops down
+          // below it, opening OVER the row beneath rather than the whole screen.
+          // (Just room for its buttons — the drawer count's −, box and + the widest — 8px in all round.)
+          const panelWidth = 168;
+          const anchor = doorDrawerPickerOrigin;
+          const viewportW = typeof window !== "undefined" ? window.innerWidth : panelWidth + 24;
+          const panelLeft = anchor ? Math.min(Math.max(anchor.left, 12), viewportW - panelWidth - 12) : 12;
+          const panelTop = anchor ? anchor.top + anchor.height + 10 : 12;
+          return (
+            <div className="fixed inset-0" style={{ zIndex: 2147483647 }}>
+              <button
+                type="button"
+                aria-label="Close doors or drawers picker"
+                // A press off the picker closes it on the spot and does nothing else
+                // (swallowNextClick); onClick stays for keyboard users.
+                onPointerDown={() => {
+                  closeDoorDrawerPicker();
+                  swallowNextClick();
+                }}
+                onClick={closeDoorDrawerPicker}
+                className="absolute inset-0"
+                style={{ background: "transparent" }}
+              />
+              <div
+                ref={doorDrawerPickerPanelRef}
+                // anchoredGlassPanelStyle, not .glass-modal-panel: stays pinned under its
+                // button while the keyboard is up (its count box opens it).
+                className="absolute isolate flex max-h-[60vh] flex-col overflow-hidden"
+                style={{
+                  ...anchoredGlassPanelStyle(isDarkMode),
+                    borderRadius: 16,
+                  left: panelLeft,
+                  top: panelTop,
+                  width: panelWidth,
+                  maxWidth: "calc(100vw - 24px)",
+                  zIndex: 2147483647,
+                }}
+              >
+                {/* The part type's colour washed over the glass, behind its content (as the Calendar's event pop-up). */}
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={pickerColors.tint} />
+                <div className="glass-scroll min-h-0 flex-1 overflow-auto overscroll-contain p-2">
+                  {doorDrawerPickerStep === "drawerCount" ? (
+                    <div className="space-y-2">
+                      <div className="mx-auto flex w-fit items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDrawerBankCountDraft(String(Math.max(1, (Number.parseInt(drawerBankCountDraft, 10) || 0) - 1)))
+                          }
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border text-[14px] font-semibold text-white hover:brightness-95"
+                          style={{ backgroundImage: "var(--danger-gradient)", borderColor: "var(--danger-strong)" }}
+                          title="Decrease"
+                        >
+                          −
+                        </button>
+                        <input
+                          autoFocus
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          data-no-math="true"
+                          value={drawerBankCountDraft}
+                          onChange={(e) => setDrawerBankCountDraft(numericOnlyText(e.target.value))}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") confirmDrawerCount();
+                          }}
+                          className="cutlist-field h-8 w-16 rounded-[8px] border bg-transparent text-center text-[13px] font-medium"
+                          style={pickerColors.field}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setDrawerBankCountDraft(String((Number.parseInt(drawerBankCountDraft, 10) || 0) + 1))}
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border text-[14px] font-semibold text-white hover:brightness-95"
+                          style={{ backgroundImage: "var(--success-gradient)", borderColor: "var(--success-strong)" }}
+                          title="Increase"
+                        >
+                          +
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={confirmDrawerCount}
+                        disabled={(Number.parseInt(drawerBankCountDraft, 10) || 0) < 1}
+                        className="glass-shine inline-flex h-8 w-full items-center justify-center rounded-[8px] border text-[12px] font-semibold hover:brightness-95 disabled:opacity-55"
+                        style={pickerColors.action}
+                      >
+                        Add {drawerBankCountDraft || ""} Drawer{drawerBankCountDraft === "1" ? "" : "s"}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (doorDrawerPickerMainRowId) {
+                            addSubPartDraftRow(doorDrawerPickerMainRowId, doorDrawerPickerPartType);
+                          } else {
+                            addDraftRowForPartType(doorDrawerPickerPartType);
+                          }
+                          closeDoorDrawerPicker();
+                        }}
+                        className="inline-flex h-8 w-full items-center justify-center rounded-[8px] border text-[12px] font-semibold hover:brightness-95"
+                        style={pickerColors.option(doorDrawerPickerSuggestedMode === "door")}
+                      >
+                        Doors
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrawerBankCountDraft("3");
+                          setDoorDrawerPickerStep("drawerCount");
+                        }}
+                        className="inline-flex h-8 w-full items-center justify-center rounded-[8px] border text-[12px] font-semibold hover:brightness-95"
+                        style={pickerColors.option(false)}
+                      >
+                        Drawers
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })(),
+        document.body,
+      )
+    : null;
+  // Edit piece's pop-up: the part's row just as it is in the Cutlist Entry — under its headings, with its sub parts — and its
+  // Part Type at the top (the Entry's is picked from its pills). Clicked off, or its X: saved and closed (kept open, what's
+  // wrong pointed at, if it can't be); Escape closes it without saving.
+  const cutlistPieceEditPanelRef = useRef<HTMLDivElement | null>(null);
+  const cutlistPieceEditDraftId = cutlistListEdit?.open && !isCompactProjectViewport ? cutlistListEdit.draftId : "";
+  useEffect(() => {
+    if (cutlistPieceEditDraftId) cutlistPieceEditPanelRef.current?.focus({ preventScroll: true });
+  }, [cutlistPieceEditDraftId]);
+  const renderCutlistPieceEditPopup = () => {
+    const edit = cutlistListEdit;
+    if (!edit?.open || isCompactProjectViewport || typeof document === "undefined") return null;
+    const isInitialEdit = edit.scope === "initial";
+    const main = (isInitialEdit ? initialCutlistDraftRows : cutlistDraftRows).find((row) => row.id === edit.draftId);
+    if (!main) return null;
+    const subs = isInitialEdit ? [] : cutlistDraftRows.filter((row) => isCutlistListEditSubDraftOf(row.id, edit.draftId));
+    const readOnly = isInitialEdit ? salesReadOnly : productionReadOnly;
+    const rowEdit: EntryRowEdit = { onRemove: removeCutlistListEditPart, canAddSubParts: !main.parentRowId };
+    const partType = String(main.partType || "");
+    const partTypeChoices = (isInitialEdit ? initialMeasurePartTypeOptions : partTypeOptions).filter((option) => !isCustomPartType(option) || option === partType);
+    return (
+      <>
+        {createPortal(
+          <div
+            className="fixed inset-0 z-[2147483600] flex items-center justify-center px-4"
+            onKeyDown={(e) => {
+              if (e.defaultPrevented) return;
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                closeCutlistListEdit();
+              } else if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "checkbox") {
+                void saveCutlistListEdit();
+              }
+            }}
+          >
+            <button type="button" aria-label="Save and close" onClick={() => void saveCutlistListEdit()} className="glass-modal-backdrop absolute inset-0" />
+            <div
+              ref={cutlistPieceEditPanelRef}
+              tabIndex={-1}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Edit piece"
+              className="glass-modal-panel relative flex max-h-[92vh] w-full max-w-[1840px] flex-col overflow-hidden outline-none"
+            >
+              <GlassModalHeader title={String(main.name || "").trim() || "Edit piece"} onClose={() => void saveCutlistListEdit()} closeLabel="Save and close">
+                <span className="text-[12px] font-medium" style={{ color: "var(--text-main)" }}>Part Type</span>
+                <GlassSelectDropdown
+                  value={partType}
+                  options={Array.from(new Set([partType, ...partTypeChoices].filter(Boolean)))}
+                  getOptionColor={(option) => partTypeColors[option || "Unassigned"]}
+                  disabled={readOnly}
+                  onChange={(next) => {
+                    if (next === partType) return;
+                    if (isInitialEdit) updateInitialDraftCutlistRow(main.id, partTypeSwitchPatch(main, next));
+                    else updateDraftCutlistRow(main.id, partTypeSwitchPatch(main, next));
+                  }}
+                  className="h-8 w-[170px] rounded-full border border-[var(--glass-border)] bg-[var(--panel-bg)] px-3 text-left text-[12px] font-medium text-[var(--text-main)]"
+                />
+              </GlassModalHeader>
+              <div className="glass-scroll min-h-0 flex-1 overflow-auto pb-4 pt-1">
+                {/* (As wide as the Entry's columns need, at least: scrolled along on a small screen.) */}
+                <div style={{ minWidth: 1120 }}>
+                  <div className="mb-2 px-1">{isInitialEdit ? renderInitialEntryHeader(isCabinetryPartType(partType)) : renderProductionEntryHeader()}</div>
+                  <div className="space-y-1">
+                    {isInitialEdit ? renderInitialEntryRow(main, rowEdit) : renderProductionEntryRowGroup({ main, subs }, rowEdit)}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center justify-end gap-2 border-t px-5 py-3" style={{ borderColor: "var(--glass-border)" }}>
+                <button
+                  type="button"
+                  disabled={readOnly}
+                  onClick={() => void saveCutlistListEdit()}
+                  className="glass-shine inline-flex h-9 items-center rounded-full border px-5 text-[13px] font-medium text-white hover:brightness-95 disabled:opacity-55"
+                  style={glassShineStyle("var(--brand)")}
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+        {/* (Its row's pickers, shape editor and warnings: in the cutlists, theirs; over the CNC Cutlist or Nesting, its own.) */}
+        {cutlistFullscreenNow || isSalesInitialFullscreen ? null : (
+          <>
+            {renderSubPartTypePicker()}
+            {renderDoorDrawerPicker()}
+            {cutlistShapeEditorPortal}
+            {cutlistFieldWarningBubblesPortal}
+          </>
+        )}
+      </>
+    );
+  };
   const companyThemeColor =
     normalizeHexColor(
       String(
@@ -45929,6 +47273,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     const groupKey = cutlistRowTableKey(row);
     if (collapsedCutlistGroups[groupKey]) toggleCutlistGroup(groupKey);
     setCutlistAttentionFocusRowId(row.id);
+    setCutlistCellWarnings((prev) => ({ ...prev, [row.id]: { ...(prev[row.id] ?? {}), [issue.field]: issue.message } }));
     window.setTimeout(() => {
       flashCutlistWarningCells({ [row.id]: { [issue.field]: issue.message } });
       document.querySelector(`[data-cutlist-row-id="${CSS.escape(row.id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -51348,14 +52693,14 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 <div className="grid gap-2">
                   <div className="space-y-1">
                     <p className="text-[10px] font-bold uppercase tracking-[1px]" style={{ color: mutedLabelColor }}>Fixed Shelf</p>
-                    <input inputMode="numeric" disabled={salesReadOnly} value={draft.fixedShelf ?? ""} onChange={(e) => updateInitialDraftCutlistRow(draft.id, { fixedShelf: wholeMathText(e.target.value) })} className="cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px]" style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }} />
+                    <input inputMode="numeric" disabled={salesReadOnly} data-sum-cell={`${draft.id}::fixedShelf`} value={draft.fixedShelf ?? ""} onChange={(e) => updateInitialDraftCutlistRow(draft.id, { fixedShelf: wholeMathText(e.target.value) })} className="cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px]" style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }} />
                     {hasShelfQuantity(draft.fixedShelf) ? (
                       <BoardPillDropdown value={normalizeDrillingValue(draft.fixedShelfDrilling)} options={DRILLING_OPTIONS} disabled={salesReadOnly} bg={draftFieldBg} border={draftFieldBorder} text={draftTextColor} size="compact" getSize={() => ""} getLabel={(v) => v} onChange={(v) => updateInitialDraftCutlistRow(draft.id, { fixedShelfDrilling: normalizeDrillingValue(v) })} />
                     ) : null}
                   </div>
                   <div className="space-y-1">
                     <p className="text-[10px] font-bold uppercase tracking-[1px]" style={{ color: mutedLabelColor }}>Adjustable Shelf</p>
-                    <input inputMode="numeric" disabled={salesReadOnly} value={draft.adjustableShelf ?? ""} onChange={(e) => updateInitialDraftCutlistRow(draft.id, { adjustableShelf: wholeMathText(e.target.value) })} className="cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px]" style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }} />
+                    <input inputMode="numeric" disabled={salesReadOnly} data-sum-cell={`${draft.id}::adjustableShelf`} value={draft.adjustableShelf ?? ""} onChange={(e) => updateInitialDraftCutlistRow(draft.id, { adjustableShelf: wholeMathText(e.target.value) })} className="cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px]" style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }} />
                     {hasShelfQuantity(draft.adjustableShelf) ? (
                       <BoardPillDropdown value={normalizeDrillingValue(draft.adjustableShelfDrilling)} options={DRILLING_OPTIONS} disabled={salesReadOnly} bg={draftFieldBg} border={draftFieldBorder} text={draftTextColor} size="compact" getSize={() => ""} getLabel={(v) => v} onChange={(v) => updateInitialDraftCutlistRow(draft.id, { adjustableShelfDrilling: normalizeDrillingValue(v) })} />
                     ) : null}
@@ -52069,395 +53414,19 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                           })}
                         </div>
                       </div>
-                      {initialCutlistDraftRows.length > 0 ? (
-                      <div
-                        className="grid gap-2 text-[11px] font-medium"
-                        style={{
-                          gridTemplateColumns: initialCutlistEntryGridTemplate,
-                          color: "var(--text-main)",
-                          // (The rows' inset beside the Rooms column — as the production cutlist's: 12px clear, their 1px
-                          // edge, 4px in at the X's end; the bar's own 4px already there.)
-                          marginLeft: isCutlistRoomsPanelShown ? 13 : 0,
-                          marginRight: isCutlistRoomsPanelShown ? 21 : 0,
-                          transition: cutlistRoomsShapeTransition(["margin"]),
-                        }}
-                      >
-                        <p></p>
-                        {initialCutlistEntryColumnDefs.map((col) => (
-                          <p
-                            key={`im_entry_full_header_${col.key}`}
-                            className={isCenteredCutlistColumn(col.key) ? "text-center" : ""}
-                            style={col.key === "clashing" ? initialCutlistEntryCellStyle("clashing", 3) : initialCutlistEntryCellStyle(col.key)}
-                          >
-                            {col.key === "clashing" ? (initialDraftEntryShowsShelvesHeader ? "Shelves" : "Clashing") : col.label}
-                          </p>
-                        ))}
-                      </div>
-                      ) : null}
+                      {initialEntryDraftRows.length > 0 ? renderInitialEntryHeader(initialDraftEntryShowsShelvesHeader) : null}
                     </div>
                     <div
                       ref={initialEntryRowsRef}
                       // (The gap under the entry's top on the rows — as the production cutlist's.)
                       className="mt-3 space-y-1"
                     >
-                      {initialCutlistDraftRows.map((draft) => {
-                        const color = partTypeColors[draft.partType] ?? "#CBD5E1";
-                        // (A pale wash of its part type, white fields edged in it, words in a dark shade of it — as the
-                        // production cutlist's.)
-                        const draftPalette = cutlistTablePalette(color);
-                        const draftTextColor = draftPalette.text;
-                        const draftFieldBg = "#FFFFFF";
-                        const draftFieldBorder = draftPalette.fieldBorder;
-                        const draftIsCabinetry = isCabinetryPartType(draft.partType);
-                        const draftBoardAllowsGrain = initialMeasureBoardGrainFor(String(draft.board ?? "").trim());
-                        // (A Custom piece: its shape — its Height and Width the shape's, its banding drawn on it — as Production's.)
-                        const draftShape = cutlistRowShape(draft);
-                        const draftHeightGrainMatch = matchesGrainDimension(String(draft.grainValue ?? ""), draft.height, "height");
-                        const draftWidthGrainMatch = matchesGrainDimension(String(draft.grainValue ?? ""), draft.width, "width");
-                        return (
-                          <div
-                            key={draft.id}
-                            data-cutlist-entry-grid="initial-draft"
-                            data-cutlist-entry-row={draft.id}
-                            // (Right-clicked: its menu — Duplicate, Move, Clear and more — lifting as it opens.)
-                            data-context-lift="true"
-                            onContextMenu={(e) => openInitialEntryRowMenu(e, draft.id)}
-                            className="relative grid items-center gap-2 overflow-visible border-y px-1 py-1"
-                            style={{
-                              gridTemplateColumns: initialCutlistEntryGridTemplate,
-                              backgroundColor: draftPalette.rowBg,
-                              color: draftTextColor,
-                              borderColor: draftPalette.border,
-                              // Beside the Rooms column: round-ended, 12px clear of both sides, its X as near its end as
-                              // it is to its top and bottom — as the production cutlist's.
-                              ...(isCutlistRoomsPanelShown
-                                ? {
-                                    borderLeftWidth: 1,
-                                    borderRightWidth: 1,
-                                    borderStyle: "solid",
-                                    marginLeft: 12,
-                                    marginRight: 12,
-                                    borderRadius: 22,
-                                    // (4px: its X — its column's own width here — 5px from the end, as from the top and bottom.)
-                                    paddingLeft: 4,
-                                    paddingRight: 12,
-                                  }
-                                : {}),
-                              transition: cutlistRoomsShapeTransition(["margin", "padding", "border-radius", "border-width"]),
-                            }}
-                          >
-                            <button
-                              type="button"
-                              disabled={salesReadOnly}
-                              onClick={() => removeInitialDraftCutlistRow(draft.id)}
-                              className="glass-shine h-8 w-8 rounded-full border text-[11px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
-                              style={glassShineStyle("var(--danger)")}
-                            >
-                              <X size={15} className="mx-auto" strokeWidth={2.8} />
-                            </button>
-                            <div ref={registerCutlistWarnCellRef(draft.id, "board")} className="relative z-[120] pointer-events-auto" style={initialCutlistEntryCellStyle("board")}>
-                              <BoardPillDropdown
-                                value={draft.board}
-                                options={initialMeasureBoardOptions}
-                                disabled={salesReadOnly}
-                                title={warningForCell(draft.id, "board") || undefined}
-                                className={warningClassForCell(draft.id, "board")}
-                                bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
-                                border={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
-                                text={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).color ?? draftTextColor}
-                                getSize={boardSizeFor}
-                                getLabel={boardDisplayLabel}
-                                onChange={(next) => onInitialDraftBoardChange(draft.id, next)}
-                              />
-                            </div>
-                            {/* (A name longer than the box scrolls along it while it isn't being typed in, as on the phone.) */}
-                            <ScrollWhenIdleInput
-                              ref={registerCutlistWarnCellRef(draft.id, "name")}
-                              disabled={salesReadOnly}
-                              value={draft.name}
-                              onChange={(e) => updateInitialDraftCutlistRow(draft.id, { name: e.target.value })}
-                              title={warningForCell(draft.id, "name") || undefined}
-                              className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] ${warningClassForCell(draft.id, "name")}`}
-                              containerStyle={initialCutlistEntryCellStyle("name")}
-                              style={warningStyleForCell(draft.id, "name", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
-                            />
-                            {/* (A Custom piece's Height and Width: its shape's outer size — not typed.) */}
-                            {draftShape ? (
-                              <input
-                                ref={registerCutlistWarnCellRef(draft.id, "height")}
-                                value={draft.height}
-                                readOnly
-                                tabIndex={-1}
-                                title="Set by the shape — Edit shape to change it"
-                                className={`cutlist-field h-8 cursor-default rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`}
-                                style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...initialCutlistEntryCellStyle("height") }}
-                              />
-                            ) : isDrawerPartType(draft.partType) ? (
-                              <div ref={registerCutlistWarnCellRef(draft.id, "height")} style={initialCutlistEntryCellStyle("height")}>
-                                <DrawerHeightDropdown
-                                  value={String(draft.height || "")}
-                                  options={drawerHeightLetterOptions}
-                                  disabled={salesReadOnly}
-                                  bg={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
-                                  border={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
-                                  text={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).color ?? draftTextColor}
-                                  onAdd={(token) => addInitialDraftDrawerHeightToken(draft.id, token)}
-                                  onRemove={(token) => removeInitialDraftDrawerHeightToken(draft.id, token)}
-                                />
-                              </div>
-                            ) : (
-                              <input
-                                ref={registerCutlistWarnCellRef(draft.id, "height")}
-                                disabled={salesReadOnly}
-                                inputMode="numeric"
-                                pattern="[0-9]*"
-                                value={draft.height}
-                                onChange={(e) => updateInitialDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })}
-                                title={warningForCell(draft.id, "height") || undefined}
-                                className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`}
-                                style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("height") }}
-                              />
-                            )}
-                            {draftShape ? (
-                              <input
-                                ref={registerCutlistWarnCellRef(draft.id, "width")}
-                                value={draft.width}
-                                readOnly
-                                tabIndex={-1}
-                                title="Set by the shape — Edit shape to change it"
-                                className={`cutlist-field h-8 cursor-default rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`}
-                                style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...initialCutlistEntryCellStyle("width") }}
-                              />
-                            ) : (
-                            <input
-                              ref={registerCutlistWarnCellRef(draft.id, "width")}
-                              disabled={salesReadOnly}
-                              inputMode="numeric"
-                              pattern="[0-9]*"
-                              value={draft.width}
-                              onChange={(e) => updateInitialDraftCutlistRow(draft.id, { width: dimensionMathText(e.target.value) })}
-                              title={warningForCell(draft.id, "width") || undefined}
-                              className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`}
-                              style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("width") }}
-                            />
-                            )}
-                            {draftShape ? (
-                              // (A Custom piece's Depth: set by the shape — a custom cabinet's; a flat piece's blank.)
-                              <input
-                                ref={registerCutlistWarnCellRef(draft.id, "depth")}
-                                value={cutlistShapeRowDepth(draft, draftShape)}
-                                readOnly
-                                tabIndex={-1}
-                                title="Set by the shape — Edit shape to change it"
-                                className={`cutlist-field h-8 cursor-default rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "depth")}`}
-                                style={{
-                                  ...warningStyleForCell(draft.id, "depth", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }),
-                                  ...(matchesGrainDimension(String(draft.grainValue ?? ""), cutlistShapeRowDepth(draft, draftShape), "depth") ? { fontWeight: 700, textDecoration: "underline" } : {}),
-                                  ...initialCutlistEntryCellStyle("depth"),
-                                }}
-                              />
-                            ) : (
-                            <input
-                              ref={registerCutlistWarnCellRef(draft.id, "depth")}
-                              disabled={salesReadOnly}
-                              inputMode="numeric"
-                              pattern="[0-9]*"
-                              value={draft.depth}
-                              onChange={(e) => updateInitialDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })}
-                              title={warningForCell(draft.id, "depth") || undefined}
-                              className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "depth")}`}
-                              style={{ ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("depth") }}
-                            />
-                            )}
-                            <input
-                              ref={registerCutlistWarnCellRef(draft.id, "quantity")}
-                              disabled={salesReadOnly || isDrawerPartType(draft.partType)}
-                              inputMode="numeric"
-                              pattern="[0-9]*"
-                              value={draft.quantity}
-                              onChange={(e) => updateInitialDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })}
-                              title={warningForCell(draft.id, "quantity") || undefined}
-                              className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`}
-                              style={{ ...warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("quantity") }}
-                            />
-                            {draftShape ? (
-                              <>
-                              {/* (A Custom piece: its Clashing just how much of it's banded; under the row, what it is, Edit and its drawing.) */}
-                              <div className="flex items-center" style={initialCutlistEntryCellStyle("clashing", 3)}>
-                                <span className="block w-full truncate text-center text-[12px]" style={{ color: draftTextColor }} title="Clashing — set on the shape">
-                                  {cutlistRowBandedLengthText(draft, draftShape)}
-                                </span>
-                              </div>
-                              {renderCustomEntrySecondRow({
-                                shape: draftShape,
-                                board: draft.board,
-                                color,
-                                readOnly: salesReadOnly,
-                                // (4px under the first row, as Production's.)
-                                style: { order: 100000, gridColumn: "2 / -1", marginTop: -4 },
-                                onEdit: (e) => openCutlistShapeEditor(e, { mode: "draft", rowId: draft.id, scope: "initial" }),
-                                extra: isCabinetShape(draftShape)
-                                  ? renderCustomCabinetDraftFields(draft, draftShape, { readOnly: salesReadOnly, textColor: draftTextColor, fieldBg: draftFieldBg, fieldBorder: draftFieldBorder, onPatch: (patch) => updateInitialDraftCutlistRow(draft.id, patch) })
-                                  : null,
-                              })}
-                              </>
-                            ) : draftIsCabinetry ? (
-                              <div className="grid content-start gap-[1px]" style={initialCutlistEntryCellStyle("clashing", 3)}>
-                                <div className="grid content-start gap-0">
-                                  <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-[4px]">
-                                    <span className="block pr-[3px] text-right text-[9px] font-bold leading-none" style={{ color: draftTextColor }}>Fixed Shelf</span>
-                                    <input inputMode="numeric"
-                                      disabled={salesReadOnly}
-                                      value={draft.fixedShelf ?? ""}
-                                      onChange={(e) => updateInitialDraftCutlistRow(draft.id, { fixedShelf: wholeMathText(e.target.value) })}
-                                      className="cutlist-field h-[18px] w-full min-w-0 rounded-[5px] border bg-transparent px-1 text-[9px]"
-                                      style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
-                                    />
-                                  </div>
-                                  {hasShelfQuantity(draft.fixedShelf) && (
-                                    <div className="mt-[2px] grid grid-cols-[78px_minmax(0,1fr)] items-center gap-[4px]">
-                                      <span className="inline-flex w-full items-center justify-end gap-[2px] pr-[3px] text-[9px] font-bold leading-none" style={{ color: draftTextColor }}>
-                                        <DrillingArrowIcon color={draftTextColor} />
-                                        Drilling
-                                      </span>
-                                      <div className="w-full min-w-0">
-                                        <BoardPillDropdown
-                                          value={normalizeDrillingValue(draft.fixedShelfDrilling)}
-                                          options={DRILLING_OPTIONS}
-                                          disabled={salesReadOnly}
-                                          bg={draftFieldBg}
-                                          border={draftFieldBorder}
-                                          text={draftTextColor}
-                                          size="compact"
-                                          className="!h-[18px] !rounded-[5px] !text-[9px]"
-                                          getSize={() => ""}
-                                          getLabel={(v) => v}
-                                          onChange={(v) => updateInitialDraftCutlistRow(draft.id, { fixedShelfDrilling: normalizeDrillingValue(v) })}
-                                        />
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="grid content-start gap-0">
-                                  <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-[4px]">
-                                    <span className="block pr-[3px] text-right text-[9px] font-bold leading-none" style={{ color: draftTextColor }}>Adjustable Shelf</span>
-                                    <input inputMode="numeric"
-                                      disabled={salesReadOnly}
-                                      value={draft.adjustableShelf ?? ""}
-                                      onChange={(e) => updateInitialDraftCutlistRow(draft.id, { adjustableShelf: wholeMathText(e.target.value) })}
-                                      className="cutlist-field h-[18px] w-full min-w-0 rounded-[5px] border bg-transparent px-1 text-[9px]"
-                                      style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
-                                    />
-                                  </div>
-                                  {hasShelfQuantity(draft.adjustableShelf) && (
-                                    <div className="mt-[2px] grid grid-cols-[78px_minmax(0,1fr)] items-center gap-[4px]">
-                                      <span className="inline-flex w-full items-center justify-end gap-[2px] pr-[3px] text-[9px] font-bold leading-none" style={{ color: draftTextColor }}>
-                                        <DrillingArrowIcon color={draftTextColor} />
-                                        Drilling
-                                      </span>
-                                      <div className="w-full min-w-0">
-                                        <BoardPillDropdown
-                                          value={normalizeDrillingValue(draft.adjustableShelfDrilling)}
-                                          options={DRILLING_OPTIONS}
-                                          disabled={salesReadOnly}
-                                          bg={draftFieldBg}
-                                          border={draftFieldBorder}
-                                          text={draftTextColor}
-                                          size="compact"
-                                          className="!h-[18px] !rounded-[5px] !text-[9px]"
-                                          getSize={() => ""}
-                                          getLabel={(v) => v}
-                                          onChange={(v) => updateInitialDraftCutlistRow(draft.id, { adjustableShelfDrilling: normalizeDrillingValue(v) })}
-                                        />
-                                      </div>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            ) : (
-                              <>
-                                <div className="flex items-center justify-center" style={initialCutlistEntrySubCellStyle("clashing", 0)}>
-                                  {renderDraftPieceEdges(draft, "initial", 24)}
-                                </div>
-                                <div style={initialCutlistEntrySubCellStyle("clashing", 1)}>
-                                  <BoardPillDropdown
-                                    value={draft.clashLeft ?? ""}
-                                    options={CLASH_LEFT_OPTIONS}
-                                    disabled={salesReadOnly || isDrawerPartType(draft.partType)}
-                                    bg={draftFieldBg}
-                                    border={draftFieldBorder}
-                                    text={draftTextColor}
-                                    size="default"
-                                    getSize={() => ""}
-                                    getLabel={(v) => v}
-                                    onChange={(v) => updateInitialDraftCutlistRow(draft.id, { clashLeft: v })}
-                                  />
-                                </div>
-                                <div style={initialCutlistEntrySubCellStyle("clashing", 2)}>
-                                  <BoardPillDropdown
-                                    value={draft.clashRight ?? ""}
-                                    options={CLASH_RIGHT_OPTIONS}
-                                    disabled={salesReadOnly || isDrawerPartType(draft.partType)}
-                                    bg={draftFieldBg}
-                                    border={draftFieldBorder}
-                                    text={draftTextColor}
-                                    size="default"
-                                    getSize={() => ""}
-                                    getLabel={(v) => v}
-                                    onChange={(v) => updateInitialDraftCutlistRow(draft.id, { clashRight: v })}
-                                  />
-                                </div>
-                              </>
-                            )}
-                            <div className="grid gap-[2px]" style={initialCutlistEntryCellStyle("information")}>
-                              {informationLinesFromValue(draft.information).map((line, idx) => (
-                                <div key={`${draft.id}_im_info_${idx}`} className="flex items-center gap-[3px]">
-                                  <button
-                                    type="button"
-                                    disabled={salesReadOnly}
-                                    onClick={() => (idx === 0 ? onInitialDraftAddInformationLine(draft.id) : onInitialDraftRemoveInformationLine(draft.id, idx))}
-                                    className={
-                                      idx === 0
-                                        ? "glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full border text-[20px] font-semibold leading-none text-white hover:brightness-95 disabled:opacity-55"
-                                        : "glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full border text-[11px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
-                                    }
-                                    style={glassShineStyle(idx === 0 ? "#16A34A" : "var(--danger)")}
-                                  >
-                                    {idx === 0 ? <Plus size={16} className="mx-auto" strokeWidth={2.8} /> : <X size={15} className="mx-auto" strokeWidth={2.8} />}
-                                  </button>
-                                  <input
-                                    disabled={salesReadOnly}
-                                    value={line}
-                                    onChange={(e) => onInitialDraftInformationLineChange(draft.id, idx, e.target.value)}
-                                    placeholder="Information"
-                                    className="cutlist-field h-8 flex-1 rounded-[8px] border bg-transparent px-2 text-[12px]"
-                                    style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
-                                  />
-                                </div>
-                              ))}
-                            </div>
-                            {showInitialCutlistGrainColumn && (
-                              draftBoardAllowsGrain ? (
-                                <div ref={registerCutlistWarnCellRef(draft.id, "grain")} style={initialCutlistEntryCellStyle("grain")}>
-                                  <GrainDimensionToggle
-                                    value={String(draft.grainValue ?? "")}
-                                    options={initialMeasureGrainDimensionChoicesForRow(draft)}
-                                    disabled={salesReadOnly}
-                                    onChange={(v) => applyInitialDraftRowGrainValue(draft, v)}
-                                  />
-                                </div>
-                              ) : (
-                                <div style={initialCutlistEntryCellStyle("grain")} />
-                              )
-                            )}
-                          </div>
-                        );
-                      })}
+                      {initialEntryDraftRows.map((draft) => renderInitialEntryRow(draft))}
                     </div>
                   {/* Add to Cutlist: at the bottom of the entry, with a row in it to add. Beside the Rooms column (out): a
                       pill, round-ended, clear of both sides; without it the screen's whole width, square, edge to edge —
                       changing as the column comes and goes. */}
-                  {initialCutlistDraftRows.length > 0 ? (
+                  {initialEntryDraftRows.length > 0 ? (
                     <button
                       ref={initialEntryAddButtonRef}
                       type="button"
@@ -53625,7 +54594,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   <input
                     disabled={productionReadOnly}
                     inputMode="decimal"
-                    title={`Front ${index + 1} height`}
+                    title={`Front ${index + 1} height`} data-sum-cell={`${draft.id}::frontHeight_${index}`}
                     value={frontHeightValue}
                     placeholder={heightManualArr[index] ? draft.height : undefined}
                     onChange={(e) => onDraftFrontHeightChange(draft.id, index, e.target.value)}
@@ -53710,7 +54679,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   <input
                     disabled={productionReadOnly}
                     inputMode="decimal"
-                    title={`Front ${index + 1} width`}
+                    title={`Front ${index + 1} width`} data-sum-cell={`${draft.id}::frontWidth_${index}`}
                     value={frontWidthValue}
                     placeholder={widthManualArr[index] ? draft.width : undefined}
                     onChange={(e) => onDraftFrontWidthChange(draft.id, index, e.target.value)}
@@ -53770,7 +54739,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                     disabled={productionReadOnly}
                     inputMode="numeric"
                     pattern="[0-9]*"
-                    title={`Front ${index + 1} quantity`}
+                    title={`Front ${index + 1} quantity`} data-sum-cell={`${draft.id}::frontQuantity_${index}`}
                     value={quantityManualArr[index] ? quantityValuesArr[index] : quantityValuesArr[index] || draft.quantity}
                     placeholder={quantityManualArr[index] ? draft.quantity : undefined}
                     onChange={(e) => onDraftFrontQuantityChange(draft.id, index, e.target.value)}
@@ -53908,14 +54877,14 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           <div className={`grid gap-2 ${wide ? "sm:grid-cols-2" : ""}`}>
             <div className="space-y-1">
               <p className="text-[10px] font-bold uppercase tracking-[1px]" style={{ color: draftTextColor }}>Fixed Shelf</p>
-              <input inputMode="numeric" disabled={productionReadOnly} value={draft.fixedShelf ?? ""} onChange={(e) => updateDraftCutlistRow(draft.id, { fixedShelf: wholeMathText(e.target.value) })} className="cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px]" style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }} />
+              <input inputMode="numeric" disabled={productionReadOnly} data-sum-cell={`${draft.id}::fixedShelf`} value={draft.fixedShelf ?? ""} onChange={(e) => updateDraftCutlistRow(draft.id, { fixedShelf: wholeMathText(e.target.value) })} className="cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px]" style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }} />
               {hasShelfQuantity(draft.fixedShelf) ? (
                 <BoardPillDropdown value={normalizeDrillingValue(draft.fixedShelfDrilling)} options={drillingOptionsForShelfQuantity(draft.fixedShelf)} disabled={productionReadOnly} bg={draftFieldBg} border={draftFieldBorder} text={draftTextColor} size="compact" hideBlankOption getSize={() => ""} getLabel={(v) => v} onChange={(v) => updateDraftCutlistRow(draft.id, { fixedShelfDrilling: normalizeDrillingValue(v) })} />
               ) : null}
             </div>
             <div className="space-y-1">
               <p className="text-[10px] font-bold uppercase tracking-[1px]" style={{ color: draftTextColor }}>Adjustable Shelf</p>
-              <input inputMode="numeric" disabled={productionReadOnly} value={draft.adjustableShelf ?? ""} onChange={(e) => updateDraftCutlistRow(draft.id, { adjustableShelf: wholeMathText(e.target.value) })} className="cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px]" style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }} />
+              <input inputMode="numeric" disabled={productionReadOnly} data-sum-cell={`${draft.id}::adjustableShelf`} value={draft.adjustableShelf ?? ""} onChange={(e) => updateDraftCutlistRow(draft.id, { adjustableShelf: wholeMathText(e.target.value) })} className="cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px]" style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }} />
               {hasShelfQuantity(draft.adjustableShelf) ? (
                 <BoardPillDropdown value={normalizeDrillingValue(draft.adjustableShelfDrilling)} options={drillingOptionsForShelfQuantity(draft.adjustableShelf)} disabled={productionReadOnly} bg={draftFieldBg} border={draftFieldBorder} text={draftTextColor} size="compact" hideBlankOption getSize={() => ""} getLabel={(v) => v} onChange={(v) => updateDraftCutlistRow(draft.id, { adjustableShelfDrilling: normalizeDrillingValue(v) })} />
               ) : null}
@@ -54943,32 +55912,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                           })}
                         </div>
                       </div>
-                      {visibleCutlistDraftRows.length > 0 ? (
-                      <div
-                        className="grid gap-2 text-[11px] font-medium"
-                        style={{
-                          gridTemplateColumns: cutlistEntryGridTemplate,
-                          color: "var(--text-main)",
-                          // (Over the rows' fields, wherever they are: the rows' inset beside the Rooms column — 12px clear
-                          // of the side, their 1px edge, then 6px in at the X's end, 12px at the other; the bar's own 4px
-                          // already there.)
-                          marginLeft: isCutlistRoomsPanelShown ? 15 : 0,
-                          marginRight: isCutlistRoomsPanelShown ? 21 : 0,
-                          transition: cutlistRoomsShapeTransition(["margin"]),
-                        }}
-                      >
-                        <p></p>
-                        {cutlistEntryColumnDefs.map((col) => (
-                          <p
-                            key={`draft_header_${col.key}`}
-                            className={isCenteredCutlistColumn(col.key) ? "text-center" : ""}
-                            style={col.key === "clashing" ? cutlistEntryCellStyle("clashing", 3) : cutlistEntryCellStyle(col.key)}
-                          >
-                              {col.label}
-                          </p>
-                        ))}
-                      </div>
-                      ) : null}
+                      {visibleCutlistDraftRows.length > 0 ? renderProductionEntryHeader() : null}
                     </div>
                   )}
                   {(
@@ -54978,1049 +55922,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                     // Cutlist's bottom reaches it.)
                     className="mt-3 space-y-1"
                   >
-                      {visibleCutlistDraftRowGroups.map((rowGroup) => {
-                        const groupRows = rowGroup.subs.length > 0 ? [rowGroup.main, ...rowGroup.subs] : [rowGroup.main];
-                        const groupInner = groupRows.map((draft) => {
-                        const isSubPartDraft = subPartDraftRowIds.has(draft.id);
-                        // Beside the Rooms column: each row round-ended, 12px clear of both sides — its X as near its end
-                        // as it is to its top and bottom (level with the round, on a row one field high), its fields 12px
-                        // in from the other end; a row with sub-parts as one, in its own rounded box (it's the box that's
-                        // clear of the sides then).
-                        const inGroupWrapper = rowGroup.subs.length > 0;
-                        const roundedRowStyle: React.CSSProperties = {
-                          ...(isCutlistRoomsPanelShown
-                            ? inGroupWrapper
-                              ? // (In its group's box, which has the border round them all: just a line under it.)
-                                { borderStyle: "solid", borderTopWidth: 0, borderLeftWidth: 0, borderRightWidth: 0 }
-                              : {
-                                  borderLeftWidth: 1,
-                                  borderRightWidth: 1,
-                                  borderStyle: "solid",
-                                  marginLeft: 12,
-                                  marginRight: 12,
-                                  borderRadius: 22,
-                                }
-                            : {}),
-                          transition: cutlistRoomsShapeTransition(["margin", "padding", "border-radius", "border-width"]),
-                        };
-                        // A sub-part front bank's own "Height" field only ever exists internally
-                        // (there's no separate overall-height box once the front-bank UI takes over
-                        // that column) — its per-front split should always track the main row's own
-                        // real Height live, not a one-time copy taken when the sub was created, so
-                        // editing the main row's Height later still reflows the sub's fronts.
-                        const frontBankHeightSource = isSubPartDraft ? rowGroup.main.height : draft.height;
-                        // Height's own cell has no wrapping div (cutlistEntryCellStyle is spread
-                        // straight onto the <input>), so the grid's align-items already centers it
-                        // correctly. Every OTHER field has a wrapping <div style={cutlistEntryCellStyle(...)}>
-                        // as the actual grid item — align-items on the grid centers THAT DIV, but
-                        // the div's own (block) child still sits at ITS top by default. Spreading
-                        // this into each such wrapper's own style forces the div itself to center
-                        // its child, matching Height's behavior exactly.
-                        // marginLeft: -4 compensates for the sub row's own left padding growing from
-                        // 1px to 5px (to reveal more of the main row's colour) — without this, every
-                        // field would drift 4px right of where the main row's header columns sit.
-                        // width: "100%" has to come with it — a grid item with no explicit width and
-                        // a negative margin doesn't just shift position, the browser grows its
-                        // auto-width to fill the margin's "missing" space instead, silently making
-                        // every field a few px wider than the main row's matching column. Explicit
-                        // width forces a plain shift with no such side effect. The X (delete)
-                        // button's own cell intentionally has no compensation, so it's the one thing
-                        // that visibly moves into the bigger gap.
-                        const subCellCenterStyle: React.CSSProperties | undefined = isSubPartDraft
-                          ? { display: "flex", alignItems: "center", marginLeft: -4, width: "100%" }
-                          : undefined;
-                        const color = partTypeColors[draft.partType] ?? "#CBD5E1";
-                        const draftPalette = cutlistTablePalette(color);
-                        const draftTextColor = draftPalette.text;
-                        const draftFieldBg = "#FFFFFF";
-                        const draftFieldBorder = draftPalette.fieldBorder;
-                        const draftIsCabinetry = isCabinetryPartType(draft.partType);
-                        // (A Custom piece: its shape — its Height and Width the shape's, its banding drawn on it.)
-                        const draftShape = cutlistRowShape(draft);
-                            const draftIsDoor = isDoorPartType(draft.partType);
-                            const draftDoorMode = selectedDoorModeValue(draft.doorMode);
-                        const isFrontBankRow = draftIsDoor && (draftDoorMode === "drawer" || draftDoorMode === "door");
-                        const frontBankCount = isFrontBankRow ? Math.max(1, Number.parseInt(draft.doorFrontCount || "1", 10) || 1) : 0;
-                        const frontBankTopGapValue = isFrontBankRow ? String(draft.doorTopGap ?? "") : "";
-                        // Always shown for a front-bank row — a cleared gap displays
-                        // as "0" inside the bubble instead of the bubble disappearing.
-                        const frontBankHasTopGapLabel = isFrontBankRow;
-                        const frontBankHasBetweenGapLabel = isFrontBankRow;
-                        const draftBoardAllowsGrain = productionBoardAllowsGrainForValue(String(draft.board ?? "").trim());
-                      const draftGrainValue = productionBoardAllowsGrainForValue(String(draft.board ?? "").trim()) ? String(draft.grainValue ?? "").trim() : "";
-                      const draftHeightGrainMatch = matchesGrainDimension(draftGrainValue, draft.height, "height");
-                      const draftWidthGrainMatch = matchesGrainDimension(draftGrainValue, draft.width, "width");
-                      const draftDepthGrainMatch = matchesGrainDimension(draftGrainValue, draft.depth, "depth");
-                      const boardWarn = warningForCell(draft.id, "board");
-                      const nameWarn = warningForCell(draft.id, "name");
-                      const heightWarn = warningForCell(draft.id, "height");
-                      const widthWarn = warningForCell(draft.id, "width");
-                      const depthWarn = warningForCell(draft.id, "depth");
-                      const quantityWarn = warningForCell(draft.id, "quantity");
-                      if (draftIsDoor && !manualCutlistUsesPlainDoorRows && draftDoorMode === "") {
-                        return (
-                          <div
-                            key={draft.id}
-                            data-context-lift="true"
-                            onContextMenu={(e) => openEntryRowMenu(e, draft.id)}
-                            className="relative overflow-visible border-y px-3 py-3"
-                            style={{ backgroundColor: draftPalette.rowBg, color: draftTextColor, borderColor: draftPalette.border, ...roundedRowStyle }}
-                          >
-                            <div className="grid grid-cols-[32px_minmax(0,360px)] items-start gap-4">
-                              <button
-                                type="button"
-                                disabled={productionReadOnly}
-                                onClick={() => removeDraftCutlistRow(draft.id)}
-                                className="glass-shine h-8 w-8 rounded-full border text-[11px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
-                                style={glassShineStyle("var(--danger)")}
-                              >
-                                <X size={15} className="mx-auto" strokeWidth={2.8} />
-                              </button>
-                              <div className="space-y-3">
-                                {!manualCutlistUsesPlainDoorRows ? renderDoorModeConfigurator({
-                                  mode: draftDoorMode,
-                                  frontCount: normalizeDoorFrontCountValue(draft.doorFrontCount),
-                                  onModeChange: (mode) => onDraftDoorModeChange(draft.id, mode),
-                                  onFrontCountChange: (count) => onDraftDoorFrontCountChange(draft.id, count),
-                                  disabled: productionReadOnly,
-                                  textColor: draftTextColor,
-                                  borderColor: draftFieldBorder,
-                                  fieldBg: draftFieldBg,
-                                  fieldText: draftTextColor,
-                                }) : null}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      }
-
-                      if (draftIsDoor && !manualCutlistUsesPlainDoorRows && draftDoorMode !== "manual") {
-                        return (
-                          <div
-                            key={draft.id}
-                            data-context-lift="true"
-                            onContextMenu={(e) => openEntryRowMenu(e, draft.id)}
-                            className="relative overflow-visible border-y px-3 py-3"
-                            style={{ backgroundColor: draftPalette.rowBg, color: draftTextColor, borderColor: draftPalette.border, ...roundedRowStyle }}
-                          >
-                            <div className="grid grid-cols-[32px_minmax(0,360px)_minmax(0,1fr)] items-start gap-4">
-                              <button
-                                type="button"
-                                disabled={productionReadOnly}
-                                onClick={() => removeDraftCutlistRow(draft.id)}
-                                className="glass-shine h-8 w-8 rounded-full border text-[11px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
-                                style={glassShineStyle("var(--danger)")}
-                              >
-                                <X size={15} className="mx-auto" strokeWidth={2.8} />
-                              </button>
-                              <div className="space-y-3">
-                                {!manualCutlistUsesPlainDoorRows ? renderDoorModeConfigurator({
-                                  mode: draftDoorMode,
-                                  frontCount: normalizeDoorFrontCountValue(draft.doorFrontCount),
-                                  onModeChange: (mode) => onDraftDoorModeChange(draft.id, mode),
-                                  onFrontCountChange: (count) => onDraftDoorFrontCountChange(draft.id, count),
-                                  disabled: productionReadOnly,
-                                  textColor: draftTextColor,
-                                  borderColor: draftFieldBorder,
-                                  fieldBg: draftFieldBg,
-                                  fieldText: draftTextColor,
-                                }) : null}
-                                <div className="space-y-1">
-                                  <p className="text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Board Type</p>
-                                  <div className="relative z-[120] pointer-events-auto">
-                                    <BoardPillDropdown
-                                      value={draft.board}
-                                      options={cutlistBoardOptions}
-                                      disabled={productionReadOnly}
-                                      title={boardWarn || undefined}
-                                      className={warningClassForCell(draft.id, "board")}
-                                      bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
-                                      border={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
-                                      text={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).color ?? draftTextColor}
-                                      getSize={boardSizeFor}
-                                      getLabel={boardDisplayLabel}
-                                      onChange={(next) => onDraftBoardChange(draft.id, next)}
-                                    />
-                                  </div>
-                                </div>
-                                <div className={`grid gap-2 ${draftBoardAllowsGrain ? "grid-cols-[minmax(0,1fr)_120px]" : "grid-cols-1"}`}>
-                                  <div className="space-y-1">
-                                    <p className="text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Part Name</p>
-                                    <PartNameSuggestionInput
-                                      disabled={productionReadOnly}
-                                      title={nameWarn || undefined}
-                                      value={draft.name}
-                                      options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
-                                                matchPartType={draft.partType}
-                                      onChange={(next) => updateDraftCutlistRow(draft.id, { name: next })}
-                                      className={`h-8 rounded-[8px] border bg-transparent px-2 text-[12px] ${warningClassForCell(draft.id, "name")}`}
-                                      style={warningStyleForCell(draft.id, "name", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
-                                    />
-                                  </div>
-                                  {draftBoardAllowsGrain ? (
-                                    <div className="space-y-1">
-                                      <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Grain</p>
-                                      <GrainDimensionToggle
-                                        value={String(draft.grainValue ?? "")}
-                                        options={grainDimensionChoicesForRow(draft)}
-                                        disabled={productionReadOnly}
-                                        onChange={(v) => applyDraftRowGrainValue(draft, v)}
-                                      />
-                                    </div>
-                                  ) : null}
-                                </div>
-                                <div className="grid grid-cols-5 gap-2">
-                                  <div className="space-y-1">
-                                    <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Height</p>
-                                    <input disabled={productionReadOnly} inputMode="decimal" title={heightWarn || undefined} value={draft.height} onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
-                                  </div>
-                                  <div className="space-y-1">
-                                    <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Width</p>
-                                    <input disabled={productionReadOnly} inputMode="decimal" title={widthWarn || undefined} value={draft.width} onChange={(e) => onDraftDoorOverallWidthChange(draft.id, e.target.value)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
-                                  </div>
-                                  <div className="space-y-1">
-                                    <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Quantity</p>
-                                    <input disabled={productionReadOnly || (isDrawerPartType(draft.partType) && !draftIsDoor)} inputMode="numeric" pattern="[0-9]*" title={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`} style={{ ...warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }) }} />
-                                  </div>
-                                  <div className="space-y-1 col-span-2">
-                                    <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Clashing</p>
-                                    <div className="grid grid-cols-2 gap-2">
-                                    <BoardPillDropdown
-                                      value={draft.clashLeft ?? ""}
-                                      options={CLASH_LEFT_OPTIONS}
-                                      disabled={productionReadOnly}
-                                      bg={draftFieldBg}
-                                      border={draftFieldBorder}
-                                      text={draftTextColor}
-                                      size="default"
-                                      getSize={() => ""}
-                                      getLabel={(v) => v}
-                                      onChange={(v) => updateDraftCutlistRow(draft.id, { clashLeft: v })}
-                                    />
-                                    <BoardPillDropdown
-                                      value={draft.clashRight ?? ""}
-                                      options={CLASH_RIGHT_OPTIONS}
-                                      disabled={productionReadOnly}
-                                      bg={draftFieldBg}
-                                      border={draftFieldBorder}
-                                      text={draftTextColor}
-                                      size="default"
-                                      getSize={() => ""}
-                                      getLabel={(v) => v}
-                                      onChange={(v) => updateDraftCutlistRow(draft.id, { clashRight: v })}
-                                    />
-                                    </div>
-                                  </div>
-                                </div>
-                                <div className="space-y-1">
-                                  <p className="text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Information</p>
-                                  <div className="grid gap-[2px]">
-                                    {informationLinesFromValue(draft.information).map((line, idx) => (
-                                      <div key={`${draft.id}_configured_info_${idx}`} className="flex items-center gap-[3px]">
-                                        <button
-                                          type="button"
-                                          disabled={productionReadOnly}
-                                          onClick={() => (idx === 0 ? onDraftAddInformationLine(draft.id) : onDraftRemoveInformationLine(draft.id, idx))}
-                                          className={
-                                            idx === 0
-                                              ? "glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full border text-[20px] font-semibold leading-none text-white hover:brightness-95 disabled:opacity-55"
-                                              : "glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full border text-[11px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
-                                          }
-                                          style={glassShineStyle(idx === 0 ? "#16A34A" : "var(--danger)")}
-                                        >
-                                          {idx === 0 ? <Plus size={16} className="mx-auto" strokeWidth={2.8} /> : <X size={15} className="mx-auto" strokeWidth={2.8} />}
-                                        </button>
-                                        <input
-                                          disabled={productionReadOnly}
-                                          value={line}
-                                          onChange={(e) => onDraftInformationLineChange(draft.id, idx, e.target.value)}
-                                          placeholder="Information"
-                                          className="cutlist-field h-8 flex-1 rounded-[8px] border bg-transparent px-2 text-[12px]"
-                                          style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
-                                        />
-                                      </div>
-                                    ))}
-                                  </div>
-                                </div>
-                                {draftDoorMode === "door" ? (
-                                  <div className="space-y-1">
-                                    {renderDoorHingeEditor({
-                                      upValues: normalizeDoorHingeValues(draft.hingesUp),
-                                      downValues: normalizeDoorHingeValues(draft.hingesDown),
-                                      onChange: (direction, index, value) => onDraftCutlistHingeChange(draft.id, direction, index, value),
-                                      disabled: productionReadOnly,
-                                      bg: draftFieldBg,
-                                      border: draftFieldBorder,
-                                      text: draftTextColor,
-                                      rowKey: `${draft.id}_configured_door_hinges`,
-                                      rowLabel: draft.name || "Draft",
-                                      tall: true,
-                                      hingeSide: draft.hingeSide,
-                                      onHingeSideChange: (v) => updateDraftCutlistRow(draft.id, { hingeSide: v }),
-                                    })}
-                                  </div>
-                                ) : null}
-                              </div>
-                              <div className="self-stretch">
-                                {!manualCutlistUsesPlainDoorRows ? renderDoorSetupDesigner({
-                                  mode: draftDoorMode === "drawer" ? "drawer" : "door",
-                                  frontCount: normalizeDoorFrontCountValue(draft.doorFrontCount),
-                                  overallHeight: String(draft.height ?? ""),
-                                  overallWidth: String(draft.width ?? ""),
-                                  topGap: String(draft.doorTopGap ?? ""),
-                                  betweenGap: String(draft.doorBetweenGap ?? ""),
-                                  sideLeft: normalizeDoorSideValue(draft.doorSideLeft),
-                                  sideRight: normalizeDoorSideValue(draft.doorSideRight),
-                                  sideLeftGap: String(draft.doorSideLeftGap ?? ""),
-                                  sideRightGap: String(draft.doorSideRightGap ?? ""),
-                                  frontWidths: normalizeDoorFrontWidths(
-                                    draft.doorFrontWidths,
-                                    Number.parseInt(draft.doorFrontCount || "", 10) || 0,
-                                  ),
-                                  frontWidthManual: normalizeDoorFrontWidthManual(
-                                    draft.doorFrontWidthManual,
-                                    Number.parseInt(draft.doorFrontCount || "", 10) || 0,
-                                  ),
-                                  frontHeights: normalizeDoorFrontHeights(
-                                    draft.doorFrontHeights,
-                                    Number.parseInt(draft.doorFrontCount || "", 10) || 0,
-                                  ),
-                                  frontHeightManual: normalizeDoorFrontHeightManual(
-                                    draft.doorFrontHeightManual,
-                                    Number.parseInt(draft.doorFrontCount || "", 10) || 0,
-                                  ),
-                                  onTopGapChange: (value) => onDraftDoorGapChange(draft.id, "doorTopGap", value),
-                                  onBetweenGapChange: (value) => onDraftDoorGapChange(draft.id, "doorBetweenGap", value),
-                                  onSideChange: (key, value) => onDraftDoorSideChange(draft.id, key, value),
-                                  onSideGapChange: (key, value) => onDraftDoorSideGapChange(draft.id, key, value),
-                                  onFrontWidthChange: (index, value) => onDraftDoorFrontWidthChange(draft.id, index, value),
-                                  onFrontHeightChange: (index, value) => onDraftDoorFrontHeightChange(draft.id, index, value),
-                                  onFrontWidthBlur: (index) => onDraftDoorFrontWidthBlur(draft.id, index),
-                                  onFrontHeightBlur: (index) => onDraftDoorFrontHeightBlur(draft.id, index),
-                                  disabled: productionReadOnly,
-                                  textColor: draftTextColor,
-                                  borderColor: draftFieldBorder,
-                                  fieldBg: draftFieldBg,
-                                  fieldText: draftTextColor,
-                                }) : null}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      }
-                      return (
-                        <Fragment key={draft.id}>
-                          <div
-                            data-cutlist-entry-grid="production-draft"
-                            data-cutlist-entry-row={draft.id}
-                            // (Right-clicked: its menu — Duplicate, Move, Clear and more — lifting as it opens.)
-                            data-context-lift="true"
-                            onContextMenu={(e) => openEntryRowMenu(e, draft.id)}
-                            className={`relative grid gap-2 overflow-visible ${(draftIsDoor || draftIsCabinetry || isDrawerPartType(draft.partType)) && !isSubPartDraft ? "items-start" : "items-center"} ${isSubPartDraft ? "pl-[2px] pr-[8px] rounded-[16px] border" : "py-1 px-1 border-y"}`}
-                            style={{
-                              gridTemplateColumns: cutlistEntryGridTemplateFor(squeezedDrawerRowId === draft.id ? drawerBoxOpenExtraFor(draft.id) : 0),
-                              backgroundColor: draftPalette.rowBg,
-                              color: draftTextColor,
-                              borderColor: draftPalette.border,
-                              marginTop: isSubPartDraft ? 0 : undefined,
-                              alignItems: isSubPartDraft ? "center" : undefined,
-                              paddingTop: isSubPartDraft ? 2 : undefined,
-                              paddingBottom: isSubPartDraft ? 2 : undefined,
-                              ...(isSubPartDraft
-                                ? {}
-                                : {
-                                    ...roundedRowStyle,
-                                    // (6px: the X — 2px wider than its column, either side — 5px from the end, as from the
-                                    // top and bottom.)
-                                    paddingLeft: isCutlistRoomsPanelShown ? 6 : undefined,
-                                    paddingRight: isCutlistRoomsPanelShown ? 12 : undefined,
-                                  }),
-                            }}
-                          >
-                          <div className="flex flex-col items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={productionReadOnly}
-                              onClick={() => removeDraftCutlistRow(draft.id)}
-                              onDoubleClick={() => removeDraftCutlistRow(draft.id, true)}
-                              title="Delete row (double-click to force delete a filled-in row)"
-                              // (Round, with the glass shine — red; the rows' + buttons green.)
-                              className={`glass-shine rounded-full border font-semibold text-white hover:brightness-95 disabled:opacity-55 ${isSubPartDraft ? "h-6 w-6 text-[9px]" : "h-8 w-8 text-[11px]"}`}
-                              style={glassShineStyle("var(--danger)")}
-                            >
-                              <X size={isSubPartDraft ? 11 : 15} className="mx-auto" strokeWidth={2.8} />
-                            </button>
-                            {!isSubPartDraft && (isCabinetryPartType(draft.partType) || isDrawerPartType(draft.partType)) && (
-                              <button
-                                type="button"
-                                disabled={productionReadOnly}
-                                onClick={(e) => {
-                                  subPartTypePickerModalOriginElRef.current = e.currentTarget;
-                                  setSubPartTypePickerOrigin(captureGlassModalOrigin(e));
-                                  setSubPartTypePickerMainRowId(draft.id);
-                                }}
-                                className="glass-shine inline-flex h-8 w-8 items-center justify-center rounded-full border font-semibold text-white hover:brightness-95 disabled:opacity-55"
-                                style={glassShineStyle("#16A34A")}
-                                title="Add sub part"
-                                aria-label="Add sub part"
-                              >
-                                {/* (Bigger than the X's 15: a + of the same size looks the smaller of the two.) */}
-                                <Plus size={19} className="mx-auto" strokeWidth={2.8} />
-                              </button>
-                            )}
-                          </div>
-                          <div ref={registerCutlistWarnCellRef(draft.id, "board")} className="relative z-[120] pointer-events-auto" style={{ ...cutlistEntryCellStyle("board"), ...subCellCenterStyle }}>
-                            {isFrontBankRow ? (() => {
-                              const boardManualArr = normalizeDoorFrontBoardManual(draft.doorFrontBoardManual, frontBankCount);
-                              const boardValuesArr = normalizeDoorFrontBoards(draft.doorFrontBoards, frontBankCount);
-                              return renderFrontFieldStack(
-                                frontBankCount,
-                                boardManualArr,
-                                "Linked board — untick to give this front its own board",
-                                (index, linked) => onDraftFrontBoardLinkToggle(draft.id, index, linked),
-                                (index) => (
-                                  <BoardPillDropdown
-                                    value={boardManualArr[index] ? boardValuesArr[index] : boardValuesArr[index] || draft.board}
-                                    options={cutlistBoardOptions}
-                                    disabled={productionReadOnly}
-                                    bg={draftFieldBg}
-                                    border={draftFieldBorder}
-                                    text={draftTextColor}
-                                    size="compact"
-                                    className={isSubPartDraft ? "!h-6 !text-[10px]" : "!h-8 !text-[11px]"}
-                                    reserveRightIcon
-                                    getSize={boardSizeFor}
-                                    getLabel={boardDisplayLabel}
-                                    onChange={(next) => onDraftFrontBoardChange(draft.id, index, next)}
-                                  />
-                                ),
-                                undefined,
-                                isSubPartDraft,
-                              );
-                            })() : (
-                              <BoardPillDropdown
-                                value={draft.board}
-                                options={cutlistBoardOptions}
-                                disabled={productionReadOnly}
-                                title={boardWarn || undefined}
-                                size={isSubPartDraft ? "compact" : "default"}
-                                className={warningClassForCell(draft.id, "board")}
-                                bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
-                                border={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
-                                text={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).color ?? draftTextColor}
-                                getSize={boardSizeFor}
-                                getLabel={boardDisplayLabel}
-                                onChange={(next) => onDraftBoardChange(draft.id, next)}
-                              />
-                            )}
-                            {draftIsCabinetry ? (
-                              <div className="mt-1 inline-flex w-max max-w-none items-center gap-1">
-                                <CabinetryKindToggle
-                                  value={draft.cabinetryKind || "base"}
-                                  disabled={productionReadOnly}
-                                  size={isSubPartDraft ? "compact" : "default"}
-                                  onChange={(next) => updateDraftCutlistRow(draft.id, cabinetryKindChangePatch(draft, next))}
-                                />
-                                {(draft.cabinetryKind || "base") === "base" ? (
-                                  <label className="ml-1 inline-flex items-center gap-1" title="Force a full Top instead of Rails on this Base cabinet">
-                                    <input
-                                      type="checkbox"
-                                      disabled={productionReadOnly}
-                                      checked={Boolean(draft.cabinetryFullTop)}
-                                      onChange={(e) => updateDraftCutlistRow(draft.id, { cabinetryFullTop: e.target.checked })}
-                                      className="h-3.5 w-3.5"
-                                    />
-                                    <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Full Top</span>
-                                  </label>
-                                ) : null}
-                                <div className={`${isSubPartDraft ? "h-6" : "h-8"} mx-1 w-px shrink-0`} style={{ backgroundColor: draftFieldBorder }} />
-                                <div className="flex items-center gap-1">
-                                  <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Fixed Shelf</span>
-                                  <input inputMode="numeric"
-                                    disabled={productionReadOnly}
-                                    title="Fixed Shelf"
-                                    value={draft.fixedShelf ?? ""}
-                                    onChange={(e) => updateDraftCutlistRow(draft.id, { fixedShelf: wholeMathText(e.target.value) })}
-                                    className={`cutlist-field ${isSubPartDraft ? "h-6" : "h-8"} w-[36px] rounded-[7px] border bg-transparent px-1 text-center text-[11px]`}
-                                    style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
-                                  />
-                                  {hasShelfQuantity(draft.fixedShelf) && (
-                                    <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Drilled</span>
-                                  )}
-                                  {hasShelfQuantity(draft.fixedShelf) && (
-                                    <div className="w-[112px] shrink-0">
-                                      <BoardPillDropdown
-                                        value={normalizeDrillingValue(draft.fixedShelfDrilling)}
-                                        options={drillingOptionsForShelfQuantity(draft.fixedShelf)}
-                                        hideBlankOption
-                                        disabled={productionReadOnly}
-                                        bg={draftFieldBg}
-                                        border={draftFieldBorder}
-                                        text={draftTextColor}
-                                        // (The size of the Entry's other dropdowns; a sub part's row, its smaller one.)
-                                        size={isSubPartDraft ? "compact" : "default"}
-                                        className={isSubPartDraft ? "!h-6 !rounded-[7px] !text-[11px]" : undefined}
-                                        getSize={() => ""}
-                                        getLabel={(v) => v}
-                                        onChange={(v) => updateDraftCutlistRow(draft.id, { fixedShelfDrilling: normalizeDrillingValue(v) })}
-                                      />
-                                    </div>
-                                  )}
-                                </div>
-                                <div className={`${isSubPartDraft ? "h-6" : "h-8"} mx-1 w-px shrink-0`} style={{ backgroundColor: draftFieldBorder }} />
-                                <div className="flex items-center gap-1">
-                                  <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Adj Shelf</span>
-                                  <input inputMode="numeric"
-                                    disabled={productionReadOnly}
-                                    title="Adjustable Shelf"
-                                    value={draft.adjustableShelf ?? ""}
-                                    onChange={(e) => updateDraftCutlistRow(draft.id, { adjustableShelf: wholeMathText(e.target.value) })}
-                                    className={`cutlist-field ${isSubPartDraft ? "h-6" : "h-8"} w-[36px] rounded-[7px] border bg-transparent px-1 text-center text-[11px]`}
-                                    style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
-                                  />
-                                  {hasShelfQuantity(draft.adjustableShelf) && (
-                                    <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Drilled</span>
-                                  )}
-                                  {hasShelfQuantity(draft.adjustableShelf) && (
-                                    <div className="w-[112px] shrink-0">
-                                      <BoardPillDropdown
-                                        value={normalizeDrillingValue(draft.adjustableShelfDrilling)}
-                                        options={drillingOptionsForShelfQuantity(draft.adjustableShelf)}
-                                        hideBlankOption
-                                        disabled={productionReadOnly}
-                                        bg={draftFieldBg}
-                                        border={draftFieldBorder}
-                                        text={draftTextColor}
-                                        // (The size of the Entry's other dropdowns; a sub part's row, its smaller one.)
-                                        size={isSubPartDraft ? "compact" : "default"}
-                                        className={isSubPartDraft ? "!h-6 !rounded-[7px] !text-[11px]" : undefined}
-                                        getSize={() => ""}
-                                        getLabel={(v) => v}
-                                        onChange={(v) => updateDraftCutlistRow(draft.id, { adjustableShelfDrilling: normalizeDrillingValue(v) })}
-                                      />
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            ) : null}
-                          </div>
-                          <div
-                            ref={registerCutlistWarnCellRef(draft.id, "name")}
-                            className="relative z-[20] grid gap-[4px] overflow-visible"
-                            style={{ ...cutlistEntryCellStyle("name"), ...subCellCenterStyle }}
-                          >
-                            {isFrontBankRow ? (() => {
-                              const nameManualArr = normalizeDoorFrontManualArray(draft.doorFrontNameManual, frontBankCount);
-                              const nameValuesArr = normalizeDoorFrontTextArray(draft.doorFrontNames, frontBankCount);
-                              return renderFrontFieldStack(
-                                frontBankCount,
-                                nameManualArr,
-                                "Linked name — untick to give this front its own name",
-                                (index, linked) => onDraftFrontNameLinkToggle(draft.id, index, linked),
-                                (index) => (
-                                  <PartNameSuggestionInput
-                                    disabled={productionReadOnly}
-                                    value={nameManualArr[index] ? nameValuesArr[index] : nameValuesArr[index] || draft.name}
-                                    placeholder={nameManualArr[index] ? draft.name : undefined}
-                                    options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
-                                                matchPartType={draft.partType}
-                                    onChange={(next) => onDraftFrontNameChange(draft.id, index, next)}
-                                    className={`${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} rounded-[6px] border bg-transparent px-1 pr-5 cs-frontbank-ghost`}
-                                    style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
-                                  />
-                                ),
-                                undefined,
-                                isSubPartDraft,
-                              );
-                            })() : (
-                              <PartNameSuggestionInput
-                                disabled={productionReadOnly}
-                                title={nameWarn || undefined}
-                                value={draft.name}
-                                options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
-                                                matchPartType={draft.partType}
-                                onChange={(next) => updateDraftCutlistRow(draft.id, { name: next })}
-                                className={`${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} rounded-[8px] border bg-transparent px-2 ${warningClassForCell(draft.id, "name")}`}
-                                style={warningStyleForCell(draft.id, "name", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
-                              />
-                            )}
-                            {draftIsDoor
-                              && !manualCutlistUsesPlainDoorRows
-                              ? renderDoorModeConfigurator({
-                                  mode: draftDoorMode,
-                                  frontCount: normalizeDoorFrontCountValue(draft.doorFrontCount),
-                                  onModeChange: (mode) => onDraftDoorModeChange(draft.id, mode),
-                                  onFrontCountChange: (count) => onDraftDoorFrontCountChange(draft.id, count),
-                                  disabled: productionReadOnly,
-                                  textColor: draftTextColor,
-                                  borderColor: draftFieldBorder,
-                                  fieldBg: draftFieldBg,
-                                  fieldText: draftTextColor,
-                                })
-                              : null}
-                            {draftIsDoor && draftDoorMode !== "manual" && !manualCutlistUsesPlainDoorRows
-                              ? (
-                                <div style={cutlistEntryCellStyle("information", 2)}>
-                                  {!manualCutlistUsesPlainDoorRows ? renderDoorSetupDesigner({
-                                    mode: draftDoorMode === "drawer" ? "drawer" : "door",
-                                    frontCount: normalizeDoorFrontCountValue(draft.doorFrontCount),
-                                    overallHeight: String(draft.height ?? ""),
-                                    overallWidth: String(draft.width ?? ""),
-                                    topGap: String(draft.doorTopGap ?? ""),
-                                    betweenGap: String(draft.doorBetweenGap ?? ""),
-                                    sideLeft: normalizeDoorSideValue(draft.doorSideLeft),
-                                    sideRight: normalizeDoorSideValue(draft.doorSideRight),
-                                    sideLeftGap: String(draft.doorSideLeftGap ?? ""),
-                                    sideRightGap: String(draft.doorSideRightGap ?? ""),
-                                    frontWidths: normalizeDoorFrontWidths(
-                                      draft.doorFrontWidths,
-                                      Number.parseInt(draft.doorFrontCount || "", 10) || 0,
-                                    ),
-                                    frontWidthManual: normalizeDoorFrontWidthManual(
-                                      draft.doorFrontWidthManual,
-                                      Number.parseInt(draft.doorFrontCount || "", 10) || 0,
-                                    ),
-                                    frontHeights: normalizeDoorFrontHeights(
-                                      draft.doorFrontHeights,
-                                      Number.parseInt(draft.doorFrontCount || "", 10) || 0,
-                                    ),
-                                    frontHeightManual: normalizeDoorFrontHeightManual(
-                                      draft.doorFrontHeightManual,
-                                      Number.parseInt(draft.doorFrontCount || "", 10) || 0,
-                                    ),
-                                    onTopGapChange: (value) => onDraftDoorGapChange(draft.id, "doorTopGap", value),
-                                    onBetweenGapChange: (value) => onDraftDoorGapChange(draft.id, "doorBetweenGap", value),
-                                    onSideChange: (key, value) => onDraftDoorSideChange(draft.id, key, value),
-                                    onSideGapChange: (key, value) => onDraftDoorSideGapChange(draft.id, key, value),
-                                    onFrontWidthChange: (index, value) => onDraftDoorFrontWidthChange(draft.id, index, value),
-                                    onFrontHeightChange: (index, value) => onDraftDoorFrontHeightChange(draft.id, index, value),
-                                    onFrontWidthBlur: (index) => onDraftDoorFrontWidthBlur(draft.id, index),
-                                    onFrontHeightBlur: (index) => onDraftDoorFrontHeightBlur(draft.id, index),
-                                    disabled: productionReadOnly,
-                                    textColor: draftTextColor,
-                                    borderColor: draftFieldBorder,
-                                    fieldBg: draftFieldBg,
-                                    fieldText: draftTextColor,
-                                  }) : null}
-                                </div>
-                              )
-                              : null}
-                                {draftIsDoor && draftDoorMode !== "drawer" && !isSubPartDraft ? (
-                                <div className="relative h-[42px] w-0 overflow-visible">
-                                <div className="pointer-events-auto absolute left-0 top-0">
-                                  {renderDoorHingeEditor({
-                                  inline: true,
-                                  partName: draft.name,
-                                  doorHeight: String(draft.height ?? ""),
-                                  doorWidth: String(draft.width ?? ""),
-                                    upValues: normalizeDoorHingeValues(draft.hingesUp),
-                                    downValues: normalizeDoorHingeValues(draft.hingesDown),
-                                  onChange: (direction, index, value) => onDraftCutlistHingeChange(draft.id, direction, index, value),
-                                  disabled: productionReadOnly,
-                                  bg: draftFieldBg,
-                                  border: draftFieldBorder,
-                                  text: draftTextColor,
-                                  rowKey: draft.id,
-                                  rowLabel: cutlistRowLabelFor(draft, "Entry"),
-                                  maxValue: maxDoorHingeValueForRowLike(draft),
-                                  hingeSide: draft.hingeSide,
-                                  onHingeSideChange: (v) => updateDraftCutlistRow(draft.id, { hingeSide: v }),
-                                })}
-                              </div>
-                            </div>
-                            ) : null}
-                          </div>
-                          {/* (A Custom piece's Height and Width: its shape's outer size — not typed.) */}
-                          {draftShape ? (
-                            <input ref={registerCutlistWarnCellRef(draft.id, "height")} value={draft.height} readOnly tabIndex={-1} title="Set by the shape — Edit shape to change it" className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full cursor-default rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("height"), marginLeft: isSubPartDraft ? -4 : undefined }} />
-                          ) : isDrawerPartType(draft.partType) ? (
-                            <div ref={registerCutlistWarnCellRef(draft.id, "height")} style={{ ...cutlistEntryCellStyle("height"), display: "flex", alignItems: "center", marginLeft: isSubPartDraft ? -4 : undefined, width: isSubPartDraft ? "100%" : undefined }}>
-                            <DrawerHeightDropdown
-                              value={String(draft.height || "")}
-                              options={drawerHeightLetterOptionsForRoom(draft.room)}
-                              optionValues={drawerBreakdownForRoom(draft.room).letterValueMap}
-                              disabled={productionReadOnly}
-                              title={heightWarn || undefined}
-                              compact={isSubPartDraft}
-                              className={warningClassForCell(draft.id, "height")}
-                              bg={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
-                              border={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
-                              text={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).color ?? draftTextColor}
-                              onAdd={(token) => addDraftDrawerHeightToken(draft.id, token)}
-                              onRemove={(token) => removeDraftDrawerHeightToken(draft.id, token)}
-                            />
-                            </div>
-                          ) : isFrontBankRow && draftDoorMode === "drawer" ? (
-                            (() => {
-                              const frontHeights = normalizeDoorFrontHeights(draft.doorFrontHeights, frontBankCount);
-                              const frontHeightManual = normalizeDoorFrontHeightManual(draft.doorFrontHeightManual, frontBankCount);
-                              const seamCount = Math.max(0, frontBankCount - 1);
-                              const frontBetweenGaps = resolveDrawerBankBetweenGaps(draft, seamCount);
-                              const resolvedFrontHeights = resolveDrawerBankFrontHeights(
-                                frontHeights,
-                                String(frontBankHeightSource ?? ""),
-                                frontBankTopGapValue,
-                                frontBetweenGaps,
-                                frontHeightManual,
-                              ).heights;
-                              return (
-                                <div ref={registerCutlistWarnCellRef(draft.id, "height")} style={cutlistEntryCellStyle("height")}>
-                                  {renderFrontSplitStack({
-                                    count: frontBankCount,
-                                    values: frontHeights,
-                                    resolvedValues: resolvedFrontHeights,
-                          manual: frontHeightManual,
-                                    topGapValue: frontBankTopGapValue,
-                                    betweenGaps: frontBetweenGaps,
-                                    hasTopGapLabel: frontBankHasTopGapLabel,
-                                    hasBetweenGapLabel: frontBankHasBetweenGapLabel,
-                                    onValueChange: (index, value) => onDraftDoorFrontHeightChange(draft.id, index, value),
-                                    onValueBlur: (index) => onDraftDoorFrontHeightBlur(draft.id, index),
-                                    onTopGapChange: (next) => onDraftDoorGapChange(draft.id, "doorTopGap", next),
-                                    onBetweenGapChange: (index, next) => onDraftFrontBetweenGapChange(draft.id, index, next),
-                                    topGapTitle: "Below bench to top of door/drawer — editing this stops it following the settings default",
-                                    betweenGapTitle: "Horizontal gap between drawers — editing this stops it following the settings default",
-                                    fieldLabel: "height",
-                                    fieldBg: draftFieldBg,
-                                    fieldBorder: draftFieldBorder,
-                                    fieldText: draftTextColor,
-                                    gapKey: draft.id,
-                                    compact: isSubPartDraft,
-                                    grainValue: draft.grainValue,
-                                    grainCandidates: draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined,
-                                  })}
-                                </div>
-                              );
-                            })()
-                          ) : isFrontBankRow ? (
-                            (() => {
-                              const heightManualArr = normalizeDoorFrontHeightManual(draft.doorFrontHeightManual, frontBankCount);
-                              const heightValuesArr = normalizeDoorFrontHeights(draft.doorFrontHeights, frontBankCount);
-                              return (
-                                <div ref={registerCutlistWarnCellRef(draft.id, "height")} style={cutlistEntryCellStyle("height")}>
-                                  {renderFrontFieldStack(
-                                    frontBankCount,
-                                    heightManualArr,
-                                    "Linked height — untick to give this front its own height",
-                                    (index, linked) => onDraftFrontHeightLinkToggle(draft.id, index, linked),
-                                    (index) => {
-                                      const frontHeightValue = heightManualArr[index] ? heightValuesArr[index] : heightValuesArr[index] || draft.height;
-                                      return (
-                                      <input
-                                        disabled={productionReadOnly}
-                                        inputMode="decimal"
-                                        title={`Front ${index + 1} height`}
-                                        value={frontHeightValue}
-                                        placeholder={heightManualArr[index] ? draft.height : undefined}
-                                        onChange={(e) => onDraftFrontHeightChange(draft.id, index, e.target.value)}
-                                        className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost`}
-                                        style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor, ...(grainAxisSelected(String(draft.grainValue ?? ""), "height", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
-                                      />
-                                      );
-                                    },
-                                  )}
-                                </div>
-                              );
-                            })()
-                          ) : (
-                            <input ref={registerCutlistWarnCellRef(draft.id, "height")} disabled={productionReadOnly} inputMode="decimal" title={heightWarn || undefined} value={draft.height} onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("height"), marginLeft: isSubPartDraft ? -4 : undefined }} />
-                          )}
-                          <div ref={registerCutlistWarnCellRef(draft.id, "width")} style={{ ...cutlistEntryCellStyle("width"), ...subCellCenterStyle }}>
-                            {draftShape ? (
-                              <input value={draft.width} readOnly tabIndex={-1} title="Set by the shape — Edit shape to change it" className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full cursor-default rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
-                            ) : isFrontBankRow && draftDoorMode === "door" ? (() => {
-                              const frontWidths = normalizeDoorFrontWidths(draft.doorFrontWidths, frontBankCount);
-                              const frontWidthManual = normalizeDoorFrontWidthManual(draft.doorFrontWidthManual, frontBankCount);
-                              const seamCount = Math.max(0, frontBankCount - 1);
-                              const frontBetweenGaps = resolveDrawerBankBetweenGaps(draft, seamCount);
-                              const resolvedFrontWidths = resolveDrawerBankFrontHeights(
-                                frontWidths,
-                                String(draft.width ?? ""),
-                                "0",
-                                frontBetweenGaps,
-                                frontWidthManual,
-                              ).heights;
-                              return renderFrontSplitStack({
-                                count: frontBankCount,
-                                values: frontWidths,
-                                resolvedValues: resolvedFrontWidths,
-                        manual: frontWidthManual,
-                                topGapValue: "0",
-                                betweenGaps: frontBetweenGaps,
-                                hasTopGapLabel: false,
-                                hasBetweenGapLabel: frontBankHasBetweenGapLabel,
-                                onValueChange: (index, value) => onDraftFrontWidthSplitChange(draft.id, index, value),
-                                onValueBlur: (index) => onDraftFrontWidthSplitBlur(draft.id, index),
-                                onTopGapChange: () => {},
-                                onBetweenGapChange: (index, next) => onDraftFrontBetweenGapChange(draft.id, index, next),
-                                topGapTitle: "",
-                                betweenGapTitle: "Vertical gap between doors — editing this stops it following the settings default",
-                                fieldLabel: "width",
-                                fieldBg: draftFieldBg,
-                                fieldBorder: draftFieldBorder,
-                                fieldText: draftTextColor,
-                                gapKey: `${draft.id}:w`,
-                                compact: isSubPartDraft,
-                                grainValue: draft.grainValue,
-                                grainCandidates: draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined,
-                              });
-                            })() : isFrontBankRow ? (() => {
-                              const widthManualArr = normalizeDoorFrontWidthManual(draft.doorFrontWidthManual, frontBankCount);
-                              const widthValuesArr = normalizeDoorFrontWidths(draft.doorFrontWidths, frontBankCount);
-                              return renderFrontFieldStack(
-                                frontBankCount,
-                                widthManualArr,
-                                "Linked width — untick to give this front its own width",
-                                (index, linked) => onDraftFrontWidthLinkToggle(draft.id, index, linked),
-                                (index) => {
-                                  const frontWidthValue = widthManualArr[index] ? widthValuesArr[index] : widthValuesArr[index] || draft.width;
-                                  return (
-                                  <input
-                                    disabled={productionReadOnly}
-                                    inputMode="decimal"
-                                    title={`Front ${index + 1} width`}
-                                    value={frontWidthValue}
-                                    placeholder={widthManualArr[index] ? draft.width : undefined}
-                                    onChange={(e) => onDraftFrontWidthChange(draft.id, index, e.target.value)}
-                                    className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost`}
-                                    style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor, ...(grainAxisSelected(String(draft.grainValue ?? ""), "width", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
-                                  />
-                                  );
-                                },
-                                undefined,
-                                isSubPartDraft,
-                              );
-                            })() : (
-                              <input disabled={productionReadOnly} inputMode="decimal" title={widthWarn || undefined} value={draft.width} onChange={(e) => onDraftDoorOverallWidthChange(draft.id, e.target.value)} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
-                            )}
-                          </div>
-                          <div ref={registerCutlistWarnCellRef(draft.id, "depth")} style={{ ...cutlistEntryCellStyle("depth"), ...subCellCenterStyle }}>
-                            {draftShape ? (
-                              // (A Custom piece's Depth: set by the shape — a custom cabinet's; a flat piece's blank.)
-                              <input
-                                value={cutlistShapeRowDepth(draft, draftShape)}
-                                readOnly
-                                tabIndex={-1}
-                                title="Set by the shape — Edit shape to change it"
-                                className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full cursor-default rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "depth")}`}
-                                style={{
-                                  ...warningStyleForCell(draft.id, "depth", { backgroundColor: "transparent", borderColor: draftFieldBorder, color: draftTextColor }),
-                                  ...(cutlistShapeRowDepth(draft, draftShape) && draftDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}),
-                                }}
-                              />
-                            ) : isFrontBankRow || draftIsDoor ? null : isDrawerPartType(draft.partType) && drawerDepthKeys(draft).length > 0 ? (
-                              // (Drawers: a depth for each.)
-                              renderDrawerDepthBoxes(
-                                draft,
-                                drawerKeysInHeightOrder(draft),
-                                `${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "depth")}`,
-                                { ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) },
-                                // (Its column's own width — cutlistEntryGridTemplateFor.)
-                                70,
-                              )
-                            ) : (
-                              <input disabled={productionReadOnly} inputMode="decimal" title={depthWarn || undefined} value={draft.depth} onChange={(e) => updateDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "depth")}`} style={{ ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
-                            )}
-                          </div>
-                          <div ref={registerCutlistWarnCellRef(draft.id, "quantity")} style={{ ...cutlistEntryCellStyle("quantity"), ...subCellCenterStyle }}>
-                            {isFrontBankRow ? (() => {
-                              const quantityManualArr = normalizeDoorFrontManualArray(draft.doorFrontQuantityManual, frontBankCount);
-                              const quantityValuesArr = normalizeDoorFrontTextArray(draft.doorFrontQuantities, frontBankCount);
-                              return renderFrontFieldStack(
-                                frontBankCount,
-                                quantityManualArr,
-                                "Linked quantity — untick to give this front its own quantity",
-                                (index, linked) => onDraftFrontQuantityLinkToggle(draft.id, index, linked),
-                                (index) => (
-                                  <input
-                                    disabled={productionReadOnly}
-                                    inputMode="numeric"
-                                    pattern="[0-9]*"
-                                    title={`Front ${index + 1} quantity`}
-                                    value={quantityManualArr[index] ? quantityValuesArr[index] : quantityValuesArr[index] || draft.quantity}
-                                    placeholder={quantityManualArr[index] ? draft.quantity : undefined}
-                                    onChange={(e) => onDraftFrontQuantityChange(draft.id, index, e.target.value)}
-                                    className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost`}
-                                    style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
-                                  />
-                                ),
-                                undefined,
-                                isSubPartDraft,
-                              );
-                            })() : (
-                              <input disabled={productionReadOnly || (isDrawerPartType(draft.partType) && !draftIsDoor)} inputMode="numeric" pattern="[0-9]*" title={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`} style={warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })} />
-                            )}
-                          </div>
-                          {draftShape ? (
-                            <>
-                            {/* (A Custom piece: its Clashing just how much of it's banded; under the row, what it is, Edit and its drawing.) */}
-                            <div style={{ ...cutlistEntryCellStyle("clashing", 3), ...subCellCenterStyle }}>
-                              <span className="block w-full truncate text-center text-[12px]" style={{ color: draftTextColor }} title="Clashing — set on the shape">
-                                {cutlistRowBandedLengthText(draft, draftShape)}
-                              </span>
-                            </div>
-                            {renderCustomEntrySecondRow({
-                              shape: draftShape,
-                              board: draft.board,
-                              color,
-                              readOnly: productionReadOnly,
-                              compact: isSubPartDraft,
-                              // (4px under the first row — the row's 8px gap less 4 — as a Cabinetry row's + sits under its X.)
-                              style: { order: 100000, gridColumn: "2 / -1", marginTop: -4, ...(isSubPartDraft ? { marginLeft: -4 } : {}) },
-                              onEdit: (e) => openCutlistShapeEditor(e, { mode: "draft", rowId: draft.id }),
-                              extra: isCabinetShape(draftShape)
-                                ? renderCustomCabinetDraftFields(draft, draftShape, { readOnly: productionReadOnly, textColor: draftTextColor, fieldBg: draftFieldBg, fieldBorder: draftFieldBorder, compact: isSubPartDraft, onPatch: (patch) => updateDraftCutlistRow(draft.id, patch) })
-                                : null,
-                            })}
-                            </>
-                          ) : draftIsCabinetry ? (
-                            <div style={{ ...cutlistEntryCellStyle("clashing", 3), ...subCellCenterStyle }}>
-                              <BoardPillDropdown
-                                value={draft.cabinetryClashBottom || ""}
-                                options={CLASH_BOTTOM_OPTIONS}
-                                disabled={productionReadOnly}
-                                bg={draftFieldBg}
-                                border={draftFieldBorder}
-                                text={draftTextColor}
-                                size={isSubPartDraft ? "compact" : "default"}
-                                getSize={() => ""}
-                                getLabel={(v) => v}
-                                onChange={(v) => {
-                                  updateDraftCutlistRow(draft.id, { cabinetryClashBottom: v, cabinetryClashBottomManual: Boolean(v) });
-                                }}
-                              />
-                            </div>
-                          ) : (
-                            <>
-                              <div className="flex items-center justify-center" style={{ ...cutlistEntrySubCellStyle("clashing", 0), ...subCellCenterStyle }}>
-                                {renderDraftPieceEdges(draft, "production", isSubPartDraft ? 20 : 24)}
-                              </div>
-                              <div style={{ ...cutlistEntrySubCellStyle("clashing", 1), ...subCellCenterStyle }}>
-                                <BoardPillDropdown
-                                  value={draft.clashLeft ?? ""}
-                                  options={CLASH_LEFT_OPTIONS}
-                                  disabled={productionReadOnly || isDrawerPartType(draft.partType)}
-                                  bg={draftFieldBg}
-                                  border={draftFieldBorder}
-                                  text={draftTextColor}
-                                  size={isSubPartDraft ? "compact" : "default"}
-                                  getSize={() => ""}
-                                  getLabel={(v) => v}
-                                  onChange={(v) => updateDraftCutlistRow(draft.id, { clashLeft: v })}
-                                />
-                              </div>
-                              <div style={{ ...cutlistEntrySubCellStyle("clashing", 2), ...subCellCenterStyle }}>
-                                <BoardPillDropdown
-                                  value={draft.clashRight ?? ""}
-                                  options={CLASH_RIGHT_OPTIONS}
-                                  disabled={productionReadOnly || isDrawerPartType(draft.partType)}
-                                  bg={draftFieldBg}
-                                  border={draftFieldBorder}
-                                  text={draftTextColor}
-                                  size={isSubPartDraft ? "compact" : "default"}
-                                  getSize={() => ""}
-                                  getLabel={(v) => v}
-                                  onChange={(v) => updateDraftCutlistRow(draft.id, { clashRight: v })}
-                                />
-                              </div>
-                            </>
-                          )}
-                          <div className="grid gap-1" style={{ ...cutlistEntryCellStyle("information"), ...(isSubPartDraft ? { alignItems: "center", marginLeft: -4, width: "100%" } : null) }}>
-                            {informationLinesFromValue(draft.information).map((line, idx) => (
-                              <div key={`${draft.id}_info_${idx}`} className="flex items-center gap-[3px]">
-                                <button
-                                  type="button"
-                                  disabled={productionReadOnly}
-                                  onClick={() => (idx === 0 ? onDraftAddInformationLine(draft.id) : onDraftRemoveInformationLine(draft.id, idx))}
-                                  className={`glass-shine inline-flex items-center justify-center rounded-full border font-semibold text-white hover:brightness-95 disabled:opacity-55 ${isSubPartDraft ? "h-6 w-6" : "h-7 w-7"} ${idx === 0 ? "text-[20px] leading-none" : "text-[11px]"}`}
-                                  style={glassShineStyle(idx === 0 ? "#16A34A" : "var(--danger)")}
-                                >
-                                  {idx === 0 ? (
-                                    <Plus size={isSubPartDraft ? 13 : 16} className="mx-auto" strokeWidth={2.8} />
-                                  ) : (
-                                    <X size={isSubPartDraft ? 12 : 15} className="mx-auto" strokeWidth={2.8} />
-                                  )}
-                                </button>
-                                <input
-                                  disabled={productionReadOnly}
-                                  value={line}
-                                  onChange={(e) => onDraftInformationLineChange(draft.id, idx, e.target.value)}
-                                  placeholder="Information"
-                                  className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} flex-1 rounded-[8px] border bg-transparent px-2`}
-                                  style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
-                                />
-                              </div>
-                            ))}
-                          </div>
-                          {showCutlistGrainColumn && (
-                            draftBoardAllowsGrain ? (
-                              <div style={{ ...cutlistEntryCellStyle("grain"), ...subCellCenterStyle }}>
-                                <GrainDimensionToggle
-                                  value={String(draft.grainValue ?? "")}
-                                  options={grainDimensionChoicesForRow(draft)}
-                                  disabled={productionReadOnly}
-                                  size={isSubPartDraft ? "compact" : "default"}
-                                  onChange={(v) => applyDraftRowGrainValue(draft, v)}
-                                />
-                              </div>
-                            ) : (
-                              <div style={cutlistEntryCellStyle("grain")} />
-                            )
-                          )}
-                        </div>
-                        </Fragment>
-                      );
-                        });
-                        if (rowGroup.subs.length === 0) {
-                          return <Fragment key={rowGroup.main.id}>{groupInner}</Fragment>;
-                        }
-                        const mainColor = partTypeColors[rowGroup.main.partType] ?? "#CBD5E1";
-                        return (
-                          <div
-                            key={rowGroup.main.id}
-                            className="overflow-hidden"
-                            style={{
-                              // (Its sub-parts in a deeper wash of the main row's part type, round them; its border round the
-                              // lot, following its round corners.)
-                              backgroundColor: cutlistTablePalette(mainColor).subRowBg,
-                              borderStyle: "solid",
-                              borderColor: cutlistTablePalette(mainColor).border,
-                              borderWidth: isCutlistRoomsPanelShown ? 1 : "1px 0",
-                              marginLeft: isCutlistRoomsPanelShown ? 12 : 0,
-                              marginRight: isCutlistRoomsPanelShown ? 12 : 0,
-                              borderRadius: isCutlistRoomsPanelShown ? 22 : 0,
-                              transition: cutlistRoomsShapeTransition(["margin", "border-radius"]),
-                            }}
-                          >
-                            {groupInner[0]}
-                            {/* Left padding is 5px here (matching the right side) — up from the 1px
-                                that used to keep Board/Name/Height/etc lined up with the main row's
-                                header columns. Since this whole wrapper is OUTSIDE the row's own grid
-                                (not just its padding), margin-ing the row itself would move its entire
-                                bordered box — including the border the user is measuring "the gap"
-                                against — right back to where it started, undoing this. Instead, every
-                                field cell EXCEPT the X (delete) button gets its own -4px marginLeft
-                                (subCellCenterStyle, plus the Height/Information cells that don't use
-                                it) to cancel the 4px this padding adds versus the old 1px — so those
-                                fields land at the exact same absolute position as before, and only the
-                                X button (uncompensated) visibly moves into the bigger gap. Top/bottom
-                                padding (5px each) is a plain visible gap, split evenly so the sub
-                                row's own box sits centered instead of flush against one edge.
-                                flex-col + gap-1 puts a small gap between each sub row. */}
-                            <div
-                              className="flex flex-col gap-1 pl-[5px] pr-[5px] pt-[5px] pb-[5px]"
-                              style={{
-                                // (In by the same 2px / 8px more as the row's ends.)
-                                paddingLeft: isCutlistRoomsPanelShown ? 7 : undefined,
-                                paddingRight: isCutlistRoomsPanelShown ? 13 : undefined,
-                                transition: cutlistRoomsShapeTransition(["padding"]),
-                              }}
-                            >
-                              {groupInner.slice(1)}
-                            </div>
-                          </div>
-                        );
-                      })}
+                      {visibleCutlistDraftRowGroups.map((rowGroup) => renderProductionEntryRowGroup(rowGroup))}
                   </div>
                   )}
                   {/* Add to Cutlist: at the bottom of the entry, with a row in it to add. Beside the Rooms column (out): a
@@ -56685,7 +56587,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                           className={`px-2 py-[3px] align-middle ${alignClass}`}
                                           style={{ ...cutlistListColumnStyle("depth"), color: groupTextColor }}
                                         >
-                                          {renderDrawerDepthLines(row, drawerKeysInHeightOrder(row), groupTextColor, false)}
+                                          {renderDrawerDepthLines(row, drawerKeysInHeightOrder(row), groupTextColor)}
                                         </td>
                                       );
                                     }
@@ -57031,7 +56933,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                         ? renderDoorHingeDisplay(
                                             normalizeDoorHingeValues(row.hingesUp),
                                             normalizeDoorHingeValues(row.hingesDown),
-                                            row.hingeSide, row.height, row.width, row.name,
+                                            row.hingeSide, row.height, row.width, row.name, row.id,
                                           )
                                         : renderDoorHingeInteractive(row)}
                                     </td>
@@ -57366,256 +57268,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
               )
             : null}
           {remedialsModalPortal}
-          {shouldRenderSubPartTypePickerModal && typeof document !== "undefined"
-            ? createPortal(
-                (() => {
-                  const closeSubPartTypePicker = () => setSubPartTypePickerMainRowId("");
-                  // Don't offer the main row's own part type as a sub-part choice — a row can't
-                  // meaningfully have a sub-part of the exact same type as itself.
-                  const pickerMainRow = cutlistDraftRows.find((row) => row.id === subPartTypePickerMainRowId);
-                  const pickerPartTypeOptions = partTypeOptions.filter(
-                    (v) => v.trim().toLowerCase() !== String(pickerMainRow?.partType || "").trim().toLowerCase(),
-                  );
-                  // Anchored dropdown-style popover instead of a centered modal — pops out to the
-                  // right of the clicked "+" button, matching its own height, one row, no wrap.
-                  const anchor = subPartTypePickerOrigin;
-                  const buttonHeight = anchor?.height ?? 32;
-                  const panelPad = 6;
-                  const panelHeight = buttonHeight + panelPad * 2;
-                  const panelLeft = anchor ? anchor.left : 12;
-                  const panelTop = (anchor ? anchor.top : 12) - panelPad;
-                  return (
-                    <div className="fixed inset-0" style={{ zIndex: 2147483647 }}>
-                      <button
-                        type="button"
-                        aria-label="Close sub part type picker backdrop"
-                        // Same as the Doors/Drawers picker's backdrop: a press off it only closes it.
-                        onPointerDown={() => {
-                          closeSubPartTypePicker();
-                          swallowNextClick();
-                        }}
-                        onClick={closeSubPartTypePicker}
-                        className="absolute inset-0"
-                        style={{ background: "transparent" }}
-                      />
-                      <div
-                        ref={subPartTypePickerPanelRef}
-                        // anchoredGlassPanelStyle, not .glass-modal-panel: stays pinned beside its
-                        // button (and free to overflow) even if the keyboard is up.
-                        className="absolute flex items-center overflow-visible"
-                        style={{
-                          ...anchoredGlassPanelStyle(isDarkMode),
-                          left: panelLeft,
-                          top: panelTop,
-                          height: panelHeight,
-                          width: "max-content",
-                          maxWidth: "calc(100vw - 24px)",
-                          padding: `${panelPad}px`,
-                          gap: 6,
-                          borderRadius: 8,
-                          zIndex: 2147483647,
-                        }}
-                      >
-                        {pickerPartTypeOptions.map((v) => {
-                              const color = partTypeColors[v] ?? "#CBD5E1";
-                              return (
-                                <button
-                                  key={v}
-                                  type="button"
-                                  onClick={(e) => {
-                                    doorDrawerPickerModalOriginElRef.current = e.currentTarget;
-                                    const mainRowId = subPartTypePickerMainRowId;
-                                    const mainRow = cutlistDraftRows.find((row) => row.id === mainRowId);
-                                    if (mainRow && isCabinetryPartType(mainRow.partType) && isDoorPartType(v)) {
-                                      // Route through the same Doors/Drawers popup used for a
-                                      // top-level quick-add, in sub-part mode, so the user can
-                                      // still review/adjust it when the cabinet's name doesn't
-                                      // match a "N Drawer" pattern.
-                                      closeSubPartTypePicker();
-                                      const mainName = String(mainRow.name || "");
-                                      const drawerCountMatch = mainName.match(/(\d+)\s*Drawers?\b/i);
-                                      const doorMatch = mainName.match(/\d+\s*Doors?\b/i);
-                                      setDoorDrawerPickerMainRowId(mainRowId);
-                                      setDoorDrawerPickerPartType(v);
-                                      setDoorDrawerPickerOrigin(captureGlassModalOrigin(e));
-                                      if (drawerCountMatch) {
-                                        setDrawerBankCountDraft(drawerCountMatch[1]);
-                                        setDoorDrawerPickerStep("drawerCount");
-                                        setDoorDrawerPickerSuggestedMode("");
-                                      } else {
-                                        setDoorDrawerPickerStep("choose");
-                                        setDoorDrawerPickerSuggestedMode(doorMatch ? "door" : "");
-                                      }
-                                      return;
-                                    }
-                                    addSubPartDraftRow(mainRowId, v);
-                                    closeSubPartTypePicker();
-                                  }}
-                                  style={{
-                                    height: buttonHeight,
-                                    backgroundColor: color,
-                                    borderColor: color,
-                                    color: isLightHex(color) ? "#1F2937" : "#F8FAFC",
-                                  }}
-                              className="shrink-0 whitespace-nowrap rounded-[8px] border px-3 text-[12px] font-medium hover:brightness-95"
-                            >
-                              {v}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })(),
-                document.body,
-              )
-            : null}
-          {shouldRenderDoorDrawerPickerModal && typeof document !== "undefined"
-            ? createPortal(
-                (() => {
-                  // In the part type's colour (partTypePickerColors).
-                  const pickerColors = partTypePickerColors(partTypeColors[doorDrawerPickerColorPartType] ?? "#CBD5E1");
-                  const closeDoorDrawerPicker = () => {
-                    setDoorDrawerPickerPartType("");
-                    setDoorDrawerPickerMainRowId("");
-                    setDoorDrawerPickerSuggestedMode("");
-                  };
-                  const confirmDrawerCount = () => {
-                    const count = Number.parseInt(drawerBankCountDraft, 10) || 1;
-                    if (doorDrawerPickerMainRowId) {
-                      addCabinetDrawerBankSubPartDraftRow(doorDrawerPickerMainRowId, doorDrawerPickerPartType, count);
-                    } else {
-                      addDrawerFrontsDraftRow(doorDrawerPickerPartType, count);
-                    }
-                    closeDoorDrawerPicker();
-                  };
-                  // Anchored dropdown-style popover instead of a centered modal: pins
-                  // to the left edge of the clicked part-type button and drops down
-                  // below it, opening OVER the row beneath rather than the whole screen.
-                  // (Just room for its buttons — the drawer count's −, box and + the widest — 8px in all round.)
-                  const panelWidth = 168;
-                  const anchor = doorDrawerPickerOrigin;
-                  const viewportW = typeof window !== "undefined" ? window.innerWidth : panelWidth + 24;
-                  const panelLeft = anchor ? Math.min(Math.max(anchor.left, 12), viewportW - panelWidth - 12) : 12;
-                  const panelTop = anchor ? anchor.top + anchor.height + 10 : 12;
-                  return (
-                    <div className="fixed inset-0" style={{ zIndex: 2147483647 }}>
-                      <button
-                        type="button"
-                        aria-label="Close doors or drawers picker"
-                        // A press off the picker closes it on the spot and does nothing else
-                        // (swallowNextClick); onClick stays for keyboard users.
-                        onPointerDown={() => {
-                          closeDoorDrawerPicker();
-                          swallowNextClick();
-                        }}
-                        onClick={closeDoorDrawerPicker}
-                        className="absolute inset-0"
-                        style={{ background: "transparent" }}
-                      />
-                      <div
-                        ref={doorDrawerPickerPanelRef}
-                        // anchoredGlassPanelStyle, not .glass-modal-panel: stays pinned under its
-                        // button while the keyboard is up (its count box opens it).
-                        className="absolute isolate flex max-h-[60vh] flex-col overflow-hidden"
-                        style={{
-                          ...anchoredGlassPanelStyle(isDarkMode),
-                            borderRadius: 16,
-                          left: panelLeft,
-                          top: panelTop,
-                          width: panelWidth,
-                          maxWidth: "calc(100vw - 24px)",
-                          zIndex: 2147483647,
-                        }}
-                      >
-                        {/* The part type's colour washed over the glass, behind its content (as the Calendar's event pop-up). */}
-                        <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10" style={pickerColors.tint} />
-                        <div className="glass-scroll min-h-0 flex-1 overflow-auto overscroll-contain p-2">
-                          {doorDrawerPickerStep === "drawerCount" ? (
-                            <div className="space-y-2">
-                              <div className="mx-auto flex w-fit items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setDrawerBankCountDraft(String(Math.max(1, (Number.parseInt(drawerBankCountDraft, 10) || 0) - 1)))
-                                  }
-                                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border text-[14px] font-semibold text-white hover:brightness-95"
-                                  style={{ backgroundImage: "var(--danger-gradient)", borderColor: "var(--danger-strong)" }}
-                                  title="Decrease"
-                                >
-                                  −
-                                </button>
-                                <input
-                                  autoFocus
-                                  inputMode="numeric"
-                                  pattern="[0-9]*"
-                                  data-no-math="true"
-                                  value={drawerBankCountDraft}
-                                  onChange={(e) => setDrawerBankCountDraft(numericOnlyText(e.target.value))}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Enter") confirmDrawerCount();
-                                  }}
-                                  className="cutlist-field h-8 w-16 rounded-[8px] border bg-transparent text-center text-[13px] font-medium"
-                                  style={pickerColors.field}
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => setDrawerBankCountDraft(String((Number.parseInt(drawerBankCountDraft, 10) || 0) + 1))}
-                                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border text-[14px] font-semibold text-white hover:brightness-95"
-                                  style={{ backgroundImage: "var(--success-gradient)", borderColor: "var(--success-strong)" }}
-                                  title="Increase"
-                                >
-                                  +
-                                </button>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={confirmDrawerCount}
-                                disabled={(Number.parseInt(drawerBankCountDraft, 10) || 0) < 1}
-                                className="glass-shine inline-flex h-8 w-full items-center justify-center rounded-[8px] border text-[12px] font-semibold hover:brightness-95 disabled:opacity-55"
-                                style={pickerColors.action}
-                              >
-                                Add {drawerBankCountDraft || ""} Drawer{drawerBankCountDraft === "1" ? "" : "s"}
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex flex-col gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (doorDrawerPickerMainRowId) {
-                                    addSubPartDraftRow(doorDrawerPickerMainRowId, doorDrawerPickerPartType);
-                                  } else {
-                                    addDraftRowForPartType(doorDrawerPickerPartType);
-                                  }
-                                  closeDoorDrawerPicker();
-                                }}
-                                className="inline-flex h-8 w-full items-center justify-center rounded-[8px] border text-[12px] font-semibold hover:brightness-95"
-                                style={pickerColors.option(doorDrawerPickerSuggestedMode === "door")}
-                              >
-                                Doors
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setDrawerBankCountDraft("3");
-                                  setDoorDrawerPickerStep("drawerCount");
-                                }}
-                                className="inline-flex h-8 w-full items-center justify-center rounded-[8px] border text-[12px] font-semibold hover:brightness-95"
-                                style={pickerColors.option(false)}
-                              >
-                                Drawers
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })(),
-                document.body,
-              )
-            : null}
+          {renderSubPartTypePicker()}
+          {renderDoorDrawerPicker()}
         </div>
         {renderCutlistImportUi()}
         <GlassScrollbarThumb scrollRef={productionCutlistFullscreenScrollRef} />
@@ -71138,7 +70792,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                           ? renderDoorHingeDisplay(
                                               normalizeDoorHingeValues(row.hingesUp),
                                               normalizeDoorHingeValues(row.hingesDown),
-                                              row.hingeSide, row.height, row.width, row.name,
+                                              row.hingeSide, row.height, row.width, row.name, row.id,
                                             )
                                           : renderDoorHingeInteractive(row)}
                                       </td>
