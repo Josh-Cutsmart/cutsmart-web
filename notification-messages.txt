@@ -352,6 +352,32 @@ title: Time for a backup
 message: It's time to download a backup of everything {company} has in CutSmart.
 button_download: Download backup
 
+# The company's CutSmart subscription, to its owner (also emailed). {days} is how long its trial has left, {date} the day it
+# ends, or the day CutSmart becomes read-only.
+[billing.trial_ending]
+title: Your CutSmart trial ends in {days} days
+message: {company}'s free trial ends on {date}. Subscribe before then to keep working as usual.
+
+# The trial's last day.
+[billing.trial_last_day]
+title: Your CutSmart trial ends soon
+message: {company}'s free trial ends on {date}. Subscribe to keep working as usual.
+
+# The trial has run out, with a week before it's read-only.
+[billing.trial_over]
+title: Your CutSmart trial has ended
+message: Subscribe by {date} to keep working. After that {company} can open everything, but not change it.
+
+# A payment didn't go through.
+[billing.overdue]
+title: Your CutSmart payment didn't go through
+message: Check {company}'s card by {date}. After that you can open everything, but not change it.
+
+# It's read-only now.
+[billing.locked]
+title: CutSmart is now read-only
+message: {company} can still open everything. Subscribe to carry on working.
+
 
 # ---------- YOUR REMINDERS ----------
 
@@ -396,5 +422,6 @@ app_version: new version | new versions
 role_change: role change | role changes
 access_code_used: access code used | access codes used
 company_backup: backup reminder | backup reminders
+billing: billing reminder | billing reminders
 item_reminder: reminder | reminders
 other: notification | notifications

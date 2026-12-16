@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
+import { billingLockedResponse } from "@/lib/billing-lock-server";
 import { apiHasPermission, requireCompanyMember } from "@/lib/api-company-access";
 import { collectLeadFormAnswers, MANUAL_LEAD_SOURCES, normalizeLeadForms, type LeadFormAnswers } from "@/lib/lead-forms";
 import { notifyNewLead } from "@/lib/lead-notify-server";
@@ -39,6 +40,8 @@ export async function POST(request: NextRequest) {
   if (!seesOthers && !apiHasPermission(access, "leads.view")) {
     return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
   }
+  const readOnly = await billingLockedResponse(companyId);
+  if (readOnly) return readOnly;
 
   const companyRef = adminDb.collection("companies").doc(companyId);
   const companyData = ((await companyRef.get()).data() ?? {}) as Record<string, unknown>;

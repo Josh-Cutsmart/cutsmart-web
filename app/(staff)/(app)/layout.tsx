@@ -2,6 +2,7 @@
 
 import { ProtectedRoute } from "@/components/protected-route";
 import { AppShell } from "@/components/app-shell";
+import { BillingNotices } from "@/components/billing-notices";
 import { ConnectionStatus } from "@/components/connection-status";
 import { DevMode } from "@/components/dev-mode";
 import { PreviewBanner } from "@/components/preview-banner";
@@ -36,6 +37,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <PreviewBanner />
       {/* Offline, or changes slow to reach the database — and when they're all saved again. */}
       <ConnectionStatus />
+      {/* The company's CutSmart subscription: its trial running out, a payment that didn't go through, read-only. */}
+      <BillingNotices />
       {/* The project page's code, fetched ahead (it's big). */}
       <WarmProjectPage />
     </ProtectedRoute>

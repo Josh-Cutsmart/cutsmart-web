@@ -2,11 +2,11 @@
 // (plus key individual settings) and the section it's on. Used by the Company Settings page
 // (app/(staff)/(app)/company-settings/page.tsx) and the app's global search (components/global-search.tsx).
 import type React from "react";
-import { Building2, CalendarDays, CircleDollarSign, DatabaseBackup, Hammer, HardHat, Inbox, Layers3, LayoutDashboard, Link2, Package2, Users, Wrench, Zap } from "lucide-react";
+import { Building2, CalendarDays, CircleDollarSign, CreditCard, DatabaseBackup, Hammer, HardHat, Inbox, Layers3, LayoutDashboard, Link2, Package2, Users, Wrench, Zap } from "lucide-react";
 
 export type SettingsSection =
   | "company" | "dashboard" | "smalljobs" | "calendar" | "automations" | "leads" | "sales" | "production" | "nesting" | "materials"
-  | "hardware" | "staff" | "integrations" | "backup";
+  | "hardware" | "staff" | "integrations" | "backup" | "billing";
 
 export const SETTINGS_SECTIONS: Array<{
   key: SettingsSection;
@@ -16,6 +16,9 @@ export const SETTINGS_SECTIONS: Array<{
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
 }> = [
   { key: "company", label: "Company", group: "General", icon: Building2, description: "Your brand and the formats used everywhere in CutSmart." },
+  // The owner's (and Dev users') until subscriptions have started for the company: left out of the rail and the searches for anyone
+  // else (useBillingShown, lib/use-billing-status.ts).
+  { key: "billing", label: "Billing", group: "General", icon: CreditCard, description: "Your company's CutSmart subscription." },
   // Same icon as the sidebar's Dashboard item (components/app-shell.tsx topNav).
   { key: "dashboard", label: "Dashboard", group: "General", icon: LayoutDashboard, description: "Statuses, tags, contact categories, how long deleted items are kept and when finished projects are archived." },
   // Same icon as the sidebar's Small Jobs item.
@@ -83,4 +86,5 @@ export const SETTINGS_SEARCH_INDEX: Array<{ section: SettingsSection; label: str
   { section: "integrations", card: "Zapier Forms", label: "Zapier", keywords: "webhook leads" },
   { section: "backup", card: "Backup", label: "Backup", keywords: "backup export everything download zip projects contacts leads calendar files" },
   { section: "backup", card: "Backup reminders", label: "Backup reminders", keywords: "remind reminder notification weekly monthly how often" },
+  { section: "billing", card: "Subscription", label: "Subscription", keywords: "billing plan pay payment card invoice cancel trial price" },
 ];

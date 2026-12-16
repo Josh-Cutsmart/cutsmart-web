@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { verifyBearerUser } from "@/lib/api-auth";
+import { startTrialForNewCompany } from "@/lib/billing-server";
 import { createCompanyWithOwner } from "@/lib/company-create-server";
 import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
 
@@ -23,6 +24,8 @@ export async function POST(request: NextRequest) {
     const name = (toStr(body.displayName) || toStr(profile.displayName ?? profile.name)).slice(0, 120);
     const result = await createCompanyWithOwner(adminDb, { uid: caller.uid, email: caller.email, name }, body.name, body.code);
     if (!result.ok) return NextResponse.json(result, { status: 400 });
+    // (Made either way: its trial starts from the hourly job if this doesn't get through.)
+    await startTrialForNewCompany(result.companyId).catch((error) => console.error("[company/create] couldn't start its trial:", error));
     return NextResponse.json(result);
   } catch (error) {
     console.error("[company/create] failed:", error);

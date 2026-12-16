@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
+import { billingLockedResponse } from "@/lib/billing-lock-server";
 import { verifyBearerUid } from "@/lib/api-auth";
 import {
   buildQuoteAcceptanceEmailText,
@@ -50,6 +51,8 @@ export async function POST(request: NextRequest) {
   if (!membershipSnap.exists) {
     return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
   }
+  const readOnly = await billingLockedResponse(companyId);
+  if (readOnly) return readOnly;
 
   const projectRef = await getProjectDocRefAdmin(adminDb, projectId, companyId);
   if (!projectRef) {

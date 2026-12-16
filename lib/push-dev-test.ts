@@ -53,6 +53,7 @@ const SAMPLE_TEXT: Record<string, [string, string]> = {
   calendar_reminder: asSample(notificationText("calendar_reminder", { event: "Benchtop install", project: PROJECT, when: "in 1 hour" })),
   role_change: asSample(notificationText("role_change", { company: "Taylor Joinery", old_role: "Staff", new_role: "Manager" })),
   company_backup: asSample(notificationText("company_backup", { company: "Taylor Joinery" })),
+  billing: asSample(notificationText("billing.trial_ending", { company: "Taylor Joinery", days: 7, date: "Friday, 14 August" })),
   other: ["Test notification", "This is how a CutSmart notification looks on this device."],
 };
 

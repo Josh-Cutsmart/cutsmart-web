@@ -2,6 +2,7 @@ import { notificationText } from "@/lib/notification-messages";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
+import { billingLockedResponse } from "@/lib/billing-lock-server";
 import { apiHasPermission, requireCompanyMember } from "@/lib/api-company-access";
 import { addNotificationAndPush } from "@/lib/push-server";
 import { leadNameForNotification, notifyNewLead } from "@/lib/lead-notify-server";
@@ -386,6 +387,8 @@ export async function PATCH(request: NextRequest) {
   if (!callerAccess) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
+  const readOnly = await billingLockedResponse(companyId);
+  if (readOnly) return readOnly;
 
   // A checklist change: read, changed and written back as one (a transaction), so two people ticking items on the
   // same lead at once both keep theirs. On its own — nothing else is changed with it.
@@ -590,6 +593,8 @@ async function deleteArchivedLeadsAsMember(request: NextRequest, companyId: stri
   if (!apiHasPermission(access, "leads.view") && !apiHasPermission(access, "leads.view.others")) {
     return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
   }
+  const readOnly = await billingLockedResponse(companyId);
+  if (readOnly) return readOnly;
   const seesOthers = apiHasPermission(access, "leads.view.others");
   const ids = Array.from(new Set(leadIds.map((id) => toStr(id)).filter(Boolean))).slice(0, 500);
   if (!ids.length) {

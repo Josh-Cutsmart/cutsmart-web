@@ -15,6 +15,7 @@ import { Skeleton, SkeletonGroup } from "@/components/skeleton";
 import { useAuth } from "@/lib/auth-context";
 import { useCompanyAccess } from "@/lib/use-company-access";
 import { SETTINGS_SEARCH_INDEX, SETTINGS_SECTIONS } from "@/lib/company-settings-sections";
+import { useBillingShown } from "@/lib/use-billing-status";
 import { SMALL_JOB_COLOR } from "@/lib/small-jobs";
 import {
   GLOBAL_SEARCH_KINDS,
@@ -100,6 +101,7 @@ export function GlobalSearch({ pages, canOpenSettings }: { pages: GlobalSearchPa
     map.set("/user-settings", UserRound);
     return map;
   }, [pages]);
+  const billingShown = useBillingShown();
   const pageItems = useMemo<GlobalSearchItem[]>(() => {
     const out: GlobalSearchItem[] = pages.map((page, i) => ({
       kind: "page",
@@ -124,7 +126,7 @@ export function GlobalSearch({ pages, canOpenSettings }: { pages: GlobalSearchPa
       rank: -100,
     });
     if (canOpenSettings) {
-      SETTINGS_SECTIONS.forEach((section, i) =>
+      SETTINGS_SECTIONS.filter((section) => section.key !== "billing" || billingShown).forEach((section, i) =>
         out.push({
           kind: "page",
           id: `settings:${section.key}`,
@@ -137,7 +139,7 @@ export function GlobalSearch({ pages, canOpenSettings }: { pages: GlobalSearchPa
           rank: -200 - i,
         }),
       );
-      SETTINGS_SEARCH_INDEX.forEach((entry, i) => {
+      SETTINGS_SEARCH_INDEX.filter((entry) => entry.section !== "billing" || billingShown).forEach((entry, i) => {
         const sectionLabel = SETTINGS_SECTIONS.find((s) => s.key === entry.section)?.label ?? "";
         out.push({
           kind: "page",
@@ -153,7 +155,7 @@ export function GlobalSearch({ pages, canOpenSettings }: { pages: GlobalSearchPa
       });
     }
     return out;
-  }, [canOpenSettings, pages]);
+  }, [billingShown, canOpenSettings, pages]);
 
   // Loads (again) what this person can find, a kind at a time.
   const loadingForRef = useRef("");

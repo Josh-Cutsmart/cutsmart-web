@@ -99,6 +99,26 @@ export const NOTIFICATION_DEFAULTS = {
     message: "It's time to download a backup of everything {company} has in CutSmart.",
     button_download: "Download backup",
   },
+  "billing.trial_ending": {
+    title: "Your CutSmart trial ends in {days} days",
+    message: "{company}'s free trial ends on {date}. Subscribe before then to keep working as usual.",
+  },
+  "billing.trial_last_day": {
+    title: "Your CutSmart trial ends soon",
+    message: "{company}'s free trial ends on {date}. Subscribe to keep working as usual.",
+  },
+  "billing.trial_over": {
+    title: "Your CutSmart trial has ended",
+    message: "Subscribe by {date} to keep working. After that {company} can open everything, but not change it.",
+  },
+  "billing.overdue": {
+    title: "Your CutSmart payment didn't go through",
+    message: "Check {company}'s card by {date}. After that you can open everything, but not change it.",
+  },
+  "billing.locked": {
+    title: "CutSmart is now read-only",
+    message: "{company} can still open everything. Subscribe to carry on working.",
+  },
   group: { mixed_title: "{count} new notifications", more: "and {count} more" },
   group_phrases: {
     project_access: "project shared with you | projects shared with you",
@@ -123,6 +143,7 @@ export const NOTIFICATION_DEFAULTS = {
     role_change: "role change | role changes",
     access_code_used: "access code used | access codes used",
     company_backup: "backup reminder | backup reminders",
+    billing: "billing reminder | billing reminders",
     item_reminder: "reminder | reminders",
     other: "notification | notifications",
   },

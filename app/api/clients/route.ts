@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
+import { billingLockedResponse } from "@/lib/billing-lock-server";
 import { apiHasPermission, requireCompanyMember } from "@/lib/api-company-access";
 import {
   toStr,
@@ -227,6 +228,8 @@ export async function POST(request: NextRequest) {
   if (!(await requireCompanyMember(request, companyId))) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
+  const readOnly = await billingLockedResponse(companyId);
+  if (readOnly) return readOnly;
 
   try {
     const { clientId, matchedExisting, differences } = await saveClientForProject(companyId, body);

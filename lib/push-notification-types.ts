@@ -1,6 +1,7 @@
 import { notificationGroupPhrase, notificationWords } from "@/lib/notification-messages";
 import { WHATS_NEW_URL_PARAM } from "@/lib/update-notes-utils";
 import { quoteDiscountRequestUrl } from "@/lib/quote-discount";
+import { BILLING_NOTIFICATION_TYPE, BILLING_SETTINGS_URL } from "@/lib/billing";
 import { COMPANY_BACKUP_NOTIFICATION_TYPE, COMPANY_BACKUP_PUSH_URL } from "@/lib/company-backup-schedule";
 import { ITEM_REMINDER_NOTIFICATION_TYPE } from "@/lib/item-reminders";
 
@@ -112,6 +113,11 @@ export const PUSH_NOTIFICATION_CATEGORIES: readonly PushNotificationCategory[] =
         description:
           "It's time to download the company's backup (owners and admins, as often as Company Settings › Backup & Output says) — download it right from the notification. Turned off, you won't be reminded at all.",
       },
+      {
+        type: BILLING_NOTIFICATION_TYPE,
+        label: "Billing",
+        description: "Your company's free trial is ending, or a payment didn't go through (owners only).",
+      },
       { type: OTHER_PUSH_NOTIFICATION_TYPE, label: "Everything else", description: "Any other notification." },
     ],
   },
@@ -191,6 +197,7 @@ export function pushNotificationUrl(input: {
   if (String(input.type ?? "") === "access_code_used") return "/company-settings?section=staff";
   // A backup reminder: Backup & Output, with the backup pop-up open.
   if (String(input.type ?? "") === COMPANY_BACKUP_NOTIFICATION_TYPE) return COMPANY_BACKUP_PUSH_URL;
+  if (String(input.type ?? "") === BILLING_NOTIFICATION_TYPE) return BILLING_SETTINGS_URL;
   const unlockRequesterUid = String(input.unlockRequesterUid ?? "").trim();
   if (projectId && unlockRequesterUid) return productionUnlockRequestUrl(projectId, unlockRequesterUid);
   // A discount to answer (a request, or a counter offer): its project, with the box to answer it.

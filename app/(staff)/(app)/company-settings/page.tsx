@@ -3,6 +3,8 @@
 import { notificationText } from "@/lib/notification-messages";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { SETTINGS_SEARCH_INDEX, SETTINGS_SECTIONS as sections, type SettingsSection } from "@/lib/company-settings-sections";
+import { BillingPlanChip, BillingSettings } from "@/components/billing-settings";
+import { useBillingShown, useBillingStatus } from "@/lib/use-billing-status";
 import { CART_COPY_PLACEHOLDERS, DEFAULT_CART_COPY_FORMAT, formatCartCopyLine, PUSH_TO_OPEN } from "@/lib/production-hardware";
 import { glassShineStyle } from "@/lib/glass-shine";
 import { useUndo } from "@/components/undo-bar";
@@ -10,7 +12,7 @@ import { GlassModalHeader } from "@/components/glass-modal-header";
 import { createPortal } from "react-dom";
 import { ContractorIconPicker, normalizeContractorIcons } from "@/components/contractor-icon";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, BellRing, Building2, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, Clock3, DatabaseBackup, Download, GripVertical, HardHat, Layers3, Loader2, Package2, Plus, RotateCcw, Search, Settings, Trophy, Upload, Users, X } from "lucide-react";
+import { ArrowLeft, BellRing, Building2, CheckCircle2, ChevronDown, CircleHelp, ClipboardList, Clock3, CreditCard, DatabaseBackup, Download, GripVertical, HardHat, Layers3, Loader2, Package2, Plus, RotateCcw, Search, Settings, Trophy, Upload, Users, X } from "lucide-react";
 import { getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage";
 import { useAuth } from "@/lib/auth-context";
 import { authorizedFetch } from "@/lib/api-fetch";
@@ -2313,6 +2315,10 @@ export default function CompanySettingsPage() {
     const requestedSection = searchParams.get("section");
     return requestedSection && sections.some((item) => item.key === requestedSection) ? (requestedSection as SettingsSection) : "company";
   });
+  // Billing's there for the owner (and Dev users), and for anyone else once subscriptions have started for the company.
+  const billingShown = useBillingShown();
+  const hasBilling = Boolean(useBillingStatus().status);
+  const railSections = useMemo(() => sections.filter((item) => item.key !== "billing" || billingShown), [billingShown]);
   // The open section is kept in the URL, so refreshing the page opens it again rather than going back to Company.
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -3074,10 +3080,11 @@ export default function CompanySettingsPage() {
     const q = search.trim().toLowerCase();
     if (!q) return [];
     return SETTINGS_SEARCH_INDEX.filter((item) => {
+      if (item.section === "billing" && !billingShown) return false;
       const tab = sections.find((sec) => sec.key === item.section)?.label ?? "";
       return [item.label, item.card, item.keywords ?? "", tab].join(" ").toLowerCase().includes(q);
     }).slice(0, 12);
-  }, [search]);
+  }, [billingShown, search]);
   // Jump to a search hit: switch tab, then scroll its card into view and flash it.
   const goToSearchResult = (item: (typeof SETTINGS_SEARCH_INDEX)[number]) => {
     setActive(item.section);
@@ -5528,10 +5535,10 @@ export default function CompanySettingsPage() {
                 data-horizontal-swipe-scroll="true"
                 className="-mx-1 flex gap-1 overflow-x-auto overscroll-x-contain px-1 lg:mx-0 lg:min-h-0 lg:flex-col lg:gap-0.5 lg:overflow-y-auto lg:px-0"
               >
-                {sections.map((item, idx) => {
+                {railSections.map((item, idx) => {
                   const Icon = item.icon;
                   const selected = active === item.key;
-                  const showGroup = idx === 0 || sections[idx - 1].group !== item.group;
+                  const showGroup = idx === 0 || railSections[idx - 1].group !== item.group;
                   return (
                     <div key={item.key} className="contents">
                       {showGroup ? (
@@ -5641,11 +5648,14 @@ export default function CompanySettingsPage() {
                     <FieldRow label="Company ID" hint="Quote this if you contact CutSmart support.">
                       <span className="font-mono text-[12.5px]" style={{ color: "var(--text-main)" }}>{toStr(company?.id, activeCompanyId)}</span>
                     </FieldRow>
-                    <FieldRow label="Plan">
-                      <span className="rounded-full px-2.5 py-0.5 text-[11.5px] font-medium" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand-strong)" }}>
-                        {toStr(company?.planName, "Free")}
-                      </span>
-                    </FieldRow>
+                    {hasBilling ? (
+                      <FieldRow label="Plan" hint="Your CutSmart subscription.">
+                        <BillingPlanChip />
+                        <button type="button" onClick={() => setActive("billing")} className={secondaryButtonClass}>
+                          <CreditCard size={14} /> Billing
+                        </button>
+                      </FieldRow>
+                    ) : null}
                     <FieldRow label="Join key" hint="The master code people join with, and one-person Access codes you can revoke.">
                       <button
                         type="button"
@@ -11205,6 +11215,8 @@ export default function CompanySettingsPage() {
                   </div>
                 </Panel>
               )}
+
+              {active === "billing" && <BillingSettings companyId={activeCompanyId} />}
 
               {active === "backup" && (
                 <div className="grid gap-[18px] max-lg:grid-cols-1">

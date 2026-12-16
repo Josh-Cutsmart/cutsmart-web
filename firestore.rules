@@ -15,8 +15,25 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/companies/$(companyId)/memberships/$(request.auth.uid));
     }
 
+    // Where the company's CutSmart subscription is up to (written by the server only: lib/billing-server.ts). Read-only
+    // from its lockAt on: its trial ran out, or a payment didn't go through, and the days after it have gone. No record, or
+    // no lockAt, and nothing's limited.
+    function billingLockAt(companyId) {
+      return get(/databases/$(database)/documents/companies/$(companyId)/billing/status).data.get("lockAt", null);
+    }
+    function isReadOnly(companyId) {
+      return exists(/databases/$(database)/documents/companies/$(companyId)/billing/status) &&
+        billingLockAt(companyId) is timestamp &&
+        request.time >= billingLockAt(companyId);
+    }
+
+    // Adding to, changing or deleting anything of a company's: its members, while it isn't read-only.
+    function canWriteCompany(companyId) {
+      return isCompanyMember(companyId) && !isReadOnly(companyId);
+    }
+
     function canEditCompany(companyId) {
-      return isCompanyMember(companyId);
+      return canWriteCompany(companyId);
     }
 
     // Who owns the company and who can do what in it, its join codes and its integrations' secrets: the app can read these but
@@ -173,6 +190,12 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Where its CutSmart subscription is up to: its members see it, only the server changes it.
+      match /billing/{docId} {
+        allow read: if isCompanyMember(companyId);
+        allow write: if false;
+      }
+
       // Client records (Clients tab/CRM) — had no rule at all before this, which silently denied
       // every read/write to it (Firestore has no rule = deny, and rules never inherit to
       // subcollections — see companyStats' own comment on that). Includes the "__meta" doc written
@@ -180,21 +203,24 @@ service cloud.firestore {
       // app/(staff)/company-onboarding/page.tsx), which is what originally surfaced this gap as a
       // permission-denied on company creation itself.
       match /clients/{clientId} {
-        allow read, write: if isCompanyMember(companyId);
+        allow read: if isCompanyMember(companyId);
+        allow write: if canWriteCompany(companyId);
       }
 
       // Calendar tab events (lib/calendar-data.ts). Who may add/edit them is enforced in the app by
       // the role's calendar.view / calendar.edit permissions; at the rules level it's the same
       // company-member access as the company's other shared data.
       match /calendarEvents/{eventId} {
-        allow read, write: if isCompanyMember(companyId);
+        allow read: if isCompanyMember(companyId);
+        allow write: if canWriteCompany(companyId);
       }
 
       // The completed-projects record (lib/completed-projects.ts — the Dashboard's Completed pop-up, for completion
       // bonuses): one doc per project, written as it's marked complete, stamped reopened / deleted, never removed —
       // so nobody can delete one here either. Same company-member access as the jobs themselves for the rest.
       match /completedProjects/{projectId} {
-        allow read, create, update: if isCompanyMember(companyId);
+        allow read: if isCompanyMember(companyId);
+        allow create, update: if canWriteCompany(companyId);
         allow delete: if false;
       }
 
@@ -210,13 +236,15 @@ service cloud.firestore {
       // Company Wrapped's per-year delta-tallied stats (doors/drawers/panels/materials/hinges).
       // Same access level as the parent company doc itself.
       match /companyStats/{year} {
-        allow read, write: if isCompanyMember(companyId);
+        allow read: if isCompanyMember(companyId);
+        allow write: if canWriteCompany(companyId);
 
         // Sheets/edge-tape/lacquer m² aren't tallied on the parent doc above — each project
         // reports its own current-value snapshot here, summed together when Wrapped is viewed.
         // Firestore rules don't inherit to subcollections, so this needs its own explicit match.
         match /projectContributions/{projectId} {
-          allow read, write: if isCompanyMember(companyId);
+          allow read: if isCompanyMember(companyId);
+          allow write: if canWriteCompany(companyId);
         }
       }
 
@@ -224,64 +252,73 @@ service cloud.firestore {
         allow read: if isCompanyMember(companyId);
         // Its quote discount (quoteDiscount) is only ever written by the server (app/api/quote-discount), which checks who
         // can ask for, answer or add one — written here, anyone in the company could give their own project a discount.
-        allow create: if isCompanyMember(companyId) && !("quoteDiscount" in request.resource.data);
-        allow update: if isCompanyMember(companyId)
+        allow create: if canWriteCompany(companyId) && !("quoteDiscount" in request.resource.data);
+        allow update: if canWriteCompany(companyId)
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["quoteDiscount"]);
-        allow delete: if isCompanyMember(companyId);
+        allow delete: if canWriteCompany(companyId);
 
         // Quote grid / Specifications sheet version history — moved out of the job doc's own
         // `sales` field into their own subcollections (one small document per saved version)
         // so an ever-growing history no longer risks pushing the parent job doc past Firestore's
         // 1MB per-document limit. Same access level as the parent job doc itself.
         match /quoteGridVersions/{versionId} {
-          allow read, write: if isCompanyMember(companyId);
+          allow read: if isCompanyMember(companyId);
+          allow write: if canWriteCompany(companyId);
         }
         match /specificationsVersions/{versionId} {
-          allow read, write: if isCompanyMember(companyId);
+          allow read: if isCompanyMember(companyId);
+          allow write: if canWriteCompany(companyId);
         }
         // Product Compare tool's saved comparisons — same reasoning as the two subcollections
         // above (own small docs, same access level as the parent job doc).
         match /productComparisons/{comparisonId} {
-          allow read, write: if isCompanyMember(companyId);
+          allow read: if isCompanyMember(companyId);
+          allow write: if canWriteCompany(companyId);
         }
         // Cutlist rows — same reasoning again: moved out of the job doc's own `cutlist`/
         // `cutlistJson` fields so opening a project no longer downloads the full cutlist, and a
         // single row edit no longer re-serializes every row on the project. "production"/
         // "initialMeasure" docs; same access level as the parent job doc.
         match /cutlistData/{kind} {
-          allow read, write: if isCompanyMember(companyId);
+          allow read: if isCompanyMember(companyId);
+          allow write: if canWriteCompany(companyId);
         }
         // Checklists — one doc per checklist, moved out of the job doc's own `checklists` array
         // so toggling one checkbox no longer rewrites every checklist on the project.
         match /checklists/{checklistId} {
-          allow read, write: if isCompanyMember(companyId);
+          allow read: if isCompanyMember(companyId);
+          allow write: if canWriteCompany(companyId);
         }
         // Sales — live Quote grid / Specifications grid, one doc per kind. Moved out of the job
         // doc's own `sales.quoteGrid`/`sales.specificationsGrid` fields — the heaviest payload
         // that used to be 4x-mirrored into the doc on every autosave.
         match /salesGrids/{kind} {
-          allow read, write: if isCompanyMember(companyId);
+          allow read: if isCompanyMember(companyId);
+          allow write: if canWriteCompany(companyId);
         }
         // Images/files — one doc per kind, moved out of the job doc's own `projectImages`/
         // `projectImageItems`/`projectFiles` fields.
         match /projectMedia/{kind} {
-          allow read, write: if isCompanyMember(companyId);
+          allow read: if isCompanyMember(companyId);
+          allow write: if canWriteCompany(companyId);
         }
         // Drawings — one doc per kind ("kitchen": Planning › Drawing).
         match /drawings/{kind} {
-          allow read, write: if isCompanyMember(companyId);
+          allow read: if isCompanyMember(companyId);
+          allow write: if canWriteCompany(companyId);
         }
       }
 
       // Column automations' log (Company Settings › Automations): added to as they run, never changed.
       match /automationRuns/{runId} {
-        allow read, create: if isCompanyMember(companyId);
+        allow read: if isCompanyMember(companyId);
+        allow create: if canWriteCompany(companyId);
         allow update, delete: if false;
       }
 
       // Invites: used by Staff & Permissions "Add Staff" and Join Company invite flow
       match /invites/{inviteId} {
-        allow create, update: if isCompanyMember(companyId);
+        allow create, update: if canWriteCompany(companyId);
         allow read: if signedIn();
         allow delete: if isCompanyMember(companyId) || isInviteEmailMatch();
       }

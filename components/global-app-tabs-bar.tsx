@@ -13,6 +13,7 @@ import {
   CheckCheck,
   ChevronRight,
   ClipboardList,
+  CreditCard,
   DatabaseBackup,
   DollarSign,
   FolderKanban,
@@ -44,6 +45,7 @@ import { requestNotificationReminderPush } from "@/lib/push-client";
 import { GLOBAL_SEARCH_OPEN_EVENT, OPEN_LEAD_EVENT } from "@/lib/global-search";
 import { notificationAppVersion, PUSH_NOTIFICATION_CATEGORIES, pushNotificationCategoryOf } from "@/lib/push-notification-types";
 import { glassShineStyle } from "@/lib/glass-shine";
+import { BILLING_NOTIFICATION_TYPE, BILLING_SETTINGS_URL } from "@/lib/billing";
 import { COMPANY_BACKUP_NOTIFICATION_TYPE, openCompanyBackup } from "@/lib/company-backup-schedule";
 import { ITEM_REMINDER_NOTIFICATION_TYPE } from "@/lib/item-reminders";
 import { notificationWords } from "@/lib/notification-messages";
@@ -184,6 +186,8 @@ const NOTIF_TYPE_ICONS: Record<string, LucideIcon> = {
   access_code_used: KeyRound,
   // Company Settings > Backup & Output
   [COMPANY_BACKUP_NOTIFICATION_TYPE]: DatabaseBackup,
+  // Company Settings > Billing
+  [BILLING_NOTIFICATION_TYPE]: CreditCard,
   // A reminder they set themselves (a project's or lead's Remind me…)
   [ITEM_REMINDER_NOTIFICATION_TYPE]: AlarmClock,
 };
@@ -2030,6 +2034,8 @@ export function GlobalAppTabsBar() {
       openCompanyBackup();
     } else if (row.type === "access_code_used") {
       router.push("/company-settings?section=staff");
+    } else if (row.type === BILLING_NOTIFICATION_TYPE) {
+      router.push(BILLING_SETTINGS_URL);
     } else if (row.projectId) {
       router.push(`/projects/${row.projectId}`);
     } else if (row.type === ITEM_REMINDER_NOTIFICATION_TYPE && row.leadId) {

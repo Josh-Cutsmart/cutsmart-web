@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
+import { billingLockedResponse } from "@/lib/billing-lock-server";
 import { listCompanyMemberAccess, requireCompanyMember } from "@/lib/api-company-access";
 import { getProjectDocRefAdmin } from "@/lib/specs-share";
 import { displayNameIn } from "@/lib/production-unlock-server";
@@ -73,6 +74,8 @@ export async function POST(request: NextRequest) {
     actorUid = access.uid;
   }
   if (!["request", "add", "remove", "answer", "counter-answer"].includes(action)) return fail("bad-action", 400);
+  const readOnly = await billingLockedResponse(companyId);
+  if (readOnly) return readOnly;
 
   const projectRef = await getProjectDocRefAdmin(db, projectId, companyId);
   const [projectSnap, companySnap, members] = await Promise.all([
