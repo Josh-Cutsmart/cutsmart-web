@@ -55,18 +55,18 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   if (!me) {
     return (
-      <div className="ad ad-main" style={{ margin: "0 auto", maxWidth: 520, paddingTop: "12svh" }}>
+      <div className="bo bo-main" style={{ margin: "0 auto", maxWidth: 520, paddingTop: "12svh" }}>
         <Loading url={ADMIN_ME} error={error} />
       </div>
     );
   }
   if (!me.role) {
     return (
-      <div className="ad ad-main" style={{ margin: "0 auto", maxWidth: 420, paddingTop: "18svh" }}>
-        <section className="ad-card ad-empty">
+      <div className="bo bo-main" style={{ margin: "0 auto", maxWidth: 420, paddingTop: "18svh" }}>
+        <section className="bo-card bo-empty">
           <h1>Only for CutSmart admins</h1>
           <p style={{ margin: "6px 0 14px" }}>Your account can&apos;t open this page.</p>
-          <Link className="ad-btn is-main" href={app}>
+          <Link className="bo-btn is-main" href={app}>
             Back to CutSmart
           </Link>
         </section>
@@ -153,42 +153,42 @@ function Frame({ me, children }: { me: AdminMe; children: React.ReactNode }) {
 
   return (
     <AdminContext.Provider value={tools}>
-      <div className="ad ad-shell">
-        <aside className="ad-side">
-          <div className="ad-logo">
+      <div className="bo bo-shell">
+        <aside className="bo-side">
+          <div className="bo-logo">
             <span>
               Cut<b>Smart</b>
             </span>
-            <span className="ad-tag">Admin</span>
+            <span className="bo-tag">Admin</span>
           </div>
-          <nav ref={menuRef} className="ad-menu" aria-label="Back end">
+          <nav ref={menuRef} className="bo-menu" aria-label="Back end">
             {PAGES.map(({ href, label, icon: Icon }) => (
-              <Link key={href} href={href} className="ad-nav" aria-current={(href === "/admin" ? path === href : path.startsWith(href)) ? "page" : undefined}>
+              <Link key={href} href={href} className="bo-nav" aria-current={(href === "/admin" ? path === href : path.startsWith(href)) ? "page" : undefined}>
                 <Icon size={16} />
                 <span>{label}</span>
                 {href === "/admin/reports" && openReports ? (
-                  <em className="ad-count" aria-label={`${openReports} open`}>
+                  <em className="bo-count" aria-label={`${openReports} open`}>
                     {openReports}
                   </em>
                 ) : null}
               </Link>
             ))}
           </nav>
-          <div className="ad-me">
-            <div className="ad-who">
+          <div className="bo-me">
+            <div className="bo-who">
               <Avatar name={me.name} email={me.email} />
               <div>
                 <p>{me.name}</p>
-                <p className="ad-mute">{me.role === "master" ? "Master" : "Admin"}</p>
+                <p className="bo-mute">{me.role === "master" ? "Master" : "Admin"}</p>
               </div>
             </div>
-            <Link className="ad-btn" href={app}>
+            <Link className="bo-btn" href={app}>
               <ArrowLeft size={14} />
               Back to CutSmart
             </Link>
           </div>
         </aside>
-        <main className="ad-main">{children}</main>
+        <main className="bo-main">{children}</main>
       </div>
       {user ? (
         <Pop open={userOpen} origin={user.origin} onClose={closeUser} title="User">
@@ -211,26 +211,26 @@ function Question({ options, onAnswer }: { options: AskOptions; onAnswer: (value
   const ready = !choices || picked !== "";
   return (
     <form
-      className="ad-stack"
+      className="bo-stack"
       onSubmit={(event) => {
         event.preventDefault();
         if (ready) onAnswer(choices ? picked : "yes");
       }}
     >
-      {message ? <div className="ad-words">{message}</div> : null}
+      {message ? <div className="bo-words">{message}</div> : null}
       {choices ? (
-        <div role="radiogroup" aria-label={options.title} className="ad-stack" style={{ gap: 6 }}>
+        <div role="radiogroup" aria-label={options.title} className="bo-stack" style={{ gap: 6 }}>
           {choices.map((choice) => (
-            <button key={choice.value} type="button" role="radio" aria-checked={picked === choice.value} className="ad-choice" onClick={() => setPicked(choice.value)}>
+            <button key={choice.value} type="button" role="radio" aria-checked={picked === choice.value} className="bo-choice" onClick={() => setPicked(choice.value)}>
               <span>
                 {choice.label}
-                {choice.detail ? <span className="ad-mute" style={{ display: "block" }}>{choice.detail}</span> : null}
+                {choice.detail ? <span className="bo-mute" style={{ display: "block" }}>{choice.detail}</span> : null}
               </span>
             </button>
           ))}
         </div>
       ) : null}
-      <div className="ad-acts" style={{ justifyContent: "flex-end", marginTop: 2 }}>
+      <div className="bo-acts" style={{ justifyContent: "flex-end", marginTop: 2 }}>
         <Button onClick={() => onAnswer(null)}>{back}</Button>
         <Button submit look={stop ? "stop" : "main"} disabled={!ready}>
           {confirm}

@@ -19,8 +19,8 @@ export function AdminsPage() {
   return (
     <>
       <PageTitle title="Admins" detail="Who can open this back end" />
-      <div className="ad-two">
-        <div className="ad-stack">
+      <div className="bo-two">
+        <div className="bo-stack">
           <Card icon={ShieldCheck} title="Masters" detail="From your master list file. They can't be changed here">
             {data.masters.map((master) => (
               <Row key={master.email} lead={<Avatar name={master.name} email={master.email} />} title={master.name} detail={master.name === master.email ? "Hasn't signed up yet" : master.email}>
@@ -31,7 +31,7 @@ export function AdminsPage() {
           <Card icon={Users} title="Admins" detail={isMaster ? "Add someone by the email they use for CutSmart" : "Only a master can add or remove admins"}>
             {isMaster ? (
               <form
-                className="ad-inline"
+                className="bo-inline"
                 style={{ marginBottom: 6 }}
                 onSubmit={async (event) => {
                   event.preventDefault();
@@ -39,7 +39,7 @@ export function AdminsPage() {
                 }}
               >
                 <input
-                  className="ad-f cs-glass-field"
+                  className="bo-f cs-glass-field"
                   style={{ flex: "1 1 200px" }}
                   type="email"
                   value={email}

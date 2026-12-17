@@ -49,9 +49,9 @@ function Subscriptions() {
   ] as const;
   return (
     <>
-      <div className="ad-stats">
+      <div className="bo-stats">
         {stats.map(([label, number, color]) => (
-          <div key={label} className="ad-stat" style={{ "--ad-tone": color } as React.CSSProperties}>
+          <div key={label} className="bo-stat" style={{ "--bo-tone": color } as React.CSSProperties}>
             <strong>{number}</strong>
             <span>{label}</span>
           </div>
@@ -59,14 +59,14 @@ function Subscriptions() {
       </div>
       <Card plain>
         {rows.length ? (
-          <table className="ad-table">
+          <table className="bo-table">
             <thead>
               <tr>
                 <th>Company</th>
-                <th className="ad-desk">Status</th>
-                <th className="ad-desk ad-wide">Details</th>
+                <th className="bo-desk">Status</th>
+                <th className="bo-desk bo-wide">Details</th>
                 <th>Free</th>
-                <th className="ad-desk" aria-label="Open" />
+                <th className="bo-desk" aria-label="Open" />
               </tr>
             </thead>
             <tbody>
@@ -78,14 +78,14 @@ function Subscriptions() {
                       <Link href={href} onClick={(event) => event.stopPropagation()}>
                         {company.name}
                       </Link>
-                      <div className="ad-phone">
+                      <div className="bo-phone">
                         <Chip tone={standing.tone}>{standing.label}</Chip>
                       </div>
                     </td>
-                    <td className="ad-desk">
+                    <td className="bo-desk">
                       <Chip tone={standing.tone}>{standing.label}</Chip>
                     </td>
-                    <td className="ad-desk ad-wide ad-mute">{standing.detail}</td>
+                    <td className="bo-desk bo-wide bo-mute">{standing.detail}</td>
                     <td onClick={(event) => event.stopPropagation()}>
                       <GlassSwitch
                         size="sm"
@@ -96,7 +96,7 @@ function Subscriptions() {
                         ariaLabel={`Free for ${company.name}`}
                       />
                     </td>
-                    <td className="ad-desk ad-end">
+                    <td className="bo-desk bo-end">
                       <LinkButton href={href}>Manage</LinkButton>
                     </td>
                   </tr>
@@ -118,50 +118,50 @@ function Payments() {
   if (!data) return <Loading url={PAYMENTS} error={error} />;
   const most = Math.max(1, ...data.months.map((month) => month.amount));
   return (
-    <div className="ad-stack">
+    <div className="bo-stack">
       <Card icon={CreditCard} title="Paid each month" detail="Less refunds, before Stripe's fees">
-        <div className="ad-bars">
+        <div className="bo-bars">
           {data.months.map((month) => (
             <div key={month.key}>
-              <span className="ad-num">{billingMoney({ amount: month.amount, currency: data.currency })}</span>
+              <span className="bo-num">{billingMoney({ amount: month.amount, currency: data.currency })}</span>
               <i style={{ height: `${Math.max(3, (Math.max(0, month.amount) / most) * 56)}%` }} aria-hidden="true" />
-              <span className="ad-mute">{month.label}</span>
+              <span className="bo-mute">{month.label}</span>
             </div>
           ))}
         </div>
       </Card>
       <Card plain>
         {data.payments.length ? (
-          <table className="ad-table">
+          <table className="bo-table">
             <thead>
               <tr>
-                <th className="ad-desk">Date</th>
+                <th className="bo-desk">Date</th>
                 <th>Company</th>
                 <th>Amount</th>
-                <th className="ad-desk">What for</th>
-                <th className="ad-desk">Result</th>
+                <th className="bo-desk">What for</th>
+                <th className="bo-desk">Result</th>
                 <th aria-label="Actions" />
               </tr>
             </thead>
             <tbody>
               {data.payments.map((payment) => (
                 <tr key={payment.id} className="is-link" onClick={() => router.push(`/admin/companies/${payment.companyId}`)}>
-                  <td className="ad-desk ad-num">{dayOf(payment.atIso)}</td>
+                  <td className="bo-desk bo-num">{dayOf(payment.atIso)}</td>
                   <td>
                     {payment.companyName}
-                    <div className="ad-phone ad-mute">{dayOf(payment.atIso)}</div>
+                    <div className="bo-phone bo-mute">{dayOf(payment.atIso)}</div>
                   </td>
-                  <td className="ad-num">
+                  <td className="bo-num">
                     {billingMoney(payment.price)}
-                    <div className="ad-phone">
+                    <div className="bo-phone">
                       <PaymentResult payment={payment} />
                     </div>
                   </td>
-                  <td className="ad-desk ad-mute">{payment.what}</td>
-                  <td className="ad-desk">
+                  <td className="bo-desk bo-mute">{payment.what}</td>
+                  <td className="bo-desk">
                     <PaymentResult payment={payment} />
                   </td>
-                  <td className="ad-end">
+                  <td className="bo-end">
                     <PaymentActions payment={payment} />
                   </td>
                 </tr>
@@ -177,8 +177,8 @@ function Payments() {
 }
 
 const Ready = ({ ok, children }: { ok: boolean; children: React.ReactNode }) => (
-  <p className="ad-ok">
-    {ok ? <Check size={15} color="var(--ad-green)" /> : <TriangleAlert size={15} color="var(--ad-orange)" />}
+  <p className="bo-ok">
+    {ok ? <Check size={15} color="var(--bo-green)" /> : <TriangleAlert size={15} color="var(--bo-orange)" />}
     {children}
   </p>
 );
@@ -197,13 +197,13 @@ function Settings() {
   const off = busy || !isMaster;
   const canStart = stripe.mode === "live" && stripe.webhook && data.plans.some((plan) => plan.onSale);
   return (
-    <div className="ad-stack">
+    <div className="bo-stack">
       <PaymentOptions plans={data.plans} ready={stripe.mode !== ""} />
       <Card icon={SlidersHorizontal} title="Billing settings" detail={isMaster ? "These change it for every company" : "Only a master can change these"}>
-        <div className="ad-set">
+        <div className="bo-set">
           <div>
             <p>Stripe</p>
-            <p className="ad-mute">Its keys stay in Vercel, never here</p>
+            <p className="bo-mute">Its keys stay in Vercel, never here</p>
           </div>
           <div>
             <Ready ok={stripe.mode === "live"}>{stripe.mode === "live" ? "Live key added" : stripe.mode === "test" ? "Test key added, so no real money moves" : "No key added yet"}</Ready>
@@ -215,17 +215,17 @@ function Settings() {
         <Days name="trialDays" label="Free trial" detail="For each new company" saved={rules.trialDays} disabled={off} />
         <Days name="graceDays" label="Before read-only" detail="After a trial ends or a payment fails" saved={rules.graceDays} disabled={off} />
         {REMINDERS.map(([key, label]) => (
-          <div key={key} className="ad-set">
+          <div key={key} className="bo-set">
             <p>{label}</p>
             <GlassSwitch size="sm" checked={rules[key]} disabled={off} ariaLabel={label} onChange={(on) => void act(BILLING, { action: "rules", [key]: on })} />
           </div>
         ))}
-        <div className="ad-set">
+        <div className="bo-set">
           <div>
             <p>Subscriptions</p>
-            <p className="ad-mute">On for everyone except Free companies</p>
+            <p className="bo-mute">On for everyone except Free companies</p>
           </div>
-          <div className="ad-inline">
+          <div className="bo-inline">
             {data.startedAtIso ? (
               <Chip tone="green">Started {dayOf(data.startedAtIso)}</Chip>
             ) : (
@@ -247,7 +247,7 @@ function Settings() {
                 >
                   Start subscriptions
                 </Button>
-                <span className="ad-mute">{canStart ? "Not started, so nobody needs to pay yet" : "Needs Stripe's live key, its webhook and a payment option on sale"}</span>
+                <span className="bo-mute">{canStart ? "Not started, so nobody needs to pay yet" : "Needs Stripe's live key, its webhook and a payment option on sale"}</span>
               </>
             )}
           </div>
@@ -265,7 +265,7 @@ function Days({ name, label, detail, saved, disabled }: { name: "trialDays" | "g
   const ready = typed !== null && typed.trim() !== "" && Number.isInteger(days) && days !== saved;
   return (
     <form
-      className="ad-set"
+      className="bo-set"
       onSubmit={async (event) => {
         event.preventDefault();
         if (ready && (await act(BILLING, { action: "rules", [name]: days }))) setTyped(null);
@@ -273,10 +273,10 @@ function Days({ name, label, detail, saved, disabled }: { name: "trialDays" | "g
     >
       <div>
         <p>{label}</p>
-        <p className="ad-mute">{detail}</p>
+        <p className="bo-mute">{detail}</p>
       </div>
-      <div className="ad-inline">
-        <input className="ad-f cs-glass-field" inputMode="numeric" value={typed ?? saved} onChange={(event) => setTyped(event.target.value.replace(/\D/g, "").slice(0, 3))} aria-label={`${label}, in days`} disabled={disabled} />
+      <div className="bo-inline">
+        <input className="bo-f cs-glass-field" inputMode="numeric" value={typed ?? saved} onChange={(event) => setTyped(event.target.value.replace(/\D/g, "").slice(0, 3))} aria-label={`${label}, in days`} disabled={disabled} />
         days
         <Button submit disabled={disabled || !ready}>
           Save

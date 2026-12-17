@@ -30,21 +30,21 @@ export function CompaniesPage() {
   return (
     <>
       <PageTitle title="Companies" detail="Everyone using CutSmart" />
-      <div className="ad-tools">
+      <div className="bo-tools">
         <Find value={query} onChange={setQuery} placeholder="Search companies or owners" />
         <Tabs value={shown} options={SHOWN} onChange={setShown} />
       </div>
-      <div className="ad-stack">
+      <div className="bo-stack">
         <Card plain>
           {list.length ? (
-            <table className="ad-table">
+            <table className="bo-table">
               <thead>
                 <tr>
                   <th>Company</th>
-                  <th className="ad-desk">Subscription</th>
-                  <th className="ad-desk">Active users</th>
-                  <th className="ad-desk ad-wide">Projects</th>
-                  <th className="ad-desk ad-wide">Created</th>
+                  <th className="bo-desk">Subscription</th>
+                  <th className="bo-desk">Active users</th>
+                  <th className="bo-desk bo-wide">Projects</th>
+                  <th className="bo-desk bo-wide">Created</th>
                   <th>Last active</th>
                 </tr>
               </thead>
@@ -55,29 +55,29 @@ export function CompaniesPage() {
                   return (
                     <tr key={company.id} className="is-link" onClick={() => router.push(href)}>
                       <td>
-                        <div className="ad-who">
-                          <span className="ad-ic">
+                        <div className="bo-who">
+                          <span className="bo-ic">
                             <Building2 size={14} />
                           </span>
-                          <div className="ad-who-text">
+                          <div className="bo-who-text">
                             <Link href={href} onClick={(event) => event.stopPropagation()}>
                               {company.name}
                             </Link>
-                            <span className="ad-mute">{company.owner?.name ?? "No owner"}</span>
-                            <span className="ad-phone">
+                            <span className="bo-mute">{company.owner?.name ?? "No owner"}</span>
+                            <span className="bo-phone">
                               <Chip tone={tone}>{label}</Chip>
                             </span>
                           </div>
                         </div>
                       </td>
-                      <td className="ad-desk">
+                      <td className="bo-desk">
                         <Chip tone={tone}>{label}</Chip>
                       </td>
-                      <td className="ad-desk ad-num">
+                      <td className="bo-desk bo-num">
                         {company.activeUsers} of {company.users}
                       </td>
-                      <td className="ad-desk ad-wide ad-num">{company.projects}</td>
-                      <td className="ad-desk ad-wide">{dayOf(company.createdAtIso)}</td>
+                      <td className="bo-desk bo-wide bo-num">{company.projects}</td>
+                      <td className="bo-desk bo-wide">{dayOf(company.createdAtIso)}</td>
                       <td>{ago(company.lastActiveIso, now)}</td>
                     </tr>
                   );

@@ -43,25 +43,25 @@ export function ReportsPage({ find, open }: { find: string; open: string }) {
   return (
     <>
       <PageTitle title="Reports" detail="Problems and ideas people send from inside CutSmart" />
-      <div className="ad-tools">
+      <div className="bo-tools">
         <Find value={query} onChange={setQuery} placeholder="Search reports" />
         {from ? <Button onClick={() => setFrom("")}>Only from {sender}. Show everyone&apos;s</Button> : null}
         <Tabs value={shown} options={SHOWN} onChange={setShown} />
       </div>
-      <div className="ad-split">
+      <div className="bo-split">
         <Card plain>
           {list.length ? (
             list.map((report) => (
-              <button key={report.id} type="button" className="ad-report" aria-current={picked?.id === report.id} onClick={() => pick(report.id)}>
+              <button key={report.id} type="button" className="bo-report" aria-current={picked?.id === report.id} onClick={() => pick(report.id)}>
                 <span>
-                  <span className="ad-acts">
+                  <span className="bo-acts">
                     <Chip tone={REPORT_KINDS[report.kind].tone}>{REPORT_KINDS[report.kind].label}</Chip>
                     {report.newReply ? <Chip tone="purple">New reply</Chip> : null}
                   </span>
-                  <span className="ad-mute">{ago(report.createdAtIso, now)}</span>
+                  <span className="bo-mute">{ago(report.createdAtIso, now)}</span>
                 </span>
                 <span>{report.subject}</span>
-                <span className="ad-mute">
+                <span className="bo-mute">
                   {[report.from.name, report.companyName].filter(Boolean).join(" at ")}
                   {report.status === "progress" ? ", in progress" : ""}
                 </span>
@@ -96,13 +96,13 @@ function ReportDetails({ report, now }: { report: AdminReportRow; now: number })
   const { label, tone } = REPORT_STATUSES[report.status];
   return (
     <Card>
-      <div className="ad-acts" style={{ padding: "10px 0 7px" }}>
+      <div className="bo-acts" style={{ padding: "10px 0 7px" }}>
         <Chip tone={REPORT_KINDS[report.kind].tone}>{REPORT_KINDS[report.kind].label}</Chip>
         <Chip tone={tone}>{label}</Chip>
       </div>
       <h1>{report.subject}</h1>
-      {report.body ? <p className="ad-words" style={{ margin: "7px 0" }}>{report.body}</p> : null}
-      <div style={{ margin: "9px 0", borderBlock: "1px solid var(--ad-line)", paddingTop: 4 }}>
+      {report.body ? <p className="bo-words" style={{ margin: "7px 0" }}>{report.body}</p> : null}
+      <div style={{ margin: "9px 0", borderBlock: "1px solid var(--bo-line)", paddingTop: 4 }}>
         <Facts
           rows={[
             ["From", report.from.name || "Not known"],
@@ -113,7 +113,7 @@ function ReportDetails({ report, now }: { report: AdminReportRow; now: number })
           ]}
         />
       </div>
-      <div className="ad-acts">
+      <div className="bo-acts">
         {(Object.keys(REPORT_STATUSES) as ReportStatus[])
           .filter((status) => status !== report.status)
           .map((status) => (
@@ -134,24 +134,24 @@ function ReportDetails({ report, now }: { report: AdminReportRow; now: number })
       </div>
       {report.messages.map((message) =>
         message.status ? (
-          <p key={message.atIso + message.status} className="ad-mute" style={{ marginTop: 7 }}>
+          <p key={message.atIso + message.status} className="bo-mute" style={{ marginTop: 7 }}>
             {changeWords(message, message.status)}, {ago(message.atIso, now)}
           </p>
         ) : (
-          <div key={message.atIso + message.text} className={`ad-msg${message.note ? " is-note" : message.fromThem ? " is-theirs" : ""}`}>
-            <p className="ad-mute">
+          <div key={message.atIso + message.text} className={`bo-msg${message.note ? " is-note" : message.fromThem ? " is-theirs" : ""}`}>
+            <p className="bo-mute">
               {message.byName}, {ago(message.atIso, now)}
               {message.note ? " (private note, only admins see this)" : ""}
             </p>
-            <p className="ad-words">{message.text}</p>
+            <p className="bo-words">{message.text}</p>
           </div>
         ),
       )}
-      <label className="ad-field" style={{ marginTop: 11 }}>
-        <span className="ad-mute">Your reply</span>
-        <textarea className="ad-f cs-glass-field" value={words} onChange={(event) => setWords(event.target.value)} placeholder={`Write to ${report.from.name.split(" ")[0] || "them"}`} />
+      <label className="bo-field" style={{ marginTop: 11 }}>
+        <span className="bo-mute">Your reply</span>
+        <textarea className="bo-f cs-glass-field" value={words} onChange={(event) => setWords(event.target.value)} placeholder={`Write to ${report.from.name.split(" ")[0] || "them"}`} />
       </label>
-      <div className="ad-acts" style={{ marginTop: 8 }}>
+      <div className="bo-acts" style={{ marginTop: 8 }}>
         <Button icon={Mail} look="main" disabled={busy || !words.trim() || !report.from.email} onClick={() => void answer("reply")}>
           Send reply
         </Button>
@@ -159,7 +159,7 @@ function ReportDetails({ report, now }: { report: AdminReportRow; now: number })
           Save as private note
         </Button>
       </div>
-      <p className="ad-mute" style={{ marginTop: 7 }}>
+      <p className="bo-mute" style={{ marginTop: 7 }}>
         {report.from.email ? `They see a reply in My Reports, and it's emailed to ${report.from.email}.` : "There's no email to reply to."}
       </p>
     </Card>

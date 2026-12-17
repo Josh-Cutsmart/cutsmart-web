@@ -28,17 +28,17 @@ export function EventList({ events, now, named = true, empty = "Nothing yet." }:
         const more = [event.detail, NOBODY.includes(event.by) ? "" : `by ${event.by}`].filter(Boolean).join(", ");
         return (
           <div key={event.id}>
-            {days[index] === days[index - 1] ? null : <p className="ad-day">{days[index]}</p>}
-            <div className="ad-event">
-              <span className="ad-time ad-mute ad-num">{timeOf(event.atIso)}</span>
-              <span className="ad-ic" style={toneStyle(tone)}>
+            {days[index] === days[index - 1] ? null : <p className="bo-day">{days[index]}</p>}
+            <div className="bo-event">
+              <span className="bo-time bo-mute bo-num">{timeOf(event.atIso)}</span>
+              <span className="bo-ic" style={toneStyle(tone)}>
                 <Icon size={14} />
               </span>
-              <div className="ad-grow">
+              <div className="bo-grow">
                 <p>
                   {named ? (
                     <>
-                      <Link className="ad-link" href={`/admin/companies/${event.companyId}`}>
+                      <Link className="bo-link" href={`/admin/companies/${event.companyId}`}>
                         {event.companyName}
                       </Link>{" "}
                       {event.text}
@@ -47,7 +47,7 @@ export function EventList({ events, now, named = true, empty = "Nothing yet." }:
                     event.text.charAt(0).toUpperCase() + event.text.slice(1)
                   )}
                 </p>
-                {more ? <p className="ad-mute">{more}</p> : null}
+                {more ? <p className="bo-mute">{more}</p> : null}
               </div>
               <Chip tone={tone}>{event.kind}</Chip>
             </div>

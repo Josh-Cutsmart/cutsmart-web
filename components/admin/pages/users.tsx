@@ -30,7 +30,7 @@ export function UsersPage() {
   return (
     <>
       <PageTitle title="Users" detail={count(data.users.length, "account")} />
-      <div className="ad-tools">
+      <div className="bo-tools">
         <Find value={query} onChange={setQuery} placeholder="Search names, emails or companies" />
         <Tabs value={shown} options={SHOWN} onChange={setShown} />
       </div>
@@ -41,42 +41,42 @@ export function UsersPage() {
 
 export function UserTable({ users, now, onOpen, withCompany }: { users: AdminUserRow[]; now: number; onOpen: (user: AdminUserRow, event: React.MouseEvent<HTMLElement>) => void; withCompany?: boolean }) {
   return (
-    <table className="ad-table">
+    <table className="bo-table">
       <thead>
         <tr>
           <th>User</th>
-          {withCompany ? <th className="ad-desk">Company</th> : null}
-          <th className="ad-desk">Role</th>
+          {withCompany ? <th className="bo-desk">Company</th> : null}
+          <th className="bo-desk">Role</th>
           <th>Last active</th>
-          <th className="ad-desk ad-wide">Account created</th>
-          {withCompany ? <th className="ad-desk">Status</th> : null}
+          <th className="bo-desk bo-wide">Account created</th>
+          {withCompany ? <th className="bo-desk">Status</th> : null}
         </tr>
       </thead>
       <tbody>
         {users.map((user) => (
           <tr key={user.uid} className="is-link" onClick={(event) => onOpen(user, event)}>
             <td>
-              <div className="ad-who">
+              <div className="bo-who">
                 <Avatar name={user.name} email={user.email} color={user.color} />
                 <button
                   type="button"
-                  className="ad-who-text"
+                  className="bo-who-text"
                   onClick={(event) => {
                     event.stopPropagation();
                     onOpen(user, event);
                   }}
                 >
                   <span>{user.name}</span>
-                  <span className="ad-mute">{user.email}</span>
+                  <span className="bo-mute">{user.email}</span>
                 </button>
               </div>
             </td>
-            {withCompany ? <td className="ad-desk">{user.companyName || <span className="ad-mute">None</span>}</td> : null}
-            <td className="ad-desk">{user.roleName}</td>
+            {withCompany ? <td className="bo-desk">{user.companyName || <span className="bo-mute">None</span>}</td> : null}
+            <td className="bo-desk">{user.roleName}</td>
             <td>{ago(user.lastActiveIso, now)}</td>
-            <td className="ad-desk ad-wide">{dayOf(user.createdAtIso)}</td>
+            <td className="bo-desk bo-wide">{dayOf(user.createdAtIso)}</td>
             {withCompany ? (
-              <td className="ad-desk">{user.disabled ? <Chip tone="red">Turned off</Chip> : user.verified ? <Chip tone="green">OK</Chip> : <Chip tone="orange">Not verified</Chip>}</td>
+              <td className="bo-desk">{user.disabled ? <Chip tone="red">Turned off</Chip> : user.verified ? <Chip tone="green">OK</Chip> : <Chip tone="orange">Not verified</Chip>}</td>
             ) : null}
           </tr>
         ))}

@@ -26,23 +26,23 @@ export function OverviewPage() {
   return (
     <>
       <PageTitle title="Overview" detail={longDay(now)} />
-      <div className="ad-stats">
+      <div className="bo-stats">
         {stats.map(([label, number, detail, href, color]) => (
-          <Link key={label} className="ad-stat" href={href} style={{ "--ad-tone": color } as React.CSSProperties}>
+          <Link key={label} className="bo-stat" href={href} style={{ "--bo-tone": color } as React.CSSProperties}>
             <strong>{number}</strong>
             <span>{label}</span>
-            <span className="ad-mute">{detail}</span>
+            <span className="bo-mute">{detail}</span>
           </Link>
         ))}
       </div>
-      <div className="ad-two">
-        <div className="ad-stack">
+      <div className="bo-two">
+        <div className="bo-stack">
           <Card icon={TriangleAlert} title="Needs you" detail={data.needs.length ? count(data.needs.length, "thing") : ""}>
             {data.needs.length ? (
               data.needs.map((need) => {
                 const Icon = NEED_ICONS[need.icon];
                 return (
-                  <Row key={need.href + need.title} lead={<Icon size={17} color={`var(--ad-${need.tone})`} />} title={need.title} detail={need.detail}>
+                  <Row key={need.href + need.title} lead={<Icon size={17} color={`var(--bo-${need.tone})`} />} title={need.title} detail={need.detail}>
                     <LinkButton href={need.href}>Open</LinkButton>
                   </Row>
                 );
@@ -59,7 +59,7 @@ export function OverviewPage() {
                 title={user.name}
                 detail={[user.companyName || "No company yet", user.roleName].filter(Boolean).join(", ")}
               >
-                <span className="ad-mute">{dayOf(user.createdAtIso)}</span>
+                <span className="bo-mute">{dayOf(user.createdAtIso)}</span>
                 <Button onClick={(event) => openUser(user, event)}>Open</Button>
               </Row>
             ))}

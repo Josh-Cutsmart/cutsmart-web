@@ -25,7 +25,7 @@ export function CompanyPage({ id }: { id: string }) {
   const { openUser } = useAdmin();
   const { data, error, now } = useAdminData<AdminCompanyDetail>(url);
   const back = (
-    <Link className="ad-back" href="/admin/companies">
+    <Link className="bo-back" href="/admin/companies">
       <ArrowLeft size={14} />
       Companies
     </Link>
@@ -46,8 +46,8 @@ export function CompanyPage({ id }: { id: string }) {
       <PageTitle title={company.name} detail={standing.detail}>
         <Chip tone={standing.tone}>{standing.label}</Chip>
       </PageTitle>
-      <div className="ad-two">
-        <div className="ad-stack">
+      <div className="bo-two">
+        <div className="bo-stack">
           <Card icon={Building2} title="Company">
             <Facts
               rows={[
@@ -68,12 +68,12 @@ export function CompanyPage({ id }: { id: string }) {
             <EventList events={data.events.slice(0, EVENTS_SHOWN)} now={now} named={false} />
           </Card>
         </div>
-        <div className="ad-stack">
+        <div className="bo-stack">
           <Subscription data={data} now={now} />
           <Card icon={Receipt} title="Payments">
             {data.payments.length ? (
               data.payments.map((payment) => (
-                <Row key={payment.id} title={<span className="ad-num">{billingMoney(payment.price)}</span>} detail={[payment.what.replace(/\.$/, ""), dayOf(payment.atIso)].filter(Boolean).join(", ")}>
+                <Row key={payment.id} title={<span className="bo-num">{billingMoney(payment.price)}</span>} detail={[payment.what.replace(/\.$/, ""), dayOf(payment.atIso)].filter(Boolean).join(", ")}>
                   <PaymentActions payment={payment} />
                   <PaymentResult payment={payment} />
                 </Row>

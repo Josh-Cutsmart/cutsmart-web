@@ -14,14 +14,14 @@ import { useGlassModalPopOrigin, type GlassModalOrigin } from "@/lib/use-glass-m
 
 // The back end's parts (components/admin/admin.css).
 
-export const toneStyle = (tone: Tone) => (tone ? ({ "--ad-tone": `var(--ad-${tone})` } as React.CSSProperties) : undefined);
+export const toneStyle = (tone: Tone) => (tone ? ({ "--bo-tone": `var(--bo-${tone})` } as React.CSSProperties) : undefined);
 
 export function PageTitle({ title, detail, children }: { title: string; detail?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="ad-title">
+    <div className="bo-title">
       <div>
         <h1>{title}</h1>
-        {detail ? <p className="ad-mute">{detail}</p> : null}
+        {detail ? <p className="bo-mute">{detail}</p> : null}
       </div>
       {children}
     </div>
@@ -30,28 +30,28 @@ export function PageTitle({ title, detail, children }: { title: string; detail?:
 
 export function Card({ icon: Icon, title, detail, right, plain, children }: { icon?: LucideIcon; title?: string; detail?: ReactNode; right?: ReactNode; plain?: boolean; children?: ReactNode }) {
   return (
-    <section className="ad-card">
+    <section className="bo-card">
       {title ? (
-        <div className="ad-head">
+        <div className="bo-head">
           {Icon ? (
-            <span className="ad-ic">
+            <span className="bo-ic">
               <Icon size={14} />
             </span>
           ) : null}
           <div>
             <h2>{title}</h2>
-            {detail ? <p className="ad-mute">{detail}</p> : null}
+            {detail ? <p className="bo-mute">{detail}</p> : null}
           </div>
           {right}
         </div>
       ) : null}
-      {plain ? children : <div className="ad-body">{children}</div>}
+      {plain ? children : <div className="bo-body">{children}</div>}
     </section>
   );
 }
 
 export const Chip = ({ tone = "", children }: { tone?: Tone; children: ReactNode }) => (
-  <span className="ad-chip" style={toneStyle(tone)}>
+  <span className="bo-chip" style={toneStyle(tone)}>
     {children}
   </span>
 );
@@ -60,14 +60,14 @@ const HUES = ["#2f6bff", "#0f8a7e", "#b4560a", "#7c4ddb", "#c23b6e", "#3d7a2c", 
 export function Avatar({ name, email = "", color = "" }: { name: string; email?: string; color?: string }) {
   const fill = /^#[0-9a-f]{6}$/i.test(color) ? color : HUES[[...(email || name)].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % HUES.length];
   return (
-    <span className="ad-av" style={{ backgroundColor: fill, color: readableTextOn(fill) }} aria-hidden="true">
+    <span className="bo-av" style={{ backgroundColor: fill, color: readableTextOn(fill) }} aria-hidden="true">
       {contactInitials(name, email)}
     </span>
   );
 }
 
 type ButtonProps = { icon?: LucideIcon; look?: "main" | "stop" | "red"; children: ReactNode; disabled?: boolean; title?: string };
-const buttonClass = (look?: string) => `ad-btn${look ? ` is-${look}` : ""}`;
+const buttonClass = (look?: string) => `bo-btn${look ? ` is-${look}` : ""}`;
 export function Button({ icon: Icon, look, children, submit, onClick, ...rest }: ButtonProps & { submit?: boolean; onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void }) {
   return (
     <button
@@ -94,13 +94,13 @@ export function LinkButton({ href, icon: Icon, children, outside }: { href: stri
   );
   if (outside || href.startsWith("mailto:")) {
     return (
-      <a className="ad-btn" href={href} {...(outside ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+      <a className="bo-btn" href={href} {...(outside ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
         {inside}
       </a>
     );
   }
   return (
-    <Link className="ad-btn" href={href} onClick={(event) => event.stopPropagation()}>
+    <Link className="bo-btn" href={href} onClick={(event) => event.stopPropagation()}>
       {inside}
     </Link>
   );
@@ -109,11 +109,11 @@ export function LinkButton({ href, icon: Icon, children, outside }: { href: stri
 // A line in a card: what it is (and a few words more), and what's done with it on the right.
 export function Row({ lead, title, detail, children }: { lead?: ReactNode; title: ReactNode; detail?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="ad-row">
+    <div className="bo-row">
       {lead}
-      <div className="ad-grow">
+      <div className="bo-grow">
         <p>{title}</p>
-        {detail ? <p className="ad-mute">{detail}</p> : null}
+        {detail ? <p className="bo-mute">{detail}</p> : null}
       </div>
       {children}
     </div>
@@ -122,7 +122,7 @@ export function Row({ lead, title, detail, children }: { lead?: ReactNode; title
 
 export function Facts({ rows }: { rows: Array<[label: string, value: ReactNode] | null> }) {
   return (
-    <dl className="ad-facts">
+    <dl className="bo-facts">
       {rows.map((row) =>
         row ? (
           <div key={row[0]}>
@@ -135,20 +135,20 @@ export function Facts({ rows }: { rows: Array<[label: string, value: ReactNode] 
   );
 }
 
-export const Empty = ({ children }: { children: ReactNode }) => <p className="ad-empty">{children}</p>;
+export const Empty = ({ children }: { children: ReactNode }) => <p className="bo-empty">{children}</p>;
 
 export function Find({ value, onChange, placeholder }: { value: string; onChange: (value: string) => void; placeholder: string }) {
   return (
-    <div className="ad-find">
+    <div className="bo-find">
       <Search size={15} />
-      <input type="search" className="ad-f cs-glass-field" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
+      <input type="search" className="bo-f cs-glass-field" value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} aria-label={placeholder} />
     </div>
   );
 }
 
 export function Tabs<T extends string>({ value, options, onChange }: { value: T; options: ReadonlyArray<readonly [value: T, label: string]>; onChange: (value: T) => void }) {
   return (
-    <div className="ad-segs">
+    <div className="bo-segs">
       <Segmented size="sm" pill value={value} options={options.map(([option, label]) => ({ value: option, label }))} onChange={onChange} />
     </div>
   );
@@ -158,16 +158,16 @@ export function Tabs<T extends string>({ value, options, onChange }: { value: T;
 export function Loading({ url, error }: { url: string; error: string }) {
   if (error) {
     return (
-      <section className="ad-card ad-empty" role="alert">
+      <section className="bo-card bo-empty" role="alert">
         <p style={{ marginBottom: 10 }}>{error}</p>
         <Button onClick={() => void loadAdminData(url)}>Try again</Button>
       </section>
     );
   }
   return (
-    <SkeletonGroup label="Loading" className="ad-stack">
+    <SkeletonGroup label="Loading" className="bo-stack">
       {[0, 1].map((card) => (
-        <div key={card} className="ad-card ad-body" style={{ paddingTop: 12 }}>
+        <div key={card} className="bo-card bo-body" style={{ paddingTop: 12 }}>
           {[62, 88, 74, 81].map((width) => (
             <Skeleton key={width} className="mb-2.5 h-3.5 rounded-[6px]" style={{ width: `${width}%` }} />
           ))}
@@ -214,9 +214,9 @@ export function Pop({ open, origin, onClose, title, width = 500, children }: { o
   return createPortal(
     <div className="fixed inset-0 z-[2400] flex items-center justify-center px-4 py-4">
       <button type="button" aria-label="Close" tabIndex={-1} onClick={onClose} className="glass-modal-backdrop absolute inset-0" />
-      <div ref={panelRef} role="dialog" aria-modal="true" tabIndex={-1} className="glass-modal-panel ad ad-pop relative z-[2401] w-full outline-none" style={{ maxWidth: width }}>
+      <div ref={panelRef} role="dialog" aria-modal="true" tabIndex={-1} className="glass-modal-panel bo bo-pop relative z-[2401] w-full outline-none" style={{ maxWidth: width }}>
         <GlassModalHeader title={title} onClose={onClose} />
-        <div className="ad-pop-body">{children}</div>
+        <div className="bo-pop-body">{children}</div>
       </div>
     </div>,
     document.body,

@@ -20,11 +20,11 @@ export function ActivityPage({ company }: { company: string }) {
   const list = data.events.filter(
     (event) => (!companyId || event.companyId === companyId) && (!kind || event.kind === kind) && matches(query, event.companyName, event.text, event.detail, event.by),
   );
-  const pick = "ad-btn ad-pick";
+  const pick = "bo-btn bo-pick";
   return (
     <>
       <PageTitle title="Activity" detail="Payments, subscriptions and other changes to companies" />
-      <div className="ad-tools">
+      <div className="bo-tools">
         <Find value={query} onChange={setQuery} placeholder="Search activity" />
         <GlassDropdown
           ariaLabel="Company"

@@ -55,18 +55,18 @@ export function PaymentOptions({ plans, ready }: { plans: AdminPlan[]; ready: bo
     >
       {plans.length ? (
         plans.map((plan) => (
-          <div key={plan.id} className="ad-set ad-plan">
-            <div className="ad-grow">
+          <div key={plan.id} className="bo-set bo-plan">
+            <div className="bo-grow">
               <p>
-                {plan.name}, <span className="ad-num">{billingTerms(plan)}</span>
+                {plan.name}, <span className="bo-num">{billingTerms(plan)}</span>
               </p>
-              <p className="ad-mute">
+              <p className="bo-mute">
                 {[plan.companies ? count(plan.companies, "company", "companies") : "Nobody on it yet", plan.onEarlierPrice ? `${plan.onEarlierPrice} on an earlier price` : "", plan.note].filter(Boolean).join(", ")}
               </p>
             </div>
-            <div className="ad-inline">
+            <div className="bo-inline">
               <GlassSwitch size="sm" checked={plan.onSale} disabled={off} ariaLabel={`${plan.name} on sale`} onChange={(on) => void act(BILLING, { action: "plan-sale", id: plan.id, on })} />
-              <span className="ad-mute">{plan.onSale ? "On sale" : "Off sale"}</span>
+              <span className="bo-mute">{plan.onSale ? "On sale" : "Off sale"}</span>
               <Button disabled={off} onClick={(event) => edit(plan, event)}>
                 Edit
               </Button>
@@ -114,8 +114,8 @@ function PlanChange({ plan, change }: { plan: AdminPlan; change: NonNullable<Adm
   const tooLate = now >= Date.parse(change.fromIso) - DAY_MS;
   const to = billingTerms({ ...plan, amount: change.amount });
   return (
-    <div className="ad-note ad-plan-change">
-      <Row lead={<CalendarClock size={16} color="var(--ad-orange)" />} title={`Goes to ${to} on ${shortDay(change.fromIso)}, for everyone on it`} detail={tooLate ? "Companies are being moved to it now" : `Set by ${change.byName}. Their owners have been told`}>
+    <div className="bo-note bo-plan-change">
+      <Row lead={<CalendarClock size={16} color="var(--bo-orange)" />} title={`Goes to ${to} on ${shortDay(change.fromIso)}, for everyone on it`} detail={tooLate ? "Companies are being moved to it now" : `Set by ${change.byName}. Their owners have been told`}>
         {tooLate ? null : (
           <Button
             disabled={busy || !isMaster}
@@ -194,50 +194,50 @@ function PlanEditor({ plan, isFirst, onDone }: { plan: AdminPlan | null; isFirst
 
   return (
     <form
-      className="ad-stack"
+      className="bo-stack"
       onSubmit={(event) => {
         event.preventDefault();
         if (ready && !busy) void save();
       }}
     >
-      <label className="ad-field">
-        <span className="ad-mute">Name</span>
-        <input className="ad-f cs-glass-field" value={name} onChange={(event) => setName(event.target.value)} maxLength={40} placeholder="Quarterly" />
+      <label className="bo-field">
+        <span className="bo-mute">Name</span>
+        <input className="bo-f cs-glass-field" value={name} onChange={(event) => setName(event.target.value)} maxLength={40} placeholder="Quarterly" />
       </label>
-      <div className="ad-field">
-        <span className="ad-mute">Price ({BILLING_CURRENCY})</span>
-        <div className="ad-inline">
+      <div className="bo-field">
+        <span className="bo-mute">Price ({BILLING_CURRENCY})</span>
+        <div className="bo-inline">
           $
-          <input className="ad-f cs-glass-field" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value.replace(/[^\d.]/g, ""))} aria-label="Price" disabled={waiting} />
+          <input className="bo-f cs-glass-field" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value.replace(/[^\d.]/g, ""))} aria-label="Price" disabled={waiting} />
           every
-          <input className="ad-f cs-glass-field" style={{ width: 48 }} inputMode="numeric" value={times} onChange={(event) => setTimes(event.target.value.replace(/\D/g, "").slice(0, 3))} aria-label="How many" disabled={waiting} />
-          <GlassDropdown ariaLabel="Weeks, months or years" value={unit} options={BILLING_UNITS.map((value) => ({ value, label: every === 1 ? value : `${value}s` }))} onChange={(value) => setUnit(value as BillingUnit)} triggerClassName="ad-btn" menuMinWidth={110} disabled={waiting} />
+          <input className="bo-f cs-glass-field" style={{ width: 48 }} inputMode="numeric" value={times} onChange={(event) => setTimes(event.target.value.replace(/\D/g, "").slice(0, 3))} aria-label="How many" disabled={waiting} />
+          <GlassDropdown ariaLabel="Weeks, months or years" value={unit} options={BILLING_UNITS.map((value) => ({ value, label: every === 1 ? value : `${value}s` }))} onChange={(value) => setUnit(value as BillingUnit)} triggerClassName="bo-btn" menuMinWidth={110} disabled={waiting} />
         </div>
       </div>
-      <label className="ad-field">
-        <span className="ad-mute">Note under it (optional)</span>
-        <input className="ad-f cs-glass-field" value={note} onChange={(event) => setNote(event.target.value)} maxLength={80} placeholder="Best value" />
+      <label className="bo-field">
+        <span className="bo-mute">Note under it (optional)</span>
+        <input className="bo-f cs-glass-field" value={note} onChange={(event) => setNote(event.target.value)} maxLength={80} placeholder="Best value" />
       </label>
-      {waiting ? <p className="ad-note">Its price is already set to change. Cancel that first to set a different one.</p> : null}
+      {waiting ? <p className="bo-note">Its price is already set to change. Cancel that first to set a different one.</p> : null}
       {plan && plan.companies > 0 && newPeriod ? (
-        <p className="ad-note">
+        <p className="bo-note">
           How often it&apos;s paid only changes for new subscribers. {count(plan.companies, "company", "companies")} already on it {plan.companies === 1 ? "carries" : "carry"} on as {plan.companies === 1 ? "it is" : "they are"}.
         </p>
       ) : null}
       {canMoveAll ? (
-        <div className="ad-field">
-          <span className="ad-mute">{newPrice ? "Who pays the new price?" : `${count(plan.onEarlierPrice, "company", "companies")} on it ${plan.onEarlierPrice === 1 ? "pays" : "pay"} an earlier price`}</span>
-          <div role="radiogroup" aria-label="Who pays the new price?" className="ad-stack" style={{ gap: 6 }}>
-            <button type="button" role="radio" aria-checked={who === "new"} className="ad-choice" onClick={() => setWho("new")}>
+        <div className="bo-field">
+          <span className="bo-mute">{newPrice ? "Who pays the new price?" : `${count(plan.onEarlierPrice, "company", "companies")} on it ${plan.onEarlierPrice === 1 ? "pays" : "pay"} an earlier price`}</span>
+          <div role="radiogroup" aria-label="Who pays the new price?" className="bo-stack" style={{ gap: 6 }}>
+            <button type="button" role="radio" aria-checked={who === "new"} className="bo-choice" onClick={() => setWho("new")}>
               <span>
                 {newPrice ? "New subscribers only" : "Leave them on it"}
-                <span className="ad-mute" style={{ display: "block" }}>Companies already on it keep paying what they do now</span>
+                <span className="bo-mute" style={{ display: "block" }}>Companies already on it keep paying what they do now</span>
               </span>
             </button>
-            <button type="button" role="radio" aria-checked={who === "everyone"} className="ad-choice" onClick={() => setWho("everyone")}>
+            <button type="button" role="radio" aria-checked={who === "everyone"} className="bo-choice" onClick={() => setWho("everyone")}>
               <span>
                 Everyone on it, from a date
-                <span className="ad-mute" style={{ display: "block" }}>Their owners are emailed now. Each company pays {billingMoney({ amount, currency: plan.currency })} from its first payment on or after that day</span>
+                <span className="bo-mute" style={{ display: "block" }}>Their owners are emailed now. Each company pays {billingMoney({ amount, currency: plan.currency })} from its first payment on or after that day</span>
               </span>
             </button>
           </div>
@@ -245,33 +245,33 @@ function PlanEditor({ plan, isFirst, onDone }: { plan: AdminPlan | null; isFirst
       ) : null}
       {preview ? (
         <>
-          <label className="ad-field">
-            <span className="ad-mute">The day it changes, at least {BILLING_LEAST_NOTICE_DAYS} days away</span>
-            <input className="ad-f cs-glass-field" type="date" value={day} min={earliest} max={latest} onChange={(event) => setDay(event.target.value)} />
+          <label className="bo-field">
+            <span className="bo-mute">The day it changes, at least {BILLING_LEAST_NOTICE_DAYS} days away</span>
+            <input className="bo-f cs-glass-field" type="date" value={day} min={earliest} max={latest} onChange={(event) => setDay(event.target.value)} />
           </label>
-          {dayIsFine ? null : <p style={{ color: "var(--ad-red)" }}>Pick a day between {shortDay(now + BILLING_LEAST_NOTICE_DAYS * DAY_MS)} and {shortDay(now + 365 * DAY_MS)}.</p>}
-          <label className="ad-field">
-            <span className="ad-mute">Anything to add (optional)</span>
-            <textarea className="ad-f cs-glass-field" value={message} onChange={(event) => setMessage(event.target.value)} maxLength={1000} placeholder="Why it's changing" />
+          {dayIsFine ? null : <p style={{ color: "var(--bo-red)" }}>Pick a day between {shortDay(now + BILLING_LEAST_NOTICE_DAYS * DAY_MS)} and {shortDay(now + 365 * DAY_MS)}.</p>}
+          <label className="bo-field">
+            <span className="bo-mute">Anything to add (optional)</span>
+            <textarea className="bo-f cs-glass-field" value={message} onChange={(event) => setMessage(event.target.value)} maxLength={1000} placeholder="Why it's changing" />
           </label>
-          <div className="ad-field">
-            <span className="ad-mute">The email each owner gets</span>
-            <div className="ad-note ad-stack" style={{ gap: 6 }}>
+          <div className="bo-field">
+            <span className="bo-mute">The email each owner gets</span>
+            <div className="bo-note bo-stack" style={{ gap: 6 }}>
               <p style={{ fontWeight: 600 }}>{preview.title}</p>
               <p>{preview.message}</p>
-              {message.trim() ? <p className="ad-words">{message.trim()}</p> : null}
+              {message.trim() ? <p className="bo-words">{message.trim()}</p> : null}
               <p>{BILLING_PRICE_CHANGE_ENDING}</p>
             </div>
           </div>
         </>
       ) : null}
-      <div className="ad-acts" style={{ justifyContent: "flex-end", marginTop: 2 }}>
+      <div className="bo-acts" style={{ justifyContent: "flex-end", marginTop: 2 }}>
         <Button onClick={onDone}>Cancel</Button>
         <Button submit look="main" disabled={busy || !ready}>
           {everyone ? "Email the owners and set it" : plan ? "Save" : "Add it"}
         </Button>
       </div>
-      {plan === null ? <p className="ad-mute">It&apos;s on sale as soon as it&apos;s added.</p> : null}
+      {plan === null ? <p className="bo-mute">It&apos;s on sale as soon as it&apos;s added.</p> : null}
     </form>
   );
 }

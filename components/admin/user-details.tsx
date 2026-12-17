@@ -28,11 +28,11 @@ export function UserDetails({ uid, row, onLeave }: { uid: string; row: AdminUser
 
   return (
     <>
-      <div className="ad-who">
+      <div className="bo-who">
         <Avatar name={user.name} email={user.email} color={user.color} />
-        <div className="ad-who-text" style={{ display: "block", flex: 1 }}>
+        <div className="bo-who-text" style={{ display: "block", flex: 1 }}>
           <h2>{user.name}</h2>
-          <p className="ad-mute">{user.email}</p>
+          <p className="bo-mute">{user.email}</p>
         </div>
         {user.admin ? <Chip tone="purple">{user.admin === "master" ? "Master" : "CutSmart admin"}</Chip> : null}
       </div>
@@ -48,8 +48,8 @@ export function UserDetails({ uid, row, onLeave }: { uid: string; row: AdminUser
           user.otherCompanies ? ["Other companies", user.otherCompanies] : null,
         ]}
       />
-      {locked ? <p className="ad-note">This is a master&apos;s account, so only a master can change it.</p> : null}
-      <div className="ad-acts">
+      {locked ? <p className="bo-note">This is a master&apos;s account, so only a master can change it.</p> : null}
+      <div className="bo-acts">
         <Button
           icon={KeyRound}
           disabled={busy || !user.email || user.disabled}
@@ -102,13 +102,13 @@ export function UserDetails({ uid, row, onLeave }: { uid: string; row: AdminUser
                 Change role
               </Button>
             )}
-            <Link className="ad-btn" href={`/admin/companies/${user.companyId}`} onClick={onLeave}>
+            <Link className="bo-btn" href={`/admin/companies/${user.companyId}`} onClick={onLeave}>
               <Building2 size={14} />
               Open company
             </Link>
           </>
         ) : null}
-        <Link className="ad-btn" href={`/admin/reports?find=${encodeURIComponent(user.uid)}`} onClick={onLeave}>
+        <Link className="bo-btn" href={`/admin/reports?find=${encodeURIComponent(user.uid)}`} onClick={onLeave}>
           <Inbox size={14} />
           Their reports
         </Link>
