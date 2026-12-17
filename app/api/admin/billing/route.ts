@@ -21,8 +21,9 @@ import {
   startSubscriptions,
   startTrialFor,
   webhookIsSetUp,
+  webhookProblem,
 } from "@/lib/billing-server";
-import { stripeMode } from "@/lib/billing-stripe-server";
+import { stripeKeyProblem, stripeMode } from "@/lib/billing-stripe-server";
 import { possessive } from "@/lib/possessive";
 
 // GET              — every company's subscription, and the settings.
@@ -39,7 +40,7 @@ export const maxDuration = 60;
 const MORE_DAYS = 14;
 
 async function billingPage(): Promise<AdminBilling> {
-  const [directory, plans, setup, toStart] = await Promise.all([
+  const [directory, plans, setup, toStart, keyProblem] = await Promise.all([
     loadDirectory(),
     listBillingPlans().catch((error) => {
       console.error("[admin] couldn't read the payment options:", error);
@@ -47,6 +48,7 @@ async function billingPage(): Promise<AdminBilling> {
     }),
     billingSetup(),
     countTrialsToStart(),
+    stripeKeyProblem(),
   ]);
   const paying = [...directory.billing.values()].filter((record) => record.subscribed);
   return {
@@ -70,7 +72,7 @@ async function billingPage(): Promise<AdminBilling> {
     rules: setup.rules,
     startedAtIso: setup.startedAtIso,
     toStart,
-    stripe: { mode: stripeMode(), webhook: webhookIsSetUp(), webhookHeardAtIso: setup.webhookHeardAtIso },
+    stripe: { mode: stripeMode(), keyProblem, webhook: webhookIsSetUp(), webhookProblem: webhookProblem(), webhookHeardAtIso: setup.webhookHeardAtIso },
   };
 }
 

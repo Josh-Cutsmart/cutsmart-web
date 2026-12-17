@@ -22,8 +22,9 @@ export function UserDetails({ uid, row, onLeave }: { uid: string; row: AdminUser
   const send = (action: string, more: Record<string, unknown> = {}) => act(USERS, { action, uid, ...more });
   const isOwner = user.roleId === "owner";
   const isMe = user.email === me.email;
-  // (A master's own account is only for a master to change.)
-  const locked = user.admin === "master" && !isMaster;
+  const theirsIsMaster = user.admin === "master";
+  // (A master's account is only for a master to change.)
+  const locked = theirsIsMaster && !isMaster;
   const off = busy || locked;
 
   return (
@@ -43,7 +44,7 @@ export function UserDetails({ uid, row, onLeave }: { uid: string; row: AdminUser
           ["Company", user.companyName || "None"],
           ["Role there", user.roleName || "None"],
           ["Email", user.verified ? "Verified" : "Not verified"],
-          ["Account", user.disabled ? "Turned off" : "On"],
+          ["Account", user.disabled ? "Turned off" : "Active"],
           user.mobile ? ["Mobile", user.mobile] : null,
           user.otherCompanies ? ["Other companies", user.otherCompanies] : null,
         ]}
@@ -64,7 +65,7 @@ export function UserDetails({ uid, row, onLeave }: { uid: string; row: AdminUser
             Clear their PIN
           </Button>
         ) : null}
-        {user.verified || user.admin === "master" ? null : (
+        {user.verified || theirsIsMaster ? null : (
           <Button
             icon={Check}
             disabled={off}
@@ -113,25 +114,28 @@ export function UserDetails({ uid, row, onLeave }: { uid: string; row: AdminUser
           Their reports
         </Link>
       </div>
-      <div>
-        <Row title={user.disabled ? "Turn this account back on" : "Turn off this account"} detail={user.disabled ? "They can sign in again" : isMe ? "You can't turn your own off" : "They can't sign in until it's back on"}>
-          {user.disabled ? (
-            <Button disabled={off} onClick={() => void send("turn-on")}>
-              Turn on
-            </Button>
-          ) : (
-            <Button
-              look="red"
-              disabled={off || isMe}
-              onClick={async (event) => {
-                if (await ask({ title: "Turn off this account", message: `${user.name} is signed out, and can't sign in until it's turned back on.`, confirm: "Turn off", stop: true }, event)) void send("turn-off");
-              }}
-            >
-              Turn off
-            </Button>
-          )}
-        </Row>
-      </div>
+      {/* (A master's can't be turned off, by anyone.) */}
+      {theirsIsMaster && !user.disabled ? null : (
+        <div>
+          <Row title={user.disabled ? "Turn this account back on" : "Turn off this account"} detail={user.disabled ? "They can sign in again" : isMe ? "You can't turn your own off" : "They can't sign in until it's back on"}>
+            {user.disabled ? (
+              <Button disabled={off} onClick={() => void send("turn-on")}>
+                Turn on
+              </Button>
+            ) : (
+              <Button
+                look="red"
+                disabled={off || isMe}
+                onClick={async (event) => {
+                  if (await ask({ title: "Turn off this account", message: `${user.name} is signed out, and can't sign in until it's turned back on.`, confirm: "Turn off", stop: true }, event)) void send("turn-off");
+                }}
+              >
+                Turn off
+              </Button>
+            )}
+          </Row>
+        </div>
+      )}
     </>
   );
 }

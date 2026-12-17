@@ -30,7 +30,8 @@ import { captureGlassModalOrigin, type GlassModalOrigin } from "@/lib/use-glass-
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export function PaymentOptions({ plans, ready }: { plans: AdminPlan[]; ready: boolean }) {
+// `notReady`: why Stripe can't be used yet ("" when it can).
+export function PaymentOptions({ plans, notReady }: { plans: AdminPlan[]; notReady: string }) {
   const { act, ask, busy, isMaster } = useAdmin();
   const [editing, setEditing] = useState<{ plan: AdminPlan | null; origin: GlassModalOrigin; key: number } | null>(null);
   const [open, setOpen] = useState(false);
@@ -47,7 +48,7 @@ export function PaymentOptions({ plans, ready }: { plans: AdminPlan[]; ready: bo
       detail={isMaster ? "What companies pick from when they subscribe" : "Only a master can change these"}
       right={
         isMaster ? (
-          <Button icon={Plus} look="main" disabled={busy || !ready} onClick={(event) => edit(null, event)}>
+          <Button icon={Plus} look="main" disabled={busy || Boolean(notReady)} onClick={(event) => edit(null, event)}>
             Add option
           </Button>
         ) : null
@@ -95,7 +96,7 @@ export function PaymentOptions({ plans, ready }: { plans: AdminPlan[]; ready: bo
           </div>
         ))
       ) : (
-        <Empty>{ready ? "None yet. Companies can't subscribe until there's one." : "Add Stripe's key in Vercel first."}</Empty>
+        <Empty>{notReady || "None yet. Companies can't subscribe until there's one."}</Empty>
       )}
       {editing ? (
         <Pop open={open} origin={editing.origin} onClose={() => setOpen(false)} title={editing.plan ? `Edit ${editing.plan.name}` : "Add a payment option"} width={460}>

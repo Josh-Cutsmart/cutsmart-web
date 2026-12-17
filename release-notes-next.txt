@@ -23,6 +23,7 @@ whatsNew: [
 <li>Do more maths on an answer and the new working is added under the old</li>
 <li>A box or drop-down with something missing stays red until it's fixed, and its message stays with its row when other rows move</li>
 <li>Double-click a drawer's depth in the Cutlist List for its weight and Push to open, and PTO shows beside a drawer's height only when it's push to open</li>
+<li>Every size box takes a decimal place, like 200.5: the linked heights and widths on Doors and Drawers, hinge positions, Initial Measure on a phone, and gaps in the kitchen drawing</li>
 </ul>
 <u><b>Changelog</b></u>
 <ul>

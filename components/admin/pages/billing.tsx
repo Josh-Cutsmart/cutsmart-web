@@ -195,10 +195,11 @@ function Settings() {
   if (!data) return <Loading url={BILLING} error={error} />;
   const { rules, stripe } = data;
   const off = busy || !isMaster;
-  const canStart = stripe.mode === "live" && stripe.webhook && data.plans.some((plan) => plan.onSale);
+  const keyWorks = stripe.mode !== "" && !stripe.keyProblem;
+  const canStart = keyWorks && stripe.mode === "live" && stripe.webhook && data.plans.some((plan) => plan.onSale);
   return (
     <div className="bo-stack">
-      <PaymentOptions plans={data.plans} ready={stripe.mode !== ""} />
+      <PaymentOptions plans={data.plans} notReady={keyWorks ? "" : stripe.keyProblem ? "Stripe's key needs fixing first." : "Add Stripe's key in Vercel first."} />
       <Card icon={SlidersHorizontal} title="Billing settings" detail={isMaster ? "These change it for every company" : "Only a master can change these"}>
         <div className="bo-set">
           <div>
@@ -206,9 +207,9 @@ function Settings() {
             <p className="bo-mute">Its keys stay in Vercel, never here</p>
           </div>
           <div>
-            <Ready ok={stripe.mode === "live"}>{stripe.mode === "live" ? "Live key added" : stripe.mode === "test" ? "Test key added, so no real money moves" : "No key added yet"}</Ready>
+            <Ready ok={keyWorks && stripe.mode === "live"}>{stripe.keyProblem || (stripe.mode === "live" ? "Live key added" : stripe.mode === "test" ? "Test key added, so no real money moves" : "No key added yet")}</Ready>
             <Ready ok={stripe.webhook}>
-              {!stripe.webhook ? "No webhook secret added yet" : stripe.webhookHeardAtIso ? `Webhook working, last heard ${ago(stripe.webhookHeardAtIso, now)}` : "Webhook secret added, nothing heard yet"}
+              {!stripe.webhook ? stripe.webhookProblem || "No webhook secret added yet" : stripe.webhookHeardAtIso ? `Webhook working, last heard ${ago(stripe.webhookHeardAtIso, now)}` : "Webhook secret added, nothing heard yet"}
             </Ready>
           </div>
         </div>

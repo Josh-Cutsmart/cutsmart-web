@@ -157,7 +157,8 @@ export async function handleStripeEvent(event: Stripe.Event): Promise<void> {
 }
 
 const webhookSecret = (): string => str(process.env.STRIPE_WEBHOOK_SECRET).replace(/^["']|["']$/g, "");
-export const webhookIsSetUp = (): boolean => Boolean(webhookSecret());
+export const webhookIsSetUp = (): boolean => webhookSecret().startsWith("whsec_");
+export const webhookProblem = (): string => (webhookSecret() && !webhookIsSetUp() ? "The webhook secret in Vercel isn't right. It starts with whsec_." : "");
 
 export function readStripeEvent(payload: string, signature: string): Stripe.Event {
   const secret = webhookSecret();

@@ -2645,7 +2645,7 @@ function parseCutlistGrainFields(rawGrain: unknown, rawBoolean?: unknown): { gra
 
 function formatMm(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "";
-  const rounded = Math.floor(value * 10) / 10;
+  const rounded = floorToTenth(value);
   return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/\.?0+$/, "");
 }
 
@@ -3725,9 +3725,11 @@ function ContractorNotesDrawerBody({
   );
 }
 
+// Down to a tenth of a mm — the hair added first is for what a computer leaves off a sum of them (2.8 - 0.1 is 2.6999…, not 2.6).
+const floorToTenth = (value: number): number => Math.floor(value * 10 + 1e-6) / 10;
 function formatDoorFrontHeightValue(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "";
-  const rounded = Math.floor(value * 10) / 10;
+  const rounded = floorToTenth(value);
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(/\.?0+$/, "");
 }
 
@@ -3736,9 +3738,14 @@ function frontSizeNumber(value: unknown): number {
   const text = String(value ?? "").trim();
   return Number.parseFloat(evaluateDimensionMath(text) ?? text);
 }
-// Fronts' sizes as they're stored, with one being typed as a sum left as typed.
+// Fronts' sizes as they're stored, with one being typed left as typed: a sum, or a number that still comes to its size — "200."
+// is on its way to "200.5" (put back as "200", its decimal point could never be typed).
 function frontSizeTexts(sizes: number[], typed: string[]): string[] {
-  return sizes.map((value, index) => (/\d[+\-*/x]/.test(String(typed[index] ?? "")) ? typed[index] : formatDoorFrontHeightValue(value)));
+  return sizes.map((value, index) => {
+    const text = String(typed[index] ?? "").trim();
+    const asTyped = /\d[+\-*/x]/.test(text) || (/^(?:\d+\.?\d*|\.\d*)$/.test(text) && (Number.parseFloat(text) || 0) === value);
+    return asTyped ? text : formatDoorFrontHeightValue(value);
+  });
 }
 
 function computeDoorDrawerTotalLeft(
@@ -7302,9 +7309,14 @@ function isNumericCutlistInputKey(key: string): boolean {
   return key === "height" || key === "width" || key === "depth" || key === "quantity";
 }
 
+const isCutlistSizeKey = (key: string): boolean => key === "height" || key === "width" || key === "depth";
 function sanitizeCutlistNumericInput(key: string, value: unknown): string {
-  if (key === "height" || key === "width" || key === "depth") return dimensionMathText(value);
-  return wholeMathText(value);
+  return isCutlistSizeKey(key) ? dimensionMathText(value) : wholeMathText(value);
+}
+// The keypad a phone brings up for one: a size's has a decimal point on it, a quantity's just numbers.
+function cutlistKeypad(key: string): { inputMode?: "decimal" | "numeric"; pattern?: string } {
+  if (isCutlistSizeKey(key)) return { inputMode: "decimal" };
+  return isNumericCutlistInputKey(key) ? { inputMode: "numeric", pattern: "[0-9]*" } : {};
 }
 
 function BoardPillDropdown({
@@ -13954,7 +13966,9 @@ export default function ProjectDetailsPage() {
       if (!(target instanceof HTMLInputElement)) return;
       if (target.inputMode !== "decimal" && target.inputMode !== "numeric") return;
       const sum = target.value.replace(/\s/g, "");
-      const answer = evaluateDimensionMath(target.value);
+      const worked = evaluateDimensionMath(target.value);
+      // (Not a sum, but a number with nothing after its decimal point, "200.": just the number.)
+      const answer = worked ?? (/^\d*\.$/.test(sum) ? sum.slice(0, -1) : null);
       if (answer == null || answer === target.value) return;
       const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
       if (!setValue) return;
@@ -13963,7 +13977,7 @@ export default function ProjectDetailsPage() {
       flushSync(() => {
         setValue.call(target, answer);
         target.dispatchEvent(new Event("input", { bubbles: true }));
-        if (at) recordTypedSumRef.current(at.rowId, at.field, sum, answer);
+        if (at && worked != null) recordTypedSumRef.current(at.rowId, at.field, sum, worked);
       });
     };
     const onFocusOut = (event: FocusEvent) => workOut(event.target);
@@ -27164,7 +27178,7 @@ export default function ProjectDetailsPage() {
       const cabinetry: Partial<ProductionFormState["cabinetry"]> = {};
       const hardware: Partial<ProductionHardwareSettings> = {};
       const summary: string[] = [];
-      const mm = (text: string) => numericOnlyText(text.replace(/mm$/i, ""));
+      const mm = (text: string) => numericDimensionText(text.replace(/mm$/i, ""));
       for (const [key, label] of [
         ["carcassThickness", "Carcass Thickness"],
         ["panelThickness", "Panel Thickness"],
@@ -27824,7 +27838,8 @@ export default function ProjectDetailsPage() {
     const count = Math.max(1, Number.parseInt(existing.doorFrontCount || "1", 10) || 1);
     const nextWidths = normalizeDoorFrontWidths(existing.doorFrontWidths, count);
     const nextManual = normalizeDoorFrontWidthManual(existing.doorFrontWidthManual, count);
-    if (String(nextWidths[index] ?? "").trim().length > 0) return;
+    if (frontSizeNumber(nextWidths[index]) > 0) return;
+    nextWidths[index] = "";
     // Still empty on blur — now actually rejoin the auto-split group.
     nextManual[index] = false;
     updateDraftCutlistRow(id, { doorFrontWidths: nextWidths, doorFrontWidthManual: nextManual });
@@ -28477,7 +28492,8 @@ export default function ProjectDetailsPage() {
       const count = Number.parseInt(prev.doorFrontCount || "", 10) || 0;
       const nextHeights = normalizeDoorFrontHeights(prev.doorFrontHeights, count);
       const nextManual = normalizeDoorFrontHeightManual(prev.doorFrontHeightManual, count);
-      if (String(nextHeights[index] ?? "").trim().length > 0) return prev;
+      if (frontSizeNumber(nextHeights[index]) > 0) return prev;
+      nextHeights[index] = "";
       const rebalanced = rebalanceDoorFrontHeights(
         nextHeights,
         String(prev.height ?? ""),
@@ -28714,7 +28730,8 @@ export default function ProjectDetailsPage() {
       const count = Number.parseInt(prev.doorFrontCount || "", 10) || 0;
       const nextWidths = normalizeDoorFrontWidths(prev.doorFrontWidths, count);
       const nextManual = normalizeDoorFrontWidthManual(prev.doorFrontWidthManual, count);
-      if (String(nextWidths[index] ?? "").trim().length > 0) return prev;
+      if (frontSizeNumber(nextWidths[index]) > 0) return prev;
+      nextWidths[index] = "";
       const rebalanced = rebalanceDoorFrontWidths(
         nextWidths,
         String(prev.width ?? ""),
@@ -28772,7 +28789,8 @@ export default function ProjectDetailsPage() {
     const count = Number.parseInt(existing.doorFrontCount || "", 10) || 0;
     const nextWidths = normalizeDoorFrontWidths(existing.doorFrontWidths, count);
     const nextManual = normalizeDoorFrontWidthManual(existing.doorFrontWidthManual, count);
-    if (String(nextWidths[index] ?? "").trim().length > 0) return;
+    if (frontSizeNumber(nextWidths[index]) > 0) return;
+    nextWidths[index] = "";
     const rebalanced = rebalanceDoorFrontWidths(
       nextWidths,
       String(existing.width ?? ""),
@@ -28847,7 +28865,8 @@ export default function ProjectDetailsPage() {
     const count = Number.parseInt(existing.doorFrontCount || "", 10) || 0;
     const nextHeights = normalizeDoorFrontHeights(existing.doorFrontHeights, count);
     const nextManual = normalizeDoorFrontHeightManual(existing.doorFrontHeightManual, count);
-    if (String(nextHeights[index] ?? "").trim().length > 0) return;
+    if (frontSizeNumber(nextHeights[index]) > 0) return;
+    nextHeights[index] = "";
     // Still empty on blur — now actually rejoin the auto-split group, so it (and every other
     // still-unpinned front) shows the live even-split of whatever space is left over from any
     // pinned fronts.
@@ -29194,7 +29213,7 @@ export default function ProjectDetailsPage() {
     const overallHeightLabelX = isCompactProjectViewport ? frameX - 10 : frameX - 18;
     const formatSvgMeasure = (value: number) => {
       if (!Number.isFinite(value)) return "0";
-      const floored = Math.floor(value * 10) / 10;
+      const floored = floorToTenth(value);
       return Number.isInteger(floored) ? String(floored) : floored.toFixed(1).replace(/\.0$/, "");
     };
     const horizontalGapLineColor = "#00E35B";
@@ -32551,12 +32570,11 @@ export default function ProjectDetailsPage() {
             ref={registerCutlistWarnCellRef(rowKey, fieldKey)}
             disabled={disabled}
             value={value}
-            inputMode="numeric"
-            pattern="[0-9]*"
+            inputMode="decimal"
             title={offDoor ? `Can't exceed ${maxValue}` : undefined}
             onChange={(e) => {
               clearWarningForCell(rowKey, fieldKey);
-              onChange(direction, index, wholeMathText(e.target.value));
+              onChange(direction, index, dimensionMathText(e.target.value));
             }}
             onBlur={(e) => {
               if (offDoor && maxValue != null) showDoorHingeLimitWarning(rowKey, fieldKey, rowLabel, maxValue);
@@ -32722,9 +32740,8 @@ export default function ProjectDetailsPage() {
         data-sum-cell={`${row.id}::hinges_${direction}_${index}`}
         autoFocus
         value={editingHingeCellDraft}
-        inputMode="numeric"
-        pattern="[0-9]*"
-        onChange={(e) => setEditingHingeCellDraft(wholeMathText(e.target.value))}
+        inputMode="decimal"
+        onChange={(e) => setEditingHingeCellDraft(dimensionMathText(e.target.value))}
         onBlur={() => {
           void commitDoorHingeValue(row.id, direction, index, editingHingeCellDraft);
           setEditingHingeCell(null);
@@ -40116,8 +40133,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           <input
             ref={registerCutlistWarnCellRef(draft.id, "height")}
             disabled={salesReadOnly}
-            inputMode="numeric"
-            pattern="[0-9]*"
+            inputMode="decimal"
             value={draft.height}
             onChange={(e) => updateInitialDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })}
             title={warningForCell(draft.id, "height") || undefined}
@@ -40139,8 +40155,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         <input
           ref={registerCutlistWarnCellRef(draft.id, "width")}
           disabled={salesReadOnly}
-          inputMode="numeric"
-          pattern="[0-9]*"
+          inputMode="decimal"
           value={draft.width}
           onChange={(e) => updateInitialDraftCutlistRow(draft.id, { width: dimensionMathText(e.target.value) })}
           title={warningForCell(draft.id, "width") || undefined}
@@ -40167,8 +40182,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         <input
           ref={registerCutlistWarnCellRef(draft.id, "depth")}
           disabled={salesReadOnly}
-          inputMode="numeric"
-          pattern="[0-9]*"
+          inputMode="decimal"
           value={draft.depth}
           onChange={(e) => updateInitialDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })}
           title={warningForCell(draft.id, "depth") || undefined}
@@ -52583,8 +52597,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   <input
                     ref={registerCutlistWarnCellRef(draft.id, "height")}
                     disabled={salesReadOnly}
-                    inputMode="numeric"
-                    pattern="[0-9]*"
+                    inputMode="decimal"
                     value={draft.height}
                     onChange={(e) => updateInitialDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })}
                     title={warningForCell(draft.id, "height") || undefined}
@@ -52598,8 +52611,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 <input
                   ref={registerCutlistWarnCellRef(draft.id, "width")}
                   disabled={salesReadOnly}
-                  inputMode="numeric"
-                  pattern="[0-9]*"
+                  inputMode="decimal"
                   value={draft.width}
                   onChange={(e) => updateInitialDraftCutlistRow(draft.id, { width: dimensionMathText(e.target.value) })}
                   title={warningForCell(draft.id, "width") || undefined}
@@ -52612,8 +52624,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 <input
                   ref={registerCutlistWarnCellRef(draft.id, "depth")}
                   disabled={salesReadOnly}
-                  inputMode="numeric"
-                  pattern="[0-9]*"
+                  inputMode="decimal"
                   value={draft.depth}
                   onChange={(e) => updateInitialDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })}
                   title={warningForCell(draft.id, "depth") || undefined}
@@ -53965,7 +53976,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                               );
                                             })()
                                           ) : isInitialEditing(row.id, key) ? (
-                                            <input inputMode={isNumericCutlistInputKey(key) ? "decimal" : undefined}
+                                            <input {...cutlistKeypad(key)}
                                               autoFocus
                                               value={initialEditingCellValue}
                                               onChange={(e) => setInitialEditingCellValue(isNumericCutlistInputKey(key) ? sanitizeCutlistNumericInput(key, e.target.value) : e.target.value)}
@@ -56635,8 +56646,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                                 ref={registerCutlistWarnCellRef(row.id, key)}
                                                 autoFocus
                                                 defaultValue={editingCellValue}
-                                                inputMode="numeric"
-                                                pattern="[0-9]*"
+                                                {...cutlistKeypad(key)}
                                                 onChange={(e) => {
                                               const next = sanitizeCutlistNumericInput(key, e.target.value);
                                                   editingCellValueRef.current = next;
@@ -56856,8 +56866,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                             ref={registerCutlistWarnCellRef(row.id, key)}
                                             autoFocus
                                             defaultValue={editingCellValue}
-                                            inputMode={isNumericCutlistInputKey(key) ? "numeric" : undefined}
-                                            pattern={isNumericCutlistInputKey(key) ? "[0-9]*" : undefined}
+                                            {...cutlistKeypad(key)}
                                             onChange={(e) => {
                                               const next = isNumericCutlistInputKey(key) ? sanitizeCutlistNumericInput(key, e.target.value) : e.target.value;
                                               editingCellValueRef.current = next;
@@ -70751,8 +70760,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                               <input
                                                 autoFocus
                                                 value={editingCellValue}
-                                                inputMode={isNumericCutlistInputKey(key) ? "numeric" : undefined}
-                                                pattern={isNumericCutlistInputKey(key) ? "[0-9]*" : undefined}
+                                                {...cutlistKeypad(key)}
                                                 onChange={(e) => setEditingCellValue(isNumericCutlistInputKey(key) ? sanitizeCutlistNumericInput(key, e.target.value) : e.target.value)}
                                                 onBlur={() => void commitCellEdit()}
                                                 onKeyDown={(e) => {

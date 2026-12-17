@@ -64,8 +64,10 @@ export async function changeUser(caller: AdminCaller, uid: string, action: UserA
     return `${person.name} will be signed out everywhere within the hour.`;
   }
   // turn-off / turn-on
-  if (uid === caller.uid) throw new AdminError("own-account", "You can't turn your own account off.", 409);
   const off = action === "turn-off";
+  // (Not by another master either, so there's always someone who can get in here. One that's off already can be turned back on.)
+  if (off && isMasterEmail(person.email)) throw new AdminError("masters-stay-on", "A master's account can't be turned off.", 409);
+  if (uid === caller.uid) throw new AdminError("own-account", "You can't turn your own account off.", 409);
   await accounts().updateUser(uid, { disabled: off });
   if (off) await accounts().revokeRefreshTokens(uid);
   await logAdmin(caller, `Turned ${possessive(person.name)} account ${off ? "off" : "on"}`, about);

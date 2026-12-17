@@ -130,7 +130,8 @@ export type AdminBilling = {
   startedAtIso: string;
   // How many companies' trials starting subscriptions would start.
   toStart: number;
-  stripe: { mode: "test" | "live" | ""; webhook: boolean; webhookHeardAtIso: string };
+  // (Each `…Problem`: what's wrong with what's in Vercel, in words.)
+  stripe: { mode: "test" | "live" | ""; keyProblem: string; webhook: boolean; webhookProblem: string; webhookHeardAtIso: string };
 };
 export type AdminPayments = { payments: AdminPaymentRow[]; months: Array<{ key: string; label: string; amount: number }>; currency: string };
 

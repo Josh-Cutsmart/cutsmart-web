@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import mastersFile from "@/dev-emails.txt";
 import type { AdminLogRow, AdminRole } from "@/lib/admin-types";
 import { verifyBearerUser } from "@/lib/api-auth";
-import { BillingError } from "@/lib/billing-stripe-server";
+import { BillingError, stripeErrorWords } from "@/lib/billing-stripe-server";
 import { adminAuth, adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
 
 // Who can use the CutSmart Admin back end (app/(backend)/admin), checked here for every one of its requests (app/api/admin):
@@ -99,6 +99,8 @@ export async function adminRoute(request: NextRequest, work: (caller: AdminCalle
       return NextResponse.json({ ok: false, error: error.code, message: error.message }, { status: error.httpStatus });
     }
     console.error(`[admin] ${request.method} ${new URL(request.url).pathname} failed:`, error);
+    const stripeSaid = stripeErrorWords(error);
+    if (stripeSaid) return NextResponse.json({ ok: false, error: "stripe", message: stripeSaid }, { status: 502 });
     return NextResponse.json({ ok: false, error: "failed", message: "That didn't work. Please try again." }, { status: 500 });
   }
 }

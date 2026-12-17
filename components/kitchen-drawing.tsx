@@ -328,6 +328,8 @@ const GHOST = "#2563EB";
 const GHOST_ID = "__ghost";
 
 // ---- Plan maths.
+// A size in mm, to a tenth.
+const toTenth = (mm: number): number => Math.round(mm * 10) / 10;
 const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1]];
 const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1]];
 const mul = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k];
@@ -783,7 +785,7 @@ function layoutKitchen(items: KitchenItem[], units: Map<string, KitchenUnit>, ga
     const next = beside.get(item.id) ?? {};
     const nb = (next.left ? sizes.get(next.left) : undefined) ?? (next.right ? sizes.get(next.right) : undefined);
     const wall = item.level === "wall";
-    const width = Math.max(1, Math.round(item.gapMm ?? 600));
+    const width = Math.max(1, item.gapMm ?? 600);
     const z0 = nb && !nb.tall ? nb.z0 : wall ? wallZ0(gaps) : kickOf(gaps);
     const height = nb && !nb.tall ? nb.height : wall ? 720 : gaps.baseCabHeight;
     sizes.set(item.id, {
@@ -3788,7 +3790,7 @@ export function KitchenDrawing({
   // A gap left beside it: on that side — what was there moving along past it.
   const [gapDraft, setGapDraft] = useState("600");
   const addGap = (item: KitchenItem, side: "left" | "right") => {
-    const mm = Math.round(Number(gapDraft));
+    const mm = toTenth(Number(gapDraft));
     if (!Number.isFinite(mm) || mm <= 0) return;
     const gap: KitchenItem = { id: newId(), level: item.level, kind: "gap", layout: "side", fronts: [], gapMm: mm, gapBench: true, at: { kind: "free", x: 0, y: 0, a: 0 } };
     // (Where it'd go run off that side — then left there, a piece of its own.)
@@ -3809,8 +3811,8 @@ export function KitchenDrawing({
         <div className="flex items-center gap-1.5">
           <input
             type="number"
-            min={1}
-            step={1}
+            min={0}
+            step="any"
             value={gapDraft}
             onChange={(e) => setGapDraft(e.target.value)}
             onFocus={(e) => e.target.select()}
@@ -3838,12 +3840,12 @@ export function KitchenDrawing({
           <input
             key={`${item.id}_${item.gapMm}`}
             type="number"
-            min={1}
-            step={1}
+            min={0}
+            step="any"
             defaultValue={item.gapMm ?? 600}
             onFocus={(e) => e.target.select()}
             onBlur={(e) => {
-              const mm = Math.round(Number(e.target.value));
+              const mm = toTenth(Number(e.target.value));
               if (Number.isFinite(mm) && mm > 0 && mm !== item.gapMm) update(item.id, { gapMm: mm });
             }}
             onKeyDown={(e) => {
@@ -4223,7 +4225,7 @@ export function KitchenDrawing({
     if (tool === "move") return selected ? "Move: drag an arrow, or type a distance, then Enter" : "Move: click a piece";
     if (tool === "rotate") return selected ? "Rotate: drag on the drawing (snaps every 45°), or type an angle, then Enter" : "Rotate: click a piece";
     if (pieceInHand) return `Let go to place it — Ctrl + scroll turns it${dragTurn ? ` (${Math.round((((dragTurn * 180) / Math.PI) % 360 + 360) % 360)}°)` : ""}`;
-    if (selected && selectedSize) return `${nameOf(selected)}  ${Math.round(selectedSize.width)} × ${Math.round(selectedSize.height)} × ${Math.round(selectedSize.depth)}`;
+    if (selected && selectedSize) return `${nameOf(selected)}  ${toTenth(selectedSize.width)} × ${toTenth(selectedSize.height)} × ${toTenth(selectedSize.depth)}`;
     return "Drag a piece onto a face, or onto the floor. Right-click a piece for its options.";
   })();
   const LAYERS: Array<[DrawLayer, string]> = [
@@ -5283,11 +5285,11 @@ export function KitchenDrawing({
                     key={`${selected.id}_${selectedSize.depth}`}
                     type="text"
                     inputMode="decimal"
-                    defaultValue={String(Math.round(selectedSize.depth))}
+                    defaultValue={String(toTenth(selectedSize.depth))}
                     onFocus={(e) => e.target.select()}
                     onBlur={(e) => {
                       const mm = Number.parseFloat(e.target.value);
-                      if (Number.isFinite(mm) && Math.abs(mm - selectedSize.depth) > 0.5) setDepth(selected.id, mm);
+                      if (Number.isFinite(mm) && Math.abs(mm - selectedSize.depth) > 0.05) setDepth(selected.id, mm);
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") (e.target as HTMLInputElement).blur();
@@ -5503,7 +5505,7 @@ export function KitchenDrawing({
                       key={`${key}_${benchOver[key]}`}
                       type="number"
                       min={0}
-                      step={1}
+                      step="any"
                       defaultValue={benchOver[key]}
                       onFocus={(e) => e.target.select()}
                       onBlur={(e) => {

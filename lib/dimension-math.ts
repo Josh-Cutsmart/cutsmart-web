@@ -12,8 +12,8 @@ function numericDecimalText(value: unknown, maxDecimals?: number): string {
   return `${integerPart}${limitedDecimals}`;
 }
 
-// What can be typed in a Height / Width / Depth box: numbers (a decimal place each) and, for a sum, + - * x / between them
-// ("50-16") — worked out as the box is left (evaluateDimensionMath).
+// What can be typed in a Height / Width / Depth box, or any other size's (a gap, a hinge position): numbers (a decimal place
+// each) and, for a sum, + - * x / between them ("50-16") — worked out as the box is left (evaluateDimensionMath).
 export function dimensionMathText(value: unknown): string {
   const raw = String(value ?? "")
     .replace(/[×X]/g, "x")
@@ -23,7 +23,7 @@ export function dimensionMathText(value: unknown): string {
     .map((part, index) => (index % 2 ? part : numericDecimalText(part, 1)))
     .join("");
 }
-// As dimensionMathText, for a box of whole numbers (a quantity, a shelf count, a hinge position): digits and + - * x /. An
+// As dimensionMathText, for a box of whole numbers (a quantity, a shelf count): digits and + - * x /. An
 // answer with a decimal place (what a sum came to, put in as the box is left) goes to the nearest whole number.
 export function wholeMathText(value: unknown): string {
   const text = String(value ?? "").replace(/[×X]/g, "x");
