@@ -24,6 +24,11 @@ whatsNew: [
 <li>A box or drop-down with something missing stays red until it's fixed, and its message stays with its row when other rows move</li>
 <li>Double-click a drawer's depth in the Cutlist List for its weight and Push to open, and PTO shows beside a drawer's height only when it's push to open</li>
 </ul>
+<u><b>Changelog</b></u>
+<ul>
+<li>My Reports: see every issue and suggestion you've sent, where each is up to, and our replies</li>
+<li>Write back, mark one as done, or open it again, and get a notification when we reply or finish one</li>
+</ul>
 <u><b>Everywhere</b></u>
 <ul>
 <li>The Remind me, Backup and Print pop-ups' wording is in the normal text colour instead of grey</li>

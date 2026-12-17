@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, Building2, ChevronRight, Eye, EyeOff, LogOut, Mail, MailCheck, Sparkles, Users } from "lucide-react";
 import "./login-screen.css";
+import { AdminLoginOption } from "@/components/admin/way-in";
 import { AccountSetup } from "@/components/login/account-setup";
 import { DotField } from "@/components/login/dot-field";
 import { FeatureSlider } from "@/components/login/feature-slider";
@@ -83,6 +84,15 @@ function takeAfterLoginPath(): string {
     return path.startsWith("/") && !path.startsWith("//") ? path : "/dashboard";
   } catch {
     return "/dashboard";
+  }
+}
+
+// Whether that page is one of the back end's, which doesn't need a company.
+function backEndIsWaiting(): boolean {
+  try {
+    return /^\/admin(\/|\?|$)/.test(window.sessionStorage.getItem(AFTER_LOGIN_PATH_KEY) || "");
+  } catch {
+    return false;
   }
 }
 
@@ -496,7 +506,7 @@ export function LoginScreen() {
         return;
       }
       // Couldn't tell (a network hiccup): the app does its own retried lookup, which beats a stuck screen.
-      if (lookupFailed) {
+      if (lookupFailed || backEndIsWaiting()) {
         router.replace(takeAfterLoginPath());
         return;
       }
@@ -1189,6 +1199,7 @@ export function LoginScreen() {
               </span>
               <ChevronRight size={18} style={{ color: "var(--text-muted)" }} />
             </button>
+            <AdminLoginOption />
             {errorLine}
             <button type="button" className="lg-link" onClick={() => void onLogOut()}>
               <LogOut size={14} />

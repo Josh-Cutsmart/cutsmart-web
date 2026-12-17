@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
-import { verifyBearerUid } from "@/lib/api-auth";
+import { adminAuth, adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
+import { verifyBearerUser } from "@/lib/api-auth";
 import {
   VERIFICATION_MAX_ATTEMPTS,
   isVerificationCodeExpired,
@@ -13,10 +13,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "missing-firebase-admin-config" }, { status: 500 });
   }
 
-  const uid = await verifyBearerUid(request);
-  if (!uid) {
+  const caller = await verifyBearerUser(request);
+  if (!caller) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
+  const uid = caller.uid;
 
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const code = String(body.code ?? "").trim();
@@ -31,6 +32,11 @@ export async function POST(request: NextRequest) {
   }
   const codeDoc = codeSnap.data() as VerificationCodeDoc;
 
+  // (It proves the address it was sent to, so it's no use if the account's changed to another one since.)
+  const account = await adminAuth?.getUser(uid).catch(() => null);
+  if (!account?.email || account.email.toLowerCase() !== String(codeDoc.email ?? "").toLowerCase()) {
+    return NextResponse.json({ ok: false, error: "no-pending-code" }, { status: 400 });
+  }
   if (codeDoc.attempts >= VERIFICATION_MAX_ATTEMPTS) {
     return NextResponse.json({ ok: false, error: "too-many-attempts" }, { status: 429 });
   }
@@ -47,6 +53,8 @@ export async function POST(request: NextRequest) {
   }
 
   const nowIso = new Date().toISOString();
+  // (On the account itself too, where Firebase takes it off again if its address ever changes: what lib/admin-server.ts goes by.)
+  await adminAuth?.updateUser(uid, { emailVerified: true });
   await adminDb.collection("users").doc(uid).set({ verified: true, verifiedAt: nowIso }, { merge: true });
   await codeRef.delete();
 

@@ -16,7 +16,7 @@ export const SETTINGS_SECTIONS: Array<{
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
 }> = [
   { key: "company", label: "Company", group: "General", icon: Building2, description: "Your brand and the formats used everywhere in CutSmart." },
-  // The owner's (and Dev users') until subscriptions have started for the company: left out of the rail and the searches for anyone
+  // The owner's until subscriptions have started for the company: left out of the rail and the searches for anyone
   // else (useBillingShown, lib/use-billing-status.ts).
   { key: "billing", label: "Billing", group: "General", icon: CreditCard, description: "Your company's CutSmart subscription." },
   // Same icon as the sidebar's Dashboard item (components/app-shell.tsx topNav).

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
-import { verifyBearerUid } from "@/lib/api-auth";
+import { verifyBearerUser } from "@/lib/api-auth";
 import { sendVerificationEmail } from "@/lib/email";
 import {
   VERIFICATION_CODE_TTL_MS,
@@ -15,14 +15,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "missing-firebase-admin-config" }, { status: 500 });
   }
 
-  const uid = await verifyBearerUid(request);
-  if (!uid) {
+  const caller = await verifyBearerUser(request);
+  if (!caller) {
     return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
+  const uid = caller.uid;
 
   const userSnap = await adminDb.collection("users").doc(uid).get();
   const userData = (userSnap.data() ?? {}) as Record<string, unknown>;
-  const email = String(userData.email ?? "").trim();
+  // The address they sign in with, not the one on their profile, which they can write themselves: this is what says it's theirs.
+  const email = caller.email;
   if (Boolean(userData.verified)) {
     return NextResponse.json({ ok: true, alreadyVerified: true });
   }

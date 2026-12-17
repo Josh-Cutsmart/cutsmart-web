@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
 import { verifyBearerUser } from "@/lib/api-auth";
-import { isDevEmailOnServer } from "@/lib/dev-emails-server";
+import { isMasterCaller } from "@/lib/admin-server";
 import {
   cancelScheduledPublish,
   deployStateFor,
@@ -14,7 +14,7 @@ import {
   schedulePublish,
 } from "@/lib/app-version-server";
 
-// Dev users only (public/dev-emails.txt): this deploy's version (or ?version=) — whether it's published or
+// Masters only (lib/admin-server.ts): this deploy's version (or ?version=) — whether it's published or
 // scheduled, and whether publishing from here would make this deploy the live site — plus the publish that's
 // waiting for its time, if any (with its notes, to preview from anywhere); and publishing this deploy's
 // version now or at a set date and time, publishing a scheduled one now, or cancelling one
@@ -23,12 +23,12 @@ import {
 // Making a deploy live, then telling every company.
 export const maxDuration = 60;
 
-async function devCaller(request: NextRequest) {
+async function masterCaller(request: NextRequest) {
   if (!adminDb || !hasFirebaseAdminConfig) return { error: NextResponse.json({ ok: false, error: "missing-firebase-admin-config" }, { status: 500 }) };
   const user = await verifyBearerUser(request);
   if (!user) return { error: NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 }) };
-  if (!(await isDevEmailOnServer(user.email, new URL(request.url).origin))) {
-    return { error: NextResponse.json({ ok: false, error: "not-dev" }, { status: 403 }) };
+  if (!(await isMasterCaller(user))) {
+    return { error: NextResponse.json({ ok: false, error: "masters-only" }, { status: 403 }) };
   }
   return { user };
 }
@@ -38,7 +38,7 @@ function requestHost(request: NextRequest): string {
 }
 
 export async function GET(request: NextRequest) {
-  const caller = await devCaller(request);
+  const caller = await masterCaller(request);
   if (caller.error) return caller.error;
   const content = await readDeployedNotes(new URL(request.url).origin);
   const version = String(new URL(request.url).searchParams.get("version") || "").trim() || content.version;
@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const caller = await devCaller(request);
+  const caller = await masterCaller(request);
   if (caller.error) return caller.error;
   const body = (await request.json().catch(() => ({}))) as { action?: unknown; notify?: unknown; scheduledForIso?: unknown; version?: unknown };
   const action = String(body.action ?? "publish");

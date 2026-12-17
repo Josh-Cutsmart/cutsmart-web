@@ -6,9 +6,9 @@ import { readPublicTextFile } from "@/lib/public-file-server";
 import { addNotificationAndPush } from "@/lib/push-server";
 import { parseUpdateNotesText, type WhatsNewHighlight } from "@/lib/update-notes-utils";
 
-// Publishing a new version — only ever when a Dev user says so (the What's New page's Publish, now or at a
+// Publishing a new version — only ever when a master (dev-emails.txt) says so (the What's New page's Publish, now or at a
 // set date and time). Deploying never publishes anything by itself: a version in public/release-notes.txt
-// that isn't in the changelog yet is a draft only Dev users see.
+// that isn't in the changelog yet is a draft only masters see.
 //
 // Publishing (publishVersionNow):
 // 1. If it's a staged Vercel deploy (built, but not the live site yet), it's made the live site — Vercel's
@@ -282,7 +282,7 @@ export async function schedulePublish(options: {
 }
 
 // The publish that's waiting for its time (at most one — scheduling a newer version replaces it), with what
-// it'll publish, so Dev users can preview it — and see when it goes out — from any page, not just its
+// it'll publish, so masters can preview it — and see when it goes out — from any page, not just its
 // deploy's.
 export type WaitingPublish = PublishContent & { scheduledForIso: string; notify: boolean };
 

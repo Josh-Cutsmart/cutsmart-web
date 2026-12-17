@@ -3,7 +3,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { billingStandingOf, type BillingStanding, type BillingStatus } from "@/lib/billing";
 import { setBillingLock } from "@/lib/billing-lock";
-import { useIsDevUser } from "@/lib/dev-mode";
 import { useCompanyAccess } from "@/lib/use-company-access";
 
 // The open company's subscription (lib/billing.ts), live, for whatever shows it: components/billing-notices.tsx follows its
@@ -43,11 +42,10 @@ export function useBillingStatus(): Snapshot & { standing: BillingStanding } {
   return useMemo(() => ({ ...snapshot, standing: billingStandingOf(snapshot.status, snapshot.now) }), [snapshot]);
 }
 
-// Whether there's a Billing to show in Company Settings: always to the company's owner and to Dev users (who start subscriptions
-// there), and to everyone else once subscriptions have started for the company.
+// Whether there's a Billing to show in Company Settings: always to the company's owner, and to everyone else once
+// subscriptions have started for the company.
 export function useBillingShown(): boolean {
   const { status } = useBillingStatus();
-  const isDev = useIsDevUser();
   const { role } = useCompanyAccess();
-  return Boolean(status) || isDev || role === "owner";
+  return Boolean(status) || role === "owner";
 }

@@ -2,6 +2,7 @@ import { notificationGroupPhrase, notificationWords } from "@/lib/notification-m
 import { WHATS_NEW_URL_PARAM } from "@/lib/update-notes-utils";
 import { quoteDiscountRequestUrl } from "@/lib/quote-discount";
 import { BILLING_NOTIFICATION_TYPE, BILLING_SETTINGS_URL } from "@/lib/billing";
+import { adminReportUrl, myReportUrl, REPORT_UPDATE_NOTIFICATION_TYPE, REPORT_WRITTEN_BACK_NOTIFICATION_TYPE } from "@/lib/app-reports";
 import { COMPANY_BACKUP_NOTIFICATION_TYPE, COMPANY_BACKUP_PUSH_URL } from "@/lib/company-backup-schedule";
 import { ITEM_REMINDER_NOTIFICATION_TYPE } from "@/lib/item-reminders";
 
@@ -118,6 +119,11 @@ export const PUSH_NOTIFICATION_CATEGORIES: readonly PushNotificationCategory[] =
         label: "Billing",
         description: "Your company's free trial is ending, or a payment didn't go through (owners only).",
       },
+      {
+        type: REPORT_UPDATE_NOTIFICATION_TYPE,
+        label: "Your reports",
+        description: "CutSmart answers a problem or idea you sent, or changes its status.",
+      },
       { type: OTHER_PUSH_NOTIFICATION_TYPE, label: "Everything else", description: "Any other notification." },
     ],
   },
@@ -181,7 +187,16 @@ export function notificationAppVersion(input: { appVersion?: unknown; title?: un
   return String(input.appVersion ?? "").trim() || String(input.title ?? "").replace(/^New version\s*/i, "").trim();
 }
 
+// A notification about a report: that one, in My Reports — or for an admin, in the back end.
+export function reportNotificationUrl(input: { type?: unknown; reportId?: unknown }): string {
+  const reportId = String(input.reportId ?? "").trim();
+  if (!reportId) return "";
+  if (input.type === REPORT_UPDATE_NOTIFICATION_TYPE) return myReportUrl(reportId);
+  return input.type === REPORT_WRITTEN_BACK_NOTIFICATION_TYPE ? adminReportUrl(reportId) : "";
+}
+
 export function pushNotificationUrl(input: {
+  reportId?: unknown;
   appVersion?: unknown;
   type?: unknown;
   projectId?: unknown;
@@ -198,6 +213,8 @@ export function pushNotificationUrl(input: {
   // A backup reminder: Backup & Output, with the backup pop-up open.
   if (String(input.type ?? "") === COMPANY_BACKUP_NOTIFICATION_TYPE) return COMPANY_BACKUP_PUSH_URL;
   if (String(input.type ?? "") === BILLING_NOTIFICATION_TYPE) return BILLING_SETTINGS_URL;
+  const reportUrl = reportNotificationUrl(input);
+  if (reportUrl) return reportUrl;
   const unlockRequesterUid = String(input.unlockRequesterUid ?? "").trim();
   if (projectId && unlockRequesterUid) return productionUnlockRequestUrl(projectId, unlockRequesterUid);
   // A discount to answer (a request, or a counter offer): its project, with the box to answer it.

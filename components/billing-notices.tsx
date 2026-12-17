@@ -15,6 +15,11 @@ import { useViewAsRole } from "@/lib/view-as-role";
 
 const days = (count: number) => `${count} ${count === 1 ? "day" : "days"}`;
 
+function notSavedText(lockedByAdmin: boolean, isOwner: boolean): string {
+  if (lockedByAdmin) return "Not saved. CutSmart has made your company read-only.";
+  return isOwner ? "Not saved. CutSmart is read-only until you subscribe." : "Not saved. CutSmart is read-only until your company subscribes.";
+}
+
 // The company's subscription, followed on every page (lib/use-billing-status.ts), with a pill along the top when there's
 // something to do about it: to its owner, the last week of a trial, a trial that's run out and a payment that didn't go
 // through; to everyone, that it's become read-only. X puts it away until the next day (or the next time CutSmart's opened). And
@@ -49,7 +54,7 @@ export function BillingNotices() {
   useEffect(() => {
     sayRef.current = () =>
       show(
-        isOwner ? "Not saved. CutSmart is read-only until you subscribe." : "Not saved. CutSmart is read-only until your company subscribes.",
+        notSavedText(Boolean(status?.lockedByAdmin), isOwner),
         <Lock size={15} />,
         isOwner && !pageOpen ? { label: "Billing", onClick: () => router.push(BILLING_SETTINGS_URL) } : null,
       );
@@ -84,13 +89,17 @@ export function BillingNotices() {
   const locked = standing.kind === "locked";
   const unpaid = status?.state === "overdue";
   let text = "";
-  if (locked && !isOwner) text = "Read-only: ask your company's owner to subscribe";
+  if (locked && status?.lockedByAdmin) text = "Read-only: CutSmart has paused your company. Please get in touch with us";
+  else if (locked && !isOwner) text = "Read-only: ask your company's owner to subscribe";
   else if (locked) text = unpaid ? "Read-only: your last payment didn't go through" : "Read-only until you subscribe";
   else if (!isOwner) text = "";
   else if (standing.kind === "overdue") text = `Your payment didn't go through. Read-only in ${days(standing.lockDaysLeft)}`;
   else if (standing.kind === "trial-over") text = `Your free trial has ended. Read-only in ${days(standing.lockDaysLeft)}`;
   else if (standing.kind === "trial" && standing.trialDaysLeft <= 1) text = "Last day of your free trial";
   else if (standing.kind === "trial" && standing.trialDaysLeft <= 7) text = `${days(standing.trialDaysLeft)} left in your free trial`;
+
+  let billingButton = unpaid ? "Fix it" : "Subscribe";
+  if (status?.lockedByAdmin) billingButton = "Billing";
 
   const thisOne = `${companyId}:${standing.kind}:${Math.floor(now / 86_400_000)}`;
   const pill = Boolean(text) && !pageOpen && !viewAs && putAway !== thisOne;
@@ -114,7 +123,7 @@ export function BillingNotices() {
                 onClick={() => router.push(BILLING_SETTINGS_URL)}
                 className="inline-flex h-7 shrink-0 items-center rounded-full bg-white/90 px-3 text-[12px] font-semibold text-[#0F172A] transition hover:bg-white"
               >
-                {unpaid ? "Fix it" : "Subscribe"}
+                {billingButton}
               </button>
             ) : null}
             <button

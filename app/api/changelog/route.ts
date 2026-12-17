@@ -1,31 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
+import { isMasterCaller } from "@/lib/admin-server";
+import { verifyBearerUser } from "@/lib/api-auth";
 import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
 import { normalizeWhatsNewHighlights } from "@/lib/update-notes-utils";
+
+// What's New, and the problems and ideas people send from the app.
+// GET                              — every published version's notes. Open to anyone, as public/release-notes.txt is.
+// POST { type: "submit-report" }   — a problem or idea, from whoever's signed in (their sign-in says who, not the request).
+//      { type: "sync-versions" }   — a published version's notes edited: masters only (lib/admin-server.ts).
+// Reading and answering what people send is in the back end (app/api/admin/reports).
 
 type AppReportKind = "issue" | "feature";
 
 function toStr(value: unknown) {
   return String(value ?? "").trim();
-}
-
-function toIsoString(value: unknown, fallback = "") {
-  if (value == null) return fallback;
-  if (typeof value === "string") {
-    const raw = value.trim();
-    if (!raw) return fallback;
-    const parsed = new Date(raw);
-    return Number.isNaN(parsed.getTime()) ? raw : parsed.toISOString();
-  }
-  if (value && typeof value === "object" && "toDate" in (value as Record<string, unknown>)) {
-    try {
-      return (value as { toDate: () => Date }).toDate().toISOString();
-    } catch {
-      return fallback;
-    }
-  }
-  if (value instanceof Date) return value.toISOString();
-  return fallback;
 }
 
 function normalizeVersionId(version: string) {
@@ -48,49 +37,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "missing-firebase-admin-config" }, { status: 500 });
   }
 
-  const url = new URL(request.url);
-  const type = toStr(url.searchParams.get("type")).toLowerCase();
+  // (Reports were read here until the back end.)
+  const type = toStr(new URL(request.url).searchParams.get("type")).toLowerCase();
+  if (type && type !== "versions") return NextResponse.json({ ok: false, error: "invalid-type" }, { status: 400 });
 
   try {
-    if (type === "reports") {
-      const mapReportRow = (
-        kind: AppReportKind,
-        data: Record<string, unknown>,
-        id: string,
-      ) => ({
-        id: toStr(data.id) || id,
-        kind,
-        deviceType: (() => {
-          const raw = toStr(data.deviceType).toLowerCase();
-          return raw === "desktop" || raw === "tablet" || raw === "mobile" ? raw : "";
-        })(),
-        subject: toStr(data.subject),
-        body: toStr(data.body),
-        createdAtIso: toIsoString(data.createdAtIso ?? data.createdAt, ""),
-        appVersion: toStr(data.appVersion),
-        reporterEmail: toStr(data.reporterEmail),
-        reporterName: toStr(data.reporterName),
-        reporterUid: toStr(data.reporterUid),
-        completed: Boolean(data.completed),
-        completedAtIso: toIsoString(data.completedAtIso ?? data.completedAt, ""),
-      });
-
-      const [issueSnap, featureSnap] = await Promise.all([
-        reportsCollection("issue").orderBy("createdAt", "desc").limit(500).get(),
-        reportsCollection("feature").orderBy("createdAt", "desc").limit(500).get(),
-      ]);
-      const reports = [
-        ...issueSnap.docs.map((docSnap) =>
-          mapReportRow("issue", (docSnap.data() ?? {}) as Record<string, unknown>, docSnap.id),
-        ),
-        ...featureSnap.docs.map((docSnap) =>
-          mapReportRow("feature", (docSnap.data() ?? {}) as Record<string, unknown>, docSnap.id),
-        ),
-      ].sort((a, b) => String(b.createdAtIso || "").localeCompare(String(a.createdAtIso || "")));
-
-      return NextResponse.json({ ok: true, reports });
-    }
-
     const snap = await versionsCollection().orderBy("capturedAtIso", "desc").limit(500).get();
     const entries = snap.docs
       .map((docSnap) => {
@@ -120,11 +71,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: false, error: "missing-firebase-admin-config" }, { status: 500 });
   }
 
+  const user = await verifyBearerUser(request);
+  if (!user) return NextResponse.json({ ok: false, error: "unauthorized" }, { status: 401 });
   const body = await request.json().catch(() => ({}));
   const type = toStr((body as Record<string, unknown>).type).toLowerCase();
 
   try {
     if (type === "sync-versions") {
+      if (!(await isMasterCaller(user))) return NextResponse.json({ ok: false, error: "masters-only" }, { status: 403 });
       const entries = Array.isArray((body as Record<string, unknown>).entries)
         ? ((body as Record<string, unknown>).entries as unknown[])
         : [];
@@ -162,25 +116,26 @@ export async function POST(request: NextRequest) {
       if (kind !== "issue" && kind !== "feature") {
         return NextResponse.json({ ok: false, error: "invalid-kind" }, { status: 400 });
       }
-      const subject = toStr((body as Record<string, unknown>).subject);
-      const reportBody = toStr((body as Record<string, unknown>).body);
-      const reporterUid = toStr((body as Record<string, unknown>).reporterUid);
-      const reporterEmail = toStr((body as Record<string, unknown>).reporterEmail);
-      if (!subject || !reportBody || !reporterUid || !reporterEmail) {
+      const subject = toStr((body as Record<string, unknown>).subject).slice(0, 300);
+      const reportBody = toStr((body as Record<string, unknown>).body).slice(0, 20_000);
+      if (!subject || !reportBody) {
         return NextResponse.json({ ok: false, error: "missing-required-fields" }, { status: 400 });
       }
+      const profile = ((await adminDb.collection("users").doc(user.uid).get()).data() ?? {}) as Record<string, unknown>;
       const nowIso = new Date().toISOString();
       const ref = reportsCollection(kind as AppReportKind).doc();
       await ref.set({
         id: ref.id,
         kind,
-        deviceType: toStr((body as Record<string, unknown>).deviceType).toLowerCase(),
+        deviceType: toStr((body as Record<string, unknown>).deviceType).toLowerCase().slice(0, 20),
         subject,
         body: reportBody,
-        appVersion: toStr((body as Record<string, unknown>).appVersion),
-        reporterUid,
-        reporterEmail,
-        reporterName: toStr((body as Record<string, unknown>).reporterName),
+        appVersion: toStr((body as Record<string, unknown>).appVersion).slice(0, 40),
+        reporterUid: user.uid,
+        reporterEmail: user.email,
+        reporterName: toStr(profile.displayName ?? profile.name) || user.email,
+        companyId: toStr(profile.companyId),
+        status: "new",
         completed: false,
         completedAtIso: "",
         createdAt: FieldValue.serverTimestamp(),
@@ -191,48 +146,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, id: ref.id });
     }
 
-    if (type === "set-report-completed") {
-      const id = toStr((body as Record<string, unknown>).reportId);
-      const completed = Boolean((body as Record<string, unknown>).completed);
-      if (!id) {
-        return NextResponse.json({ ok: false, error: "missing-report-id" }, { status: 400 });
-      }
-      const nowIso = new Date().toISOString();
-      try {
-        await reportsCollection("issue").doc(id).update({
-          completed,
-          completedAt: completed ? FieldValue.serverTimestamp() : null,
-          completedAtIso: completed ? nowIso : "",
-          updatedAt: FieldValue.serverTimestamp(),
-          updatedAtIso: nowIso,
-        });
-      } catch {
-        await reportsCollection("feature").doc(id).update({
-          completed,
-          completedAt: completed ? FieldValue.serverTimestamp() : null,
-          completedAtIso: completed ? nowIso : "",
-          updatedAt: FieldValue.serverTimestamp(),
-          updatedAtIso: nowIso,
-        });
-      }
-      return NextResponse.json({ ok: true });
-    }
-
-    if (type === "cleanup-version") {
-      const normalizedVersion = toStr((body as Record<string, unknown>).version).replace(/^v+/i, "");
-      if (!normalizedVersion) {
-        return NextResponse.json({ ok: false, error: "missing-version" }, { status: 400 });
-      }
-      await adminDb.collection("appMeta").doc("reportsCleanup").set(
-        {
-          lastVersion: normalizedVersion,
-          updatedAt: FieldValue.serverTimestamp(),
-          updatedAtIso: new Date().toISOString(),
-        },
-        { merge: true },
-      );
-      return NextResponse.json({ ok: true });
-    }
+    // (An older copy of the app still says when it's seen a new version. There's nothing to do about it any more.)
+    if (type === "cleanup-version") return NextResponse.json({ ok: true });
 
     return NextResponse.json({ ok: false, error: "invalid-type" }, { status: 400 });
   } catch (error) {

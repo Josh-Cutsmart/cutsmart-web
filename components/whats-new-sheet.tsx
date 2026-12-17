@@ -29,7 +29,7 @@ import { updateNotesToDisplayHtml, type WhatsNewHighlight } from "@/lib/update-n
 
 // The What's New page: slides up over the whole screen (like Chrome's), showing a version's feature cards
 // (highlights — a picture or a looping video each) and its changes, section by section. Everyone sees it
-// once per version after it's published; Dev users also see a version that isn't published yet, with the
+// once per version after it's published; masters (dev-emails.txt) also see a version that isn't published yet, with the
 // controls to publish it — now, or at a set date and time (app/api/app-version/publish).
 
 // Opening a draft's preview from elsewhere (the Changelog page), and telling pages a version was published.
@@ -40,7 +40,7 @@ export function openWhatsNew(version: string) {
   window.dispatchEvent(new CustomEvent(OPEN_WHATS_NEW_EVENT, { detail: { version } }));
 }
 export const APP_VERSION_PUBLISHED_EVENT = "cutsmart:app-version-published";
-// A publish was scheduled, cancelled or run early — the Dev button's countdown reloads.
+// A publish was scheduled, cancelled or run early — the preview button's countdown reloads.
 export const APP_VERSION_SCHEDULE_CHANGED_EVENT = "cutsmart:app-version-schedule-changed";
 
 const decodeEntities = (value: string) =>
@@ -152,7 +152,7 @@ function HighlightMedia({ highlight }: { highlight: WhatsNewHighlight }) {
   );
 }
 
-// ---- A draft's publish controls (Dev users only)
+// ---- A draft's publish controls (masters only)
 
 // The publish waiting for its time, with what it'll publish (so it can be previewed from any page).
 export type WaitingPublish = { version: string; whatsNew: string; highlights: WhatsNewHighlight[]; scheduledForIso: string; notify: boolean };
@@ -168,7 +168,7 @@ type PublishStatus = {
 };
 
 // This deploy's version: published or scheduled yet, and whether it can be published from here.
-// Dev users only — anyone else gets null.
+// Masters only — anyone else gets null.
 export const fetchPublishStatus = (version?: string): Promise<PublishStatus | null> =>
   authorizedFetch(`/api/app-version/publish${version ? `?version=${encodeURIComponent(version)}` : ""}`)
     .then((res) => res.json())
@@ -212,7 +212,7 @@ const PUBLISH_ERRORS: Record<string, string> = {
   "already-published": "This version is already published.",
   "vercel-not-configured": "Vercel isn't connected — add VERCEL_API_TOKEN in Vercel's environment variables.",
   "vercel-unreachable": "Couldn't reach Vercel to make this deploy live. Try again.",
-  "not-dev": "Only dev users can publish.",
+  "masters-only": "Only a master can publish.",
   "no-version": "This deploy's update notes have no version.",
 };
 
@@ -424,7 +424,7 @@ export function WhatsNewSheet({
   dateIso: string;
   whatsNew: string;
   highlights: WhatsNewHighlight[];
-  // A Dev user's preview of a version that isn't published yet — with the controls to publish it.
+  // A master's preview of a version that isn't published yet — with the controls to publish it.
   draft: boolean;
   // Once it has slid away.
   onClose: () => void;

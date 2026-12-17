@@ -1,0 +1,8 @@
+# CutSmart's masters, one email per line. A master can do everything in the CutSmart Admin back end (User Settings), and is
+# the only one who can add or remove other admins there. They also publish new versions. Changes here need a deploy.
+# Example:
+# yourname@example.com
+
+josh@mykitchenmakeover.co.nz
+josh.cutsmart@gmail.com
+

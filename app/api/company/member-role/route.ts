@@ -1,6 +1,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { NextResponse, type NextRequest } from "next/server";
 import { verifyBearerUid } from "@/lib/api-auth";
+import { addCompanyEvent } from "@/lib/company-events-server";
 import { hasPermissionKey, normalizeRoleId, resolveMemberAccess } from "@/lib/company-access-server";
 import { companyRoleIdsOf } from "@/lib/company-join-code-role";
 import { checkMemberRoleChange } from "@/lib/company-role-change";
@@ -58,6 +59,8 @@ export async function POST(request: NextRequest) {
         updatedAt: FieldValue.serverTimestamp(),
         updatedAtIso: new Date().toISOString(),
       });
+      // (For CutSmart's back end: who a company's owner is matters to its billing.)
+      if (result.roleId === "owner") await addCompanyEvent(companyId, { kind: "Company", text: "has a new owner", detail: target.displayName, by: caller.displayName });
     }
     return NextResponse.json({ ok: true, roleId: result.roleId });
   } catch (error) {

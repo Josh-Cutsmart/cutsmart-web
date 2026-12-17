@@ -26,13 +26,11 @@ import {
   defaultAutomationEmail,
   unknownAutomationPlaceholders,
   isAutomationEmail,
-  COLUMN_AUTOMATION_NOTIFICATION_TYPE,
   COLUMN_AUTOMATION_UNITS,
   COLUMN_AUTOMATION_REPEATS,
   columnAutomationColumnLabel,
   columnAutomationRepeatPhrase,
   columnAutomationDurationLabel,
-  columnAutomationNotificationText,
   columnAutomationsFor,
   newColumnAutomationId,
   normalizeColumnAutomations,
@@ -47,9 +45,8 @@ import {
   type ColumnAutomationTrigger,
   type ColumnAutomationUnit,
 } from "@/lib/column-automations";
-import { devButtonClass, useDevModeOn } from "@/lib/dev-mode";
 import { activeDateTime } from "@/lib/company-formats";
-import { addUserNotification, fetchColumnAutomationRuns, fetchCompanyDoc, fetchCompanyMembers, saveColumnAutomations, type CompanyMemberOption } from "@/lib/firestore-data";
+import { fetchColumnAutomationRuns, fetchCompanyDoc, fetchCompanyMembers, saveColumnAutomations, type CompanyMemberOption } from "@/lib/firestore-data";
 import { glassShineStyle } from "@/lib/glass-shine";
 import { useGlassModalPopOrigin, type GlassModalOrigin } from "@/lib/use-glass-modal-pop-origin";
 import { hasPermissionKey, isOwnerOrAdmin, useCompanyAccess } from "@/lib/use-company-access";
@@ -73,8 +70,7 @@ import { useUndo } from "@/components/undo-bar";
 // tells everyone in it when it's sent.
 // each part a dropdown, any number of them (more than one move in a column: the first whose conditions hold); saved to
 // the company doc. Company Settings' status
-// lists show how many each column has (countFor) on its row's Automate button, which opens them too (open). Dev mode: a
-// notify one's Test sends it to yourself, as it would read.
+// lists show how many each column has (countFor) on its row's Automate button, which opens them too (open).
 // The pop-up grows out of the column (or button) it was opened from, and shrinks back into it. Its View All: every one in
 // the company, on Company Settings' Automations (ColumnAutomationsOverview).
 
@@ -734,7 +730,6 @@ function ColumnAutomationModal({
   onSaved: (next: ColumnAutomation[]) => void;
 }) {
   const { user } = useAuth();
-  const devModeOn = useDevModeOn();
   // The Undo bar, after an automation or a condition's taken out of the draft (removeRow, removeCondition).
   const offerUndo = useUndo();
   const column = columnAutomationColumnLabel(target);
@@ -777,7 +772,6 @@ function ColumnAutomationModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [triedSave, setTriedSave] = useState(false);
-  const [testedId, setTestedId] = useState("");
   // An email automation with something typed in its box that isn't an address.
   const [badEmailRows, setBadEmailRows] = useState<Record<string, boolean>>({});
 
@@ -958,22 +952,6 @@ function ColumnAutomationModal({
     onSaved(next);
   };
 
-  // Dev mode: the automation's notification, as it would read, to yourself (your Notifications, and your devices).
-  const sendTest = async (row: DraftRow) => {
-    if (!user?.uid) return;
-    const text = columnAutomationNotificationText({
-      board,
-      event: row.trigger,
-      itemName: board === "leads" ? "Jane Smith" : "Smith Kitchen",
-      column,
-      movedTo: "the next column",
-      duration: columnAutomationDurationLabel(row),
-    });
-    const ok = await addUserNotification(user.uid, { ...text, type: COLUMN_AUTOMATION_NOTIFICATION_TYPE, companyId, devTest: true });
-    setTestedId(ok ? row.id : "");
-    if (ok) window.setTimeout(() => setTestedId((prev) => (prev === row.id ? "" : prev)), 2500);
-  };
-
   if (typeof document === "undefined") return null;
   return createPortal(
     <div className="fixed inset-0 z-[9000] flex items-center justify-center p-0 sm:p-4">
@@ -1089,7 +1067,7 @@ function ColumnAutomationModal({
             );
             return (
               <div key={row.id} className={cn(ROW_CARD_CLASS, "p-3.5")}>
-                {/* The sentence, then its Test (dev mode, a notify one) and remove buttons at its end. */}
+                {/* The sentence, then its remove button at its end. */}
                 <div className="flex items-start gap-2">
                   <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-2 text-[13px] font-medium text-[var(--text-main)]">
                     <GlassDropdown
@@ -1263,11 +1241,6 @@ function ColumnAutomationModal({
                     )}
                   </div>
                   <span className="flex h-9 shrink-0 items-center gap-1.5">
-                    {devModeOn && row.action === "notify" ? (
-                      <button type="button" onClick={() => void sendTest(row)} className={devButtonClass(testedId === row.id)} title="Send this notification to yourself">
-                        {testedId === row.id ? "Sent" : "Test"}
-                      </button>
-                    ) : null}
                     <button
                       type="button"
                       onClick={() => removeRow(row)}

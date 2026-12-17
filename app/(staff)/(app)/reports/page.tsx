@@ -1,13 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { GlassModalHeader } from "@/components/glass-modal-header";
-import { ChartColumn, ChevronDown, Clock, DollarSign, Inbox, ListChecks, Minus, Plus, RefreshCw, RotateCcw, Search, Trophy, X, type LucideIcon } from "lucide-react";
+import { ChartColumn, ChevronDown, Clock, DollarSign, Inbox, ListChecks, Minus, Plus, RefreshCw, Search, Trophy, X, type LucideIcon } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { Skeleton, SkeletonGroup } from "@/components/skeleton";
 import { useAuth } from "@/lib/auth-context";
-import { useDevModeOn } from "@/lib/dev-mode";
 import { activeDate, activeMoney, useCompanyFormats } from "@/lib/company-formats";
 import {
   fetchCompanyDoc,
@@ -81,7 +78,7 @@ const shortMoney = (value: number) => {
 
 type Loaded = { companyId: string; input: Omit<ReportInput, "nowMs"> };
 // What your Reports count (yours alone): the staff and projects you've switched off (Included), and when you last reset
-// them (Reset stats — the company read again as it was then: projects deleted from the Archive before it don't count).
+// them, if you did while there was a way to (projects deleted from the Archive before it don't count).
 type ReportsView = { hiddenPeople: string[]; hiddenProjects: string[]; resetAtIso?: string };
 const NOTHING_HIDDEN: ReportsView = { hiddenPeople: [], hiddenProjects: [] };
 // ...as saved in this browser under its key; nothing hidden without one.
@@ -102,8 +99,6 @@ export default function ReportsPage() {
   const { user } = useAuth();
   const access = useCompanyAccess();
   useCompanyFormats();
-  // Reset stats: only while dev mode's on (a Dev user — public/dev-emails.txt — who's switched it on; lib/dev-mode.ts).
-  const devModeOn = useDevModeOn();
   const canAccessReports = access.status === "ready" && hasPermissionKey(access.permissionKeys, "company.report");
   const [rangeId, setRangeId] = useState<ReportRangeId>("quarter");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -324,14 +319,6 @@ export default function ReportsPage() {
     }
     return [...out.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }, [loaded, projectRows]);
-  // Reset stats (asked first, in a pop-up): the whole company read again, as it is now — every figure worked out afresh
-  // from the projects still there (archived ones too, history and all); those deleted from the Archive stop counting.
-  const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
-  const resetStats = () => {
-    saveView({ ...view, resetAtIso: new Date().toISOString() });
-    setLoadKey((key) => key + 1);
-    setIsResetConfirmOpen(false);
-  };
   // How many projects your Reports count.
   const projectsOn = projectRows.filter((row) => !view.hiddenProjects.includes(row.id) && !view.hiddenPeople.includes(row.personKey)).length;
   // The panel there (not on its way out).
@@ -480,50 +467,6 @@ export default function ReportsPage() {
             </>
           )}
       </div>
-      {/* Reset stats (dev mode only): floating at the bottom right — beside Included while it's open on a computer. */}
-      {devModeOn && loaded ? (
-        <button data-bottom-bar=""
-          type="button"
-          onClick={() => setIsResetConfirmOpen(true)}
-          title={view.resetAtIso ? `Last reset ${activeDate(view.resetAtIso)}` : "Work your stats out again from the company as it is now"}
-          className={`glass-shine fixed bottom-6 right-6 z-[100] inline-flex h-11 items-center gap-2 rounded-full border px-4 text-[13px] font-medium text-white shadow-[0_10px_28px_rgba(15,23,42,0.22)] transition-[right,filter] duration-200 hover:brightness-95 max-lg:bottom-[calc(16px+env(safe-area-inset-bottom))] max-lg:right-4 ${
-            panelShown ? "lg:right-[404px]" : ""
-          }`}
-          style={glassShineStyle("var(--brand)")}
-        >
-          <RotateCcw size={15} />
-          Reset stats
-        </button>
-      ) : null}
-      {isResetConfirmOpen ? createPortal(
-        <div className="glass-modal-backdrop fixed inset-0 z-[200] flex items-center justify-center p-4" onClick={() => setIsResetConfirmOpen(false)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Reset your stats"
-            className="glass-modal-panel w-full max-w-[420px] overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <GlassModalHeader title="Reset your stats?" onClose={() => setIsResetConfirmOpen(false)} />
-            <div className="space-y-4 px-5 py-4">
-              <p className="text-[13px] font-medium" style={MAIN}>
-                Your stats are worked out again from the company as it is now — projects deleted from the Archive stop counting.
-              </p>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={resetStats}
-                  className="glass-shine inline-flex h-9 items-center gap-1.5 rounded-full border px-4 text-[13px] font-medium text-white hover:brightness-95"
-                  style={glassShineStyle("var(--brand)")}
-                >
-                  <RotateCcw size={14} />
-                  Reset stats
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      , document.body) : null}
       {isProjectsPanelOpen && loaded ? (
         <IncludedPanel
           rows={projectRows}

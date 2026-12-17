@@ -21,6 +21,7 @@
 import { db, storage } from "@/lib/firebase";
 import { collection, doc, getDoc, getDocs } from "@/lib/firestore-client";
 import { getBlob, ref as storageRef } from "firebase/storage";
+import { PROJECT_COLLECTIONS } from "@/lib/company-backup-parts";
 import { ORDER_LIST_FIELD } from "@/lib/firestore-data";
 
 export type BackupSectionKey = "settings" | "contacts" | "leads" | "calendar" | "projects" | "archive" | "reports" | "files";
@@ -60,18 +61,18 @@ export type BackupProgress = { step: string; done: number; total: number };
 export type BackupResult = { blob: Blob; fileName: string; counts: Record<string, number>; missedFiles: number };
 
 type Row = { id: string; data: Record<string, unknown> };
+type ProjectParts = Partial<Record<(typeof PROJECT_COLLECTIONS)[number], Row[]>>;
 
-// Under each project, what's kept beside its own record (firestore.rules' jobs/{jobId} subcollections).
-const PROJECT_COLLECTIONS = [
-  "cutlistData",
-  "salesGrids",
-  "quoteGridVersions",
-  "specificationsVersions",
-  "productComparisons",
-  "checklists",
-  "drawings",
-  "projectMedia",
-] as const;
+// Where a backup's read from: the database, as someone in the company — or CutSmart's back end, for an admin who isn't
+// (lib/admin-backup.ts).
+export type BackupReader = {
+  company: () => Promise<Record<string, unknown>>;
+  // Everything in one of the company's collections ("leads", "companyStats/2026/projectContributions").
+  rows: (path: string) => Promise<Row[]>;
+  // Everything kept under a project.
+  project: (projectId: string) => Promise<ProjectParts>;
+  file: (key: string, source: string) => Promise<Blob>;
+};
 
 // ---- Reading.
 
@@ -96,10 +97,10 @@ function plain(value: unknown): unknown {
   return value;
 }
 
-async function readCollection(path: string[]): Promise<Row[]> {
+async function readCollection(path: string): Promise<Row[]> {
   if (!db) return [];
   try {
-    const snap = await getDocs(collection(db, path[0], ...path.slice(1)));
+    const snap = await getDocs(collection(db, path));
     return snap.docs
       // (A list's own bookkeeping — its "__meta" — isn't one of its things.)
       .filter((d) => !d.id.startsWith("__"))
@@ -108,6 +109,26 @@ async function readCollection(path: string[]): Promise<Row[]> {
     // Not readable (or not there): left out.
     return [];
   }
+}
+
+function memberReader(companyId: string): BackupReader {
+  const at = `companies/${companyId}`;
+  return {
+    company: async () => {
+      const snap = db ? await getDoc(doc(db, "companies", companyId)) : null;
+      return (snap?.exists() ? plain(snap.data()) : {}) as Record<string, unknown>;
+    },
+    rows: (path) => readCollection(`${at}/${path}`),
+    project: async (projectId) => {
+      const parts: ProjectParts = {};
+      for (const name of PROJECT_COLLECTIONS) parts[name] = await readCollection(`${at}/jobs/${projectId}/${name}`);
+      return parts;
+    },
+    file: (_, source) => {
+      if (!storage) throw new Error("no-storage");
+      return getBlob(storageRef(storage, source));
+    },
+  };
 }
 
 // ---- Names.
@@ -246,9 +267,11 @@ export async function buildCompanyBackup(
   madeBy: string,
   selections: BackupSelections,
   onProgress?: (progress: BackupProgress) => void,
+  reader?: BackupReader,
 ): Promise<BackupResult> {
   const cid = String(companyId || "").trim();
-  if (!db || !cid) throw new Error("No company");
+  if ((!db && !reader) || !cid) throw new Error("No company");
+  const from = reader ?? memberReader(cid);
   const report = (step: string, done = 0, total = 0) => onProgress?.({ step, done, total });
   const JSZip = (await import("jszip")).default;
   const zip = new JSZip();
@@ -256,8 +279,7 @@ export async function buildCompanyBackup(
   const dateText = now.toISOString().slice(0, 10);
 
   report("Company settings");
-  const companySnap = await getDoc(doc(db, "companies", cid));
-  const company = (companySnap.exists() ? plain(companySnap.data()) : {}) as Record<string, unknown>;
+  const company = await from.company();
   const name = String(company.name || company.companyName || companyName || "").trim();
   const rootName = safeName(`CutSmart backup - ${name || "company"} - ${dateText}`, `CutSmart backup - ${dateText}`);
   const unique = nameKeeper();
@@ -291,7 +313,7 @@ export async function buildCompanyBackup(
     put(["Company Settings"], "company-settings.json", json(company));
     queueFiles(["Company Settings", "Files"], company);
     report("Staff");
-    const staff = await readCollection(["companies", cid, "memberships"]);
+    const staff = await from.rows("memberships");
     counts.staff = staff.length;
     put(["Company Settings", "Staff"], "staff.json", json(staff.map((row) => ({ id: row.id, ...row.data }))));
     const staffCsv = toCsv(staff.map((row) => ({ id: row.id, ...row.data })), PERSON_COLUMNS);
@@ -301,7 +323,7 @@ export async function buildCompanyBackup(
   // A list of people or things: its .json, its spreadsheet, and their photos and files, a folder each.
   const writeList = async (section: string[], collectionName: string, base: string, columns: string[], countKey: string, nameOf: (data: Record<string, unknown>) => unknown) => {
     report(section[section.length - 1]);
-    const rows = await readCollection(["companies", cid, collectionName]);
+    const rows = await from.rows(collectionName);
     counts[countKey] = rows.length;
     const items = rows.map((row) => ({ id: row.id, ...row.data }));
     put(section, `${base}.json`, json(items));
@@ -318,7 +340,7 @@ export async function buildCompanyBackup(
 
   if (selections.projects || selections.archive) {
     report("Projects");
-    const projects = (await readCollection(["companies", cid, "jobs"])).filter((row) => row.data.isDeleted !== true);
+    const projects = (await from.rows("jobs")).filter((row) => row.data.isDeleted !== true);
     const included = projects.filter((row) => (row.data.isArchived === true ? selections.archive : selections.projects));
     counts.projects = 0;
     counts.smallJobs = 0;
@@ -331,19 +353,19 @@ export async function buildCompanyBackup(
       const top = archived ? "Archive" : small ? "Small Jobs" : "Projects";
       counts[archived ? "archived" : small ? "smallJobs" : "projects"] += 1;
       const folder = [top, folderName([top], project.data.name, small ? "Untitled small job" : "Untitled project")];
-      await writeProject(cid, folder, project, put, queueFiles);
+      await writeProject(await from.project(project.id), folder, project, put, queueFiles);
     }
     report("Projects", included.length, included.length);
   }
 
   if (selections.reports) {
     report("Reports");
-    const completed = await readCollection(["companies", cid, "completedProjects"]);
+    const completed = await from.rows("completedProjects");
     put(["Reports"], "completed-projects.json", json(completed.map((row) => ({ id: row.id, ...row.data }))));
-    const years = await readCollection(["companies", cid, "companyStats"]);
+    const years = await from.rows("companyStats");
     const withProjects = [];
     for (const year of years) {
-      const contributions = await readCollection(["companies", cid, "companyStats", year.id, "projectContributions"]);
+      const contributions = await from.rows(`companyStats/${year.id}/projectContributions`);
       withProjects.push({ year: year.id, ...year.data, projectContributions: contributions.map((row) => ({ id: row.id, ...row.data })) });
     }
     put(["Reports"], "yearly-figures.json", json(withProjects));
@@ -358,8 +380,7 @@ export async function buildCompanyBackup(
     const worker = async () => {
       for (let job = queue.shift(); job; job = queue.shift()) {
         try {
-          if (!storage) throw new Error("no-storage");
-          const blob = await getBlob(storageRef(storage, job.source));
+          const blob = await from.file(job.key, job.source);
           const name = job.key.split("/").pop() || "file";
           put(job.folder.split("/"), name, blob, true);
         } catch {
@@ -397,15 +418,12 @@ export async function buildCompanyBackup(
 
 // A project's folder: its own record, then what's kept under it, each where it is in the project.
 async function writeProject(
-  cid: string,
+  under: ProjectParts,
   folder: string[],
   project: Row,
   put: (parts: string[], name: string, content: string | Blob, binary?: boolean) => void,
   queueFiles: (folder: string[], value: unknown) => void,
 ) {
-  const base = ["companies", cid, "jobs", project.id];
-  const under: Partial<Record<(typeof PROJECT_COLLECTIONS)[number], Row[]>> = {};
-  for (const name of PROJECT_COLLECTIONS) under[name] = await readCollection([...base, name]);
   const data = project.data;
 
   put(folder, "project.json", json({ id: project.id, ...data }));

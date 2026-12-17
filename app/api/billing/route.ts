@@ -2,12 +2,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { verifyBearerUser } from "@/lib/api-auth";
 import { requireCompanyMember } from "@/lib/api-company-access";
 import type { BillingOverview } from "@/lib/billing";
-import { billingOverview, BillingError, openPortal, startCheckout, stripeMode, syncCompanyBilling } from "@/lib/billing-server";
+import { billingOverview, openPortal, startCheckout, syncCompanyBilling } from "@/lib/billing-server";
+import { BillingError, stripeMode } from "@/lib/billing-stripe-server";
 import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
 
 // A company's subscription (Company Settings › Billing).
 // GET  ?companyId= — where it's up to and what it costs, for anyone in the company.
-// POST { companyId, action: "checkout", interval } — its owner: Stripe's page to pay on ({ url }).
+// POST { companyId, action: "checkout", plan } — its owner: Stripe's page to pay on ({ url }).
 //      { companyId, action: "portal" }             — its owner: Stripe's page for its card, invoices, plan and cancelling ({ url }).
 //      { companyId, action: "sync" }               — back from one of those: what Stripe says now, without waiting for it to tell us.
 
@@ -30,14 +31,8 @@ function failed(error: unknown, where: string) {
 }
 
 async function overviewFor(companyId: string, role: string): Promise<BillingOverview> {
-  const { status, prices, hasPortal } = await billingOverview(companyId);
-  return {
-    status,
-    prices: Object.fromEntries(Object.entries(prices).map(([interval, price]) => [interval, { amount: price.amount, currency: price.currency }])),
-    canSubscribe: Boolean(stripeMode() && prices.month && prices.year),
-    isOwner: role === "owner",
-    hasPortal,
-  };
+  const overview = await billingOverview(companyId);
+  return { ...overview, canSubscribe: Boolean(stripeMode() && overview.plans.length), isOwner: role === "owner" };
 }
 
 export async function GET(request: NextRequest) {
@@ -66,12 +61,10 @@ export async function POST(request: NextRequest) {
     if (caller.access.role !== "owner") return NextResponse.json({ ok: false, error: "not-owner", message: "Only the company's owner can do that." }, { status: 403 });
     if (action === "portal") return NextResponse.json({ ok: true, url: await openPortal(companyId, origin) });
     if (action === "checkout") {
-      const interval = body.interval === "year" ? "year" : body.interval === "month" ? "month" : null;
-      if (!interval) return NextResponse.json({ ok: false, error: "bad-interval" }, { status: 400 });
       const [user, companySnap] = await Promise.all([verifyBearerUser(request), adminDb!.collection("companies").doc(companyId).get()]);
       const company = (companySnap.data() ?? {}) as Record<string, unknown>;
       const name = str(company.name) || str(company.companyName) || "CutSmart company";
-      return NextResponse.json({ ok: true, url: await startCheckout(companyId, name, user?.email ?? "", interval, origin) });
+      return NextResponse.json({ ok: true, url: await startCheckout(companyId, name, user?.email ?? "", str(body.plan), origin) });
     }
     return NextResponse.json({ ok: false, error: "bad-action" }, { status: 400 });
   } catch (error) {

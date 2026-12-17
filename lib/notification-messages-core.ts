@@ -119,6 +119,30 @@ export const NOTIFICATION_DEFAULTS = {
     title: "CutSmart is now read-only",
     message: "{company} can still open everything. Subscribe to carry on working.",
   },
+  "billing.price_change": {
+    title: "Your CutSmart price is changing",
+    message: "From {date}, {company}'s {plan} subscription goes from {old_price} to {new_price}. Your first payment on or after that day is at the new price.",
+  },
+  "billing.price_change_off": {
+    title: "Your CutSmart price is staying the same",
+    message: "{company}'s {plan} subscription was going to change to {new_price} on {date}. That isn't happening, so you'll keep paying {old_price}.",
+  },
+  "report_update.reply": {
+    title: "Reply to \"{subject}\"",
+    message: "{person}: {text}",
+  },
+  "report_update.progress": {
+    title: "We're working on \"{subject}\"",
+    message: "Tap to see it in My Reports.",
+  },
+  "report_update.done": {
+    title: "\"{subject}\" is done",
+    message: "Not quite right? Open it in My Reports and write back.",
+  },
+  report_written_back: {
+    title: "{person} wrote back about \"{subject}\"",
+    message: "{text}",
+  },
   group: { mixed_title: "{count} new notifications", more: "and {count} more" },
   group_phrases: {
     project_access: "project shared with you | projects shared with you",
@@ -145,6 +169,7 @@ export const NOTIFICATION_DEFAULTS = {
     company_backup: "backup reminder | backup reminders",
     billing: "billing reminder | billing reminders",
     item_reminder: "reminder | reminders",
+    report_update: "update on a report | updates on your reports",
     other: "notification | notifications",
   },
 } as const;
@@ -181,7 +206,11 @@ function allowedWords(key: NotificationKey): Set<string> {
 
 // Filled in once, so a {word} in a name someone typed is left alone.
 const fill = (template: string, vars: NotificationVars) =>
-  template.replace(/\{([^{}]*)\}/g, (_match, word: string) => (word in vars ? String(vars[word]) : ""));
+  // (A name ending in an s only takes the apostrophe: "Ridgeline Cabinets' free trial".)
+  template.replace(/\{([^{}]*)\}('s\b)?/g, (_match, word: string, whose: string = "") => {
+    const value = word in vars ? String(vars[word]) : "";
+    return whose && /s$/i.test(value) ? `${value}'` : `${value}${whose}`;
+  });
 
 export function notificationBook(fileText: string) {
   const sections = parseNotificationMessages(fileText);

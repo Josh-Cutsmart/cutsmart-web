@@ -75,6 +75,7 @@ import { useUndo } from "@/components/undo-bar";
 import { useHelpBubble } from "@/components/help-bubble";
 import { BadgeColorStudio } from "@/components/badge-color-studio";
 import { requestLogout } from "@/lib/logout-request";
+import { AdminWayIn } from "@/components/admin/way-in";
 
 function newChecklistLocalId(prefix: string) {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -1836,6 +1837,7 @@ export default function UserSettingsPage() {
               </button>
             </div>
           </div>
+          <AdminWayIn />
           <div className="rounded-[18px] border p-3" style={glassCardStyle}>
             <div className="relative mb-2">
               <Search size={14} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: "var(--text-muted)" }} />
@@ -2048,6 +2050,7 @@ export default function UserSettingsPage() {
               ))}
             </div>
           )}
+          {settingsQuery ? null : <AdminWayIn />}
           {!pwaIsInstalled ? downloadApp : null}
         </>
       ) : (

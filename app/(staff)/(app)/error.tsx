@@ -4,16 +4,16 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Flag, TriangleAlert } from "lucide-react";
 import { StatusPanel } from "@/components/status-screen";
+import { useAdminRole } from "@/lib/admin-role";
 import { useAuth } from "@/lib/auth-context";
 import { reportError } from "@/lib/crash-reporting";
-import { useIsDevUser } from "@/lib/dev-mode";
 import { submitAppReport } from "@/lib/firestore-data";
 import { glassShineStyle } from "@/lib/glass-shine";
 
 // An error on one of the app's pages: in its place, inside the app — the sidebar and top bar still there, to go
 // anywhere else. Reported (lib/crash-reporting.ts), then three ways on: Try again, Go to Dashboard, and Report — a
-// support ticket for the devs (an issue in the Changelog page's Dev Reports, as Report Issue makes) saying where they
-// were and what went wrong, sent and then on to the Dashboard. A Dev user sees the error itself too.
+// support ticket for CutSmart (in the back end's Reports, as Report Issue's are) saying where they were and what went
+// wrong, sent and then on to the Dashboard. A CutSmart admin sees the error itself too.
 
 // The size of every button here (the login screen's — lg-primary's — less its shadow).
 const BUTTON_CLASS =
@@ -39,7 +39,7 @@ async function appVersionNow(): Promise<string> {
 }
 
 export default function AppPageError({ error, unstable_retry }: { error: Error & { digest?: string }; unstable_retry: () => void }) {
-  const isDevUser = useIsDevUser();
+  const isAdmin = Boolean(useAdminRole());
   const { user } = useAuth();
   const router = useRouter();
   const [reference, setReference] = useState("");
@@ -97,9 +97,6 @@ export default function AppPageError({ error, unstable_retry }: { error: Error &
       subject: `Error: ${firstLine}${where.path ? ` (${where.path.split("?")[0]})` : ""}`,
       body,
       appVersion,
-      reporterUid: String(user.uid),
-      reporterEmail: String(user.email),
-      reporterName: String(user.displayName || user.email || "User"),
     });
     if (!ok) {
       setReportState("failed");
@@ -115,7 +112,7 @@ export default function AppPageError({ error, unstable_retry }: { error: Error &
       message="This page ran into a problem. Anything already saved is safe."
       reference={reference}
     >
-      {isDevUser && error.message ? (
+      {isAdmin && error.message ? (
         <pre
           className="mt-4 max-h-[160px] overflow-auto whitespace-pre-wrap break-words rounded-[12px] border px-3 py-2 text-left text-[11px] font-medium select-text"
           style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--bg-app)", color: "var(--text-main)" }}
@@ -129,7 +126,7 @@ export default function AppPageError({ error, unstable_retry }: { error: Error &
       <button type="button" className={`${BUTTON_CLASS} glass-shine-neutral`} style={{ color: "var(--text-main)" }} onClick={() => router.push("/dashboard")}>
         Go to Dashboard
       </button>
-      {/* (Red glass, last: sends the devs a ticket about it, then goes to the Dashboard.) */}
+      {/* (Red glass, last: sends CutSmart a ticket about it, then goes to the Dashboard.) */}
       <button
         type="button"
         disabled={reportState === "sending"}

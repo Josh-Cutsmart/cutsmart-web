@@ -49,6 +49,13 @@
 #   {new_role}     Their role now                                  Manager
 #   {code}         The access code                                 AB12-CD34
 #   {label}        The name given to that access code              New starter
+#   {plan}         The name of your CutSmart subscription          Monthly
+#   {old_price}    What it costs now                               $25 a month
+#   {new_price}    What it's changing to                           $30 a month
+#
+# Your reports
+#   {subject}      The subject of a problem or idea you sent       Drawer depth resets
+#   {text}         What was written in the reply                   This is fixed in the next version
 #
 # Several together
 #   {count}        How many                                        3
@@ -378,6 +385,42 @@ message: Check {company}'s card by {date}. After that you can open everything, b
 title: CutSmart is now read-only
 message: {company} can still open everything. Subscribe to carry on working.
 
+# The price of their subscription is changing, sent when it's set in the back end. {plan} is the subscription's name, {old_price}
+# and {new_price} what it costs and how often ("$25 a month"), {date} the day it changes. The email can have a message from you
+# under this.
+[billing.price_change]
+title: Your CutSmart price is changing
+message: From {date}, {company}'s {plan} subscription goes from {old_price} to {new_price}. Your first payment on or after that day is at the new price.
+
+# That change was cancelled before its day.
+[billing.price_change_off]
+title: Your CutSmart price is staying the same
+message: {company}'s {plan} subscription was going to change to {new_price} on {date}. That isn't happening, so you'll keep paying {old_price}.
+
+
+# ---------- YOUR REPORTS ----------
+
+# CutSmart answered a problem or idea someone sent from the Changelog page. {subject} is its subject, {person} who answered and
+# {text} what they wrote. Tapping it opens it in My Reports.
+[report_update.reply]
+title: Reply to "{subject}"
+message: {person}: {text}
+
+# It's been started on.
+[report_update.progress]
+title: We're working on "{subject}"
+message: Tap to see it in My Reports.
+
+# It's been marked as done.
+[report_update.done]
+title: "{subject}" is done
+message: Not quite right? Open it in My Reports and write back.
+
+# For CutSmart's admins: whoever sent a report wrote back on it.
+[report_written_back]
+title: {person} wrote back about "{subject}"
+message: {text}
+
 
 # ---------- YOUR REMINDERS ----------
 
@@ -424,4 +467,5 @@ access_code_used: access code used | access codes used
 company_backup: backup reminder | backup reminders
 billing: billing reminder | billing reminders
 item_reminder: reminder | reminders
+report_update: update on a report | updates on your reports
 other: notification | notifications

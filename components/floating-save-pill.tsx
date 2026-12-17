@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CloudCheck, CloudOff, CloudUpload } from "lucide-react";
 import { CutlistPresenceEmblems } from "@/components/cutlist-presence-bubbles";
-import { useDevModeOn } from "@/lib/dev-mode";
 import { isPreviewMode } from "@/lib/preview-mode";
 import type { CutlistPresencePerson } from "@/lib/use-cutlist-presence";
 import type { CutlistSyncState } from "@/lib/use-project-cutlist";
@@ -13,7 +12,7 @@ import type { CutlistSyncState } from "@/lib/use-project-cutlist";
 // as it (bottom-6, p-1.5, 36px inside), on every page whether that page has one or not. It holds:
 //   - the save status, which only comes up when a change has been made: it pops in as it saves, says Saved, and pops away
 //     SAVED_SHOWN_MS later. Offline, with changes waiting on this device, it stays up to say so until they've gone. Someone
-//     else's changes don't bring it up. In dev mode it's always there (to see where it sits);
+//     else's changes don't bring it up;
 //   - to its right, who else is here: an eye and their emblems, which open a pop-up of who's editing and who's viewing.
 // The bar never takes a tap from what's under it: only those emblems take one.
 
@@ -61,7 +60,6 @@ export function FloatingSavePill({
   initialsOf: (name: string) => string;
 }) {
   const { offline, pending } = sync;
-  const devModeOn = useDevModeOn();
   const [showing, setShowing] = useState<Showing | null>(null);
   const [leaving, setLeaving] = useState(false);
   // Whether a change has been on its way since it last went away: the only thing that can make it say Saved.
@@ -112,11 +110,9 @@ export function FloatingSavePill({
   /* eslint-enable react-hooks/set-state-in-effect */
 
   // (The CutSmart Preview's database never hears back from a server, so it would say Saving for ever.)
-  const realStatus = isPreviewMode() ? null : showing;
-  const status = realStatus ?? (devModeOn ? "saved" : null);
-  const statusLeaving = leaving && !devModeOn;
+  const status = isPreviewMode() ? null : showing;
   if ((!status && !hasPeople && !peopleLeaving) || typeof document === "undefined") return null;
-  const barLeaving = !hasPeople && ((statusLeaving && !peopleLeaving) || (peopleLeaving && !status));
+  const barLeaving = !hasPeople && ((leaving && !peopleLeaving) || (peopleLeaving && !status));
   const look = status ? LOOKS[status] : null;
   return createPortal(
     <div
@@ -136,7 +132,7 @@ export function FloatingSavePill({
           role="status"
           aria-live="polite"
           title={look.title}
-          className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[12px] font-medium ${statusLeaving ? "glass-bar-pop-away" : "glass-bubble-pop"}`}
+          className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[12px] font-medium ${leaving ? "glass-bar-pop-away" : "glass-bubble-pop"}`}
           style={{ color: look.color, backgroundColor: look.bg, borderColor: look.border }}
         >
           <look.Icon size={15} className="shrink-0" />

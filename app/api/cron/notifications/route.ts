@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
 import { runAppVersionJobs } from "@/lib/app-version-server";
-import { runBillingJobs } from "@/lib/billing-server";
+import { runBillingJobs } from "@/lib/billing-jobs-server";
 import { runCalendarReminders } from "@/lib/calendar-reminders-server";
 import { runClientPortalPendingReminders } from "@/lib/client-portal-reminders-server";
 import { runColumnAutomationStays, runScheduledColumnMoves } from "@/lib/column-automations-server";
@@ -20,11 +20,12 @@ import { flushDueNotificationReminders, flushDuePushDigests } from "@/lib/push-s
 //   (flushDuePushDigests in lib/push-server.ts);
 // - "Remind me in…" reminders people set on a notification, once their time comes
 //   (flushDueNotificationReminders in lib/push-server.ts);
-// - a version a Dev user scheduled to publish, once its time comes — made live, added to the changelog and
+// - a version a master scheduled to publish, once its time comes — made live, added to the changelog and
 //   (if they asked) announced to everyone — and any announcement that didn't finish (lib/app-version-server.ts);
 // - each company's backup reminder, on its day, to its owner and admins (lib/company-backup-reminders-server.ts);
 // - the reminders people set on projects and leads for themselves, once they're due (lib/item-reminders-server.ts);
-// - to a company's owner, its trial running out or a payment that didn't go through (lib/billing-server.ts).
+// - to a company's owner, its trial running out or a payment that didn't go through, and companies
+//   moved to a subscription price that's changing (lib/billing-jobs-server.ts).
 
 export const maxDuration = 60;
 

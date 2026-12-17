@@ -160,49 +160,6 @@ function clearPanelLifts(): void {
   });
 }
 
-// Dev mode only, while the keyboard's up: what the phone is reporting, along the top of the screen. To work out a box the
-// keyboard still hides on a real phone, which a simulated keyboard can't show.
-let keyboardReadout: HTMLElement | null = null;
-let watchTicks = 0;
-let fieldAim = "none";
-function showKeyboardReadout(vv: VisualViewport): void {
-  let devOn = false;
-  try {
-    devOn = window.localStorage.getItem("cutsmart-dev-mode") === "1";
-  } catch {
-    devOn = false;
-  }
-  const field = document.activeElement;
-  if (!devOn || !(field instanceof HTMLElement) || !isTextEntry(field)) {
-    keyboardReadout?.remove();
-    keyboardReadout = null;
-    return;
-  }
-  if (!keyboardReadout) {
-    keyboardReadout = document.createElement("div");
-    keyboardReadout.style.cssText =
-      "position:fixed;left:0;right:0;top:0;z-index:2147483647;padding:4px 8px;font:11px/1.3 monospace;background:rgba(0,0,0,.8);color:#fff;pointer-events:none;white-space:pre-wrap";
-    document.body.appendChild(keyboardReadout);
-  }
-  const panel = field.closest<HTMLElement>(".glass-modal-panel");
-  let scroller: HTMLElement | null = null;
-  for (let node = field.parentElement; node && node !== panel; node = node.parentElement) {
-    const { overflowY } = getComputedStyle(node);
-    if (overflowY === "auto" || overflowY === "scroll") scroller = node;
-  }
-  const r = field.getBoundingClientRect();
-  const root = getComputedStyle(document.documentElement);
-  keyboardReadout.style.transform = `translateY(${vv.offsetTop}px)`;
-  keyboardReadout.textContent = [
-    `screen ${window.screen.height} win ${window.innerHeight} scrollY ${Math.round(window.scrollY)} | vv h ${Math.round(vv.height)} top ${Math.round(vv.offsetTop)} scale ${vv.scale.toFixed(2)}`,
-    `vars inset ${root.getPropertyValue("--keyboard-inset-px")} top ${root.getPropertyValue("--keyboard-offset-top-px")} open ${document.documentElement.hasAttribute(KEYBOARD_OPEN_ATTR)}`,
-    `box ${Math.round(r.top)}-${Math.round(r.bottom)} sees to ${Math.round(vv.offsetTop + vv.height)} aims for ${Math.round(visibleBottomFor(field, vv))}`,
-    panel ? `panel ${Math.round(panel.getBoundingClientRect().top)}-${Math.round(panel.getBoundingClientRect().bottom)} lift ${panel.dataset.keyboardLifted ?? 0} pad ${getComputedStyle(panel).paddingBottom}` : "no panel",
-    scroller ? `scroll ${Math.round(scroller.scrollTop)}/${scroller.scrollHeight - scroller.clientHeight} pad ${getComputedStyle(scroller).paddingBottom}` : "no scroller",
-    `checks ${watchTicks} aim ${fieldAim}`,
-  ].join("\n");
-}
-
 function scrollFocusedFieldIntoPanelView(field: HTMLElement): void {
   // (A pop-up reaching behind the keyboard: the field centred in what's visible above it, as a page's are. A capped one's
   // scroll area is all above it already: just into view.)
@@ -244,7 +201,6 @@ function aimFieldInScroller(field: HTMLElement, rect: DOMRect, box: DOMRect, nod
   if (typingAtEnd && rect.height > aimHeight - REVEAL_MARGIN_PX * 2) inBox = aimHeight - rect.height - REVEAL_MARGIN_PX;
   const delta = rect.top - box.top - inBox;
   if (Math.abs(delta) >= 1) node.scrollTop += delta;
-  fieldAim = `${Math.round(node.scrollTop)} (moved ${Math.round(delta)})`;
 }
 
 // A phone's pop-up shown as the whole screen without being marked so (globals.css: every pop-up on a phone but those
@@ -718,7 +674,6 @@ export function usePublishKeyboardInsetVars(): void {
           last.visibleHeightPx !== next.visibleHeightPx ||
           (last.offsetTopPx !== next.offsetTopPx && focusInPhoneFullscreenPanel()));
       last = next;
-      showKeyboardReadout(vv);
       // The keyboard gone, or the screen moved about without it: back to the top if it's been left slid up.
       if (!next.keyboardOpen && (keyboardWent || next.offsetTopPx > 0)) settleScreen();
       root.style.setProperty("--keyboard-inset-px", `${next.insetPx}px`);
@@ -762,7 +717,6 @@ export function usePublishKeyboardInsetVars(): void {
     // touch the screen to do something else. A phone can move things late, or not say that it has.
     const watchFocusedField = () => {
       watchUntil = Date.now() + FIELD_WATCH_MS;
-      watchTicks = 0;
       if (watchTimer !== null) return;
       watchTimer = window.setInterval(() => {
         const field = document.activeElement;
@@ -771,8 +725,6 @@ export function usePublishKeyboardInsetVars(): void {
           return;
         }
         schedule();
-        showKeyboardReadout(vv);
-        watchTicks += 1;
         placeFocusedField();
       }, FIELD_WATCH_EVERY_MS);
     };
@@ -801,7 +753,6 @@ export function usePublishKeyboardInsetVars(): void {
       const left = event.target;
       window.setTimeout(() => {
         const field = document.activeElement;
-        showKeyboardReadout(vv);
         if (field instanceof HTMLElement && expectsKeyboard(field)) return;
         stopWatch();
         if (last?.keyboardOpen) {
@@ -943,8 +894,6 @@ export function usePublishKeyboardInsetVars(): void {
       document.removeEventListener("touchend", onTapEnd, { capture: true });
       document.removeEventListener("touchmove", stopWatch, { capture: true });
       stopWatch();
-      keyboardReadout?.remove();
-      keyboardReadout = null;
       window.removeEventListener("resize", onWindowResize);
       if (frame !== null) cancelAnimationFrame(frame);
       if (revealFrame !== null) cancelAnimationFrame(revealFrame);

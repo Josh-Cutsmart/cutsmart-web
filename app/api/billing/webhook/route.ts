@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { BillingError, handleStripeEvent, readStripeEvent } from "@/lib/billing-server";
+import { handleStripeEvent, readStripeEvent } from "@/lib/billing-server";
+import { BillingError } from "@/lib/billing-stripe-server";
 
 // Where Stripe says something's happened to a subscription: someone subscribed, a payment went through or didn't, it was
 // cancelled. Set up in Stripe (Developers › Webhooks) as https://www.cutsmart.nz/api/billing/webhook — with the www, as Stripe

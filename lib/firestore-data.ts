@@ -28,6 +28,7 @@ import {
 } from "@/lib/firestore-client";
 import { auth, db, hasFirebaseConfig, storage } from "@/lib/firebase";
 import { deleteObject, listAll, ref as storageRef, type StorageReference } from "firebase/storage";
+import { addPreviewReport } from "@/lib/my-reports";
 import { isPreviewMode } from "@/lib/preview-mode";
 import { mergeSpecsGrids } from "@/lib/specs-grid-merge";
 import { mergeKitchenDrawing } from "@/lib/drawing-merge";
@@ -104,26 +105,9 @@ function toIsoString(value: unknown, fallback = "") {
   return fallback;
 }
 
-function normalizeChangelogVersionId(version: string): string {
-  return String(version || "").trim().toLowerCase();
-}
 
 function appChangelogVersionsCollectionRef() {
   return collection(db!, "Application", "changelog", "versions");
-}
-
-function appChangelogReportsCollectionRef() {
-  return collection(db!, "Application", "changelog", "Reports");
-}
-
-function appChangelogSuggestedFeaturesCollectionRef() {
-  return collection(db!, "Application", "changelog", "Suggested feature");
-}
-
-function appChangelogCollectionRefForKind(kind: AppReportKind) {
-  return kind === "feature"
-    ? appChangelogSuggestedFeaturesCollectionRef()
-    : appChangelogReportsCollectionRef();
 }
 
 function toProjectStatus(raw: unknown): Project["status"] {
@@ -1599,6 +1583,8 @@ export interface UserNotificationRow {
   unlockRequesterUid?: string;
   // A "New version" one: which version.
   appVersion?: string;
+  // Something about a report (lib/app-reports.ts): which one.
+  reportId?: string;
   unlockRequestedAtIso?: string;
   unlockAnswer?: UserNotificationUnlockAnswer;
   // A quote discount's request or counter offer (lib/quote-discount.ts): which request, its figures, and once it's been
@@ -1606,27 +1592,9 @@ export interface UserNotificationRow {
   discountRequestId?: string;
   discountNotice?: QuoteDiscountNotice;
   discountAnswer?: QuoteDiscountAnswer;
-  // Dev mode's test notification (the "test in … s" at the top of Notifications) — for testing only, so it's
-  // removed once it's been seen.
-  devTest?: boolean;
 }
 
 export type AppReportKind = "issue" | "feature";
-
-export interface AppReportRow {
-  id: string;
-  kind: AppReportKind;
-  deviceType: "desktop" | "tablet" | "mobile" | "";
-  subject: string;
-  body: string;
-  createdAtIso: string;
-  appVersion: string;
-  reporterEmail: string;
-  reporterName: string;
-  reporterUid: string;
-  completed: boolean;
-  completedAtIso: string;
-}
 
 function normalizeNameKey(value: unknown): string {
   return String(value ?? "").trim().toLowerCase();
@@ -4686,72 +4654,25 @@ export async function fetchAppChangelogHistory(): Promise<UpdateChangelogEntry[]
         } as UpdateChangelogEntry;
       })
       .filter((row) => row.version);
-    if (legacyRows.length) {
-      await syncAppChangelogHistory(legacyRows);
-    }
     return legacyRows;
   } catch {
     return [];
   }
 }
 
-export async function upsertAppChangelogVersion(entry: UpdateChangelogEntry): Promise<boolean> {
-  const version = String(entry.version || "").trim();
-  if (!db || !version) {
-    return false;
-  }
+// Published versions' notes edited (the Changelog page, for a master).
+export async function syncAppChangelogHistory(entries: UpdateChangelogEntry[]): Promise<boolean> {
   try {
-    const ref = doc(appChangelogVersionsCollectionRef(), normalizeChangelogVersionId(version));
-    await setDoc(
-      ref,
-      {
-        id: normalizeChangelogVersionId(version),
-        version,
-        whatsNew: String(entry.whatsNew || ""),
-        capturedAtIso: String(entry.capturedAtIso || "") || new Date().toISOString(),
-        updatedAt: serverTimestamp(),
-        updatedAtIso: new Date().toISOString(),
-      },
-      { merge: true },
-    );
-    return true;
+    const res = await authorizedFetch("/api/changelog", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "sync-versions", entries }),
+    });
+    const payload = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+    return res.ok && payload?.ok === true;
   } catch {
     return false;
   }
-}
-
-export async function syncAppChangelogHistory(entries: UpdateChangelogEntry[]): Promise<boolean> {
-  if (typeof window !== "undefined") {
-    try {
-      const res = await fetch("/api/changelog", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "sync-versions",
-          entries,
-        }),
-      });
-      if (res.ok) {
-        const payload = (await res.json().catch(() => null)) as { ok?: boolean } | null;
-        if (payload?.ok) {
-          return true;
-        }
-      }
-    } catch {
-      // fall back to direct client firestore below
-    }
-  }
-  if (!db || !Array.isArray(entries) || entries.length === 0) {
-    return false;
-  }
-  let didWrite = false;
-  for (const entry of entries) {
-    const ok = await upsertAppChangelogVersion(entry);
-    if (ok) {
-      didWrite = true;
-    }
-  }
-  return didWrite;
 }
 
 export type CompanyClientProjectHistoryRow = {
@@ -7016,6 +6937,7 @@ function userNotificationFromDoc(docSnap: QueryDocumentSnapshot): UserNotificati
     readAtIso: String(data.readAtIso ?? "").trim() || undefined,
     unlockRequesterUid: String(data.unlockRequesterUid ?? "").trim() || undefined,
     appVersion: String(data.appVersion ?? "").trim() || undefined,
+    reportId: String(data.reportId ?? "").trim() || undefined,
     unlockRequestedAtIso: String(data.unlockRequestedAtIso ?? "").trim() || undefined,
     unlockAnswer:
       data.unlockAnswer && typeof data.unlockAnswer === "object" ? (data.unlockAnswer as UserNotificationUnlockAnswer) : undefined,
@@ -7023,7 +6945,6 @@ function userNotificationFromDoc(docSnap: QueryDocumentSnapshot): UserNotificati
     discountNotice: normalizeQuoteDiscountNotice(data.discountNotice),
     discountAnswer:
       data.discountAnswer && typeof data.discountAnswer === "object" ? (data.discountAnswer as QuoteDiscountAnswer) : undefined,
-    devTest: data.devTest === true ? true : undefined,
   };
 }
 
@@ -7275,7 +7196,7 @@ export async function setAllUserNotificationsRead(uid: string, read: boolean, co
 // this silently no-ops rather than breaking the underlying save/send.
 export async function addUserNotification(
   uid: string,
-  input: { title: string; message: string; type: string; projectId?: string; companyId?: string; devTest?: boolean },
+  input: { title: string; message: string; type: string; projectId?: string; companyId?: string },
 ): Promise<boolean> {
   const userId = String(uid || "").trim();
   if (!db || !userId) return false;
@@ -7290,7 +7211,6 @@ export async function addUserNotification(
       read: false,
       createdAt: serverTimestamp(),
       createdAtIso: new Date().toISOString(),
-      ...(input.devTest ? { devTest: true } : {}),
     });
     // ...and to their phone/desktop, if they've turned that on (lib/push-client.ts).
     void import("@/lib/push-client")
@@ -7906,270 +7826,28 @@ export async function fetchUserColorMapByUids(
   return out;
 }
 
+// A problem or an idea for CutSmart (app/api/changelog), read in the back end and, by whoever sent it, in My Reports
+// (lib/my-reports.ts). Who it's from is whoever's signed in.
 export async function submitAppReport(input: {
   kind: AppReportKind;
   deviceType?: "desktop" | "tablet" | "mobile" | "";
   subject: string;
   body: string;
   appVersion: string;
-  reporterUid: string;
-  reporterEmail: string;
-  reporterName: string;
 }): Promise<boolean> {
-  if (typeof window !== "undefined") {
-    try {
-      const res = await fetch("/api/changelog", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "submit-report",
-          ...input,
-        }),
-      });
-      if (res.ok) {
-        const payload = (await res.json().catch(() => null)) as { ok?: boolean } | null;
-        if (payload?.ok) {
-          return true;
-        }
-      }
-    } catch {
-      // fall back to direct client firestore below
-    }
+  // (The Preview sends nothing: it's only in its own My Reports.)
+  if (isPreviewMode()) {
+    addPreviewReport(input);
+    return true;
   }
-  if (!db) return false;
-  const kind = String(input.kind || "").trim().toLowerCase();
-  if (kind !== "issue" && kind !== "feature") return false;
-  const subject = String(input.subject || "").trim();
-  const body = String(input.body || "").trim();
-  const deviceTypeRaw = String(input.deviceType || "").trim().toLowerCase();
-  const deviceType =
-    deviceTypeRaw === "desktop" || deviceTypeRaw === "tablet" || deviceTypeRaw === "mobile"
-      ? deviceTypeRaw
-      : "";
-  if (!subject || !body) return false;
-  const reporterUid = String(input.reporterUid || "").trim();
-  const reporterEmail = String(input.reporterEmail || "").trim();
-  const reporterName = String(input.reporterName || "").trim();
-  if (!reporterUid || !reporterEmail) return false;
-  const nowIso = new Date().toISOString();
   try {
-    const reportRef = doc(appChangelogCollectionRefForKind(kind as AppReportKind));
-    await setDoc(reportRef, {
-      id: reportRef.id,
-      kind,
-      deviceType,
-      subject,
-      body,
-      appVersion: String(input.appVersion || "").trim(),
-      reporterUid,
-      reporterEmail,
-      reporterName,
-      completed: false,
-      completedAtIso: "",
-      createdAt: serverTimestamp(),
-      createdAtIso: nowIso,
-      updatedAt: serverTimestamp(),
-      updatedAtIso: nowIso,
+    const res = await authorizedFetch("/api/changelog", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "submit-report", ...input }),
     });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export async function fetchAppReports(): Promise<AppReportRow[]> {
-  if (typeof window !== "undefined") {
-    try {
-      const res = await fetch("/api/changelog?type=reports", { cache: "no-store" });
-      if (res.ok) {
-        const payload = (await res.json().catch(() => null)) as
-          | { ok?: boolean; reports?: AppReportRow[] }
-          | null;
-        if (payload?.ok && Array.isArray(payload.reports)) {
-          return payload.reports;
-        }
-      }
-    } catch {
-      // fall back to direct client firestore below
-    }
-  }
-  if (!db) return [];
-  try {
-    const mapReportRow = (docSnap: QueryDocumentSnapshot) => {
-        const data = (docSnap.data() ?? {}) as Record<string, unknown>;
-        const kindRaw = String(data.kind ?? "").trim().toLowerCase();
-        const kind: AppReportKind = kindRaw === "feature" ? "feature" : "issue";
-        return {
-          id: String(data.id ?? docSnap.id),
-          kind,
-          deviceType: ((): AppReportRow["deviceType"] => {
-            const raw = String(data.deviceType ?? "").trim().toLowerCase();
-            return raw === "desktop" || raw === "tablet" || raw === "mobile" ? raw : "";
-          })(),
-          subject: String(data.subject ?? ""),
-          body: String(data.body ?? ""),
-          createdAtIso: toIsoString(data.createdAtIso ?? data.createdAt, ""),
-          appVersion: String(data.appVersion ?? ""),
-          reporterEmail: String(data.reporterEmail ?? ""),
-          reporterName: String(data.reporterName ?? ""),
-          reporterUid: String(data.reporterUid ?? ""),
-          completed: Boolean(data.completed),
-          completedAtIso: toIsoString(data.completedAtIso ?? data.completedAt, ""),
-        } as AppReportRow;
-    };
-    const [reportSnap, featureSnap] = await Promise.all([
-      getDocs(query(appChangelogReportsCollectionRef(), orderBy("createdAt", "desc"), limit(500))),
-      getDocs(query(appChangelogSuggestedFeaturesCollectionRef(), orderBy("createdAt", "desc"), limit(500))),
-    ]);
-    const rows = [...reportSnap.docs, ...featureSnap.docs]
-      .map(mapReportRow)
-      .filter((row) => row.subject || row.body)
-      .sort((a, b) => String(b.createdAtIso || "").localeCompare(String(a.createdAtIso || "")));
-    if (rows.length) {
-      return rows;
-    }
-    const [legacyNestedSnap, legacyTopLevelSnap] = await Promise.all([
-      getDocs(query(collection(db, "appChangelog", "global", "reports"), orderBy("createdAt", "desc"), limit(500))),
-      getDocs(query(collection(db, "appReports"), orderBy("createdAt", "desc"), limit(500))),
-    ]);
-    const legacyRows = [...legacyNestedSnap.docs, ...legacyTopLevelSnap.docs]
-      .map(mapReportRow)
-      .filter((row) => row.subject || row.body);
-    for (const row of legacyRows) {
-      await setDoc(
-        doc(appChangelogCollectionRefForKind(row.kind), row.id),
-        {
-          ...row,
-          updatedAt: serverTimestamp(),
-          updatedAtIso: new Date().toISOString(),
-        },
-        { merge: true },
-      );
-    }
-    return legacyRows;
-  } catch {
-    return [];
-  }
-}
-
-export async function setAppReportCompleted(reportId: string, completed: boolean): Promise<boolean> {
-  if (typeof window !== "undefined") {
-    try {
-      const res = await fetch("/api/changelog", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "set-report-completed",
-          reportId,
-          completed,
-        }),
-      });
-      if (res.ok) {
-        const payload = (await res.json().catch(() => null)) as { ok?: boolean } | null;
-        if (payload?.ok) {
-          return true;
-        }
-      }
-    } catch {
-      // fall back to direct client firestore below
-    }
-  }
-  if (!db) return false;
-  const id = String(reportId || "").trim();
-  if (!id) return false;
-  const nowIso = new Date().toISOString();
-  try {
-    await updateDoc(doc(appChangelogReportsCollectionRef(), id), {
-      completed: Boolean(completed),
-      completedAt: Boolean(completed) ? serverTimestamp() : null,
-      completedAtIso: Boolean(completed) ? nowIso : "",
-      updatedAt: serverTimestamp(),
-      updatedAtIso: nowIso,
-    });
-    return true;
-  } catch {
-    try {
-      await updateDoc(doc(appChangelogSuggestedFeaturesCollectionRef(), id), {
-        completed: Boolean(completed),
-        completedAt: Boolean(completed) ? serverTimestamp() : null,
-        completedAtIso: Boolean(completed) ? nowIso : "",
-        updatedAt: serverTimestamp(),
-        updatedAtIso: nowIso,
-      });
-      return true;
-    } catch {
-      try {
-        await updateDoc(doc(db, "appChangelog", "global", "reports", id), {
-          completed: Boolean(completed),
-          completedAt: Boolean(completed) ? serverTimestamp() : null,
-          completedAtIso: Boolean(completed) ? nowIso : "",
-          updatedAt: serverTimestamp(),
-          updatedAtIso: nowIso,
-        });
-        return true;
-      } catch {
-        try {
-          await updateDoc(doc(db, "appReports", id), {
-            completed: Boolean(completed),
-            completedAt: Boolean(completed) ? serverTimestamp() : null,
-            completedAtIso: Boolean(completed) ? nowIso : "",
-            updatedAt: serverTimestamp(),
-            updatedAtIso: nowIso,
-          });
-          return true;
-        } catch {
-          return false;
-        }
-      }
-    }
-  }
-}
-
-export async function cleanupCompletedReportsForNewVersion(currentVersion: string): Promise<boolean> {
-  if (typeof window !== "undefined") {
-    try {
-      const res = await fetch("/api/changelog", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "cleanup-version",
-          version: currentVersion,
-        }),
-      });
-      if (res.ok) {
-        const payload = (await res.json().catch(() => null)) as { ok?: boolean } | null;
-        if (payload?.ok) {
-          return true;
-        }
-      }
-    } catch {
-      // fall back to direct client firestore below
-    }
-  }
-  if (!db) return false;
-  const normalizedVersion = String(currentVersion || "").trim().replace(/^v+/i, "");
-  if (!normalizedVersion) return false;
-  const markerRef = doc(db, "appMeta", "reportsCleanup");
-  try {
-    const markerSnap = await getDoc(markerRef);
-    const lastVersion = markerSnap.exists()
-      ? String((markerSnap.data() as Record<string, unknown>).lastVersion ?? "").trim().replace(/^v+/i, "")
-      : "";
-    if (lastVersion === normalizedVersion) {
-      return true;
-    }
-
-    // Keep completed entries so devs can review history across versions.
-    await setDoc(
-      markerRef,
-      {
-        lastVersion: normalizedVersion,
-        updatedAt: serverTimestamp(),
-        updatedAtIso: new Date().toISOString(),
-      },
-      { merge: true },
-    );
-    return true;
+    const payload = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+    return res.ok && payload?.ok === true;
   } catch {
     return false;
   }

@@ -20,6 +20,7 @@ import {
   Globe,
   Inbox,
   KeyRound,
+  MessageSquareText,
   LayoutDashboard,
   Lock,
   Mail,
@@ -43,15 +44,14 @@ import {
 } from "lucide-react";
 import { requestNotificationReminderPush } from "@/lib/push-client";
 import { GLOBAL_SEARCH_OPEN_EVENT, OPEN_LEAD_EVENT } from "@/lib/global-search";
-import { notificationAppVersion, PUSH_NOTIFICATION_CATEGORIES, pushNotificationCategoryOf } from "@/lib/push-notification-types";
+import { notificationAppVersion, PUSH_NOTIFICATION_CATEGORIES, pushNotificationCategoryOf, reportNotificationUrl } from "@/lib/push-notification-types";
 import { glassShineStyle } from "@/lib/glass-shine";
 import { BILLING_NOTIFICATION_TYPE, BILLING_SETTINGS_URL } from "@/lib/billing";
+import { REPORT_UPDATE_NOTIFICATION_TYPE, REPORT_WRITTEN_BACK_NOTIFICATION_TYPE } from "@/lib/app-reports";
 import { COMPANY_BACKUP_NOTIFICATION_TYPE, openCompanyBackup } from "@/lib/company-backup-schedule";
 import { ITEM_REMINDER_NOTIFICATION_TYPE } from "@/lib/item-reminders";
 import { notificationWords } from "@/lib/notification-messages";
 import { modalCloseButtonClass } from "@/components/settings-ui";
-import { devButtonClass, useDevModeOn } from "@/lib/dev-mode";
-import { DEV_TEST_LIST_KINDS, devTestListSample, isDevTestNotificationText } from "@/lib/push-dev-test";
 import { useSwipeToClose } from "@/lib/use-swipe-to-close";
 import { openWhatsNew } from "@/components/whats-new-sheet";
 import { swallowNextClick } from "@/lib/swallow-dismiss-click";
@@ -81,7 +81,6 @@ import {
 import { authorizedFetch } from "@/lib/api-fetch";
 import { announceUnlockAnswered } from "@/lib/project-actions";
 import {
-  addUserNotification,
   cancelUserNotificationReminder,
   notifReminderWaiting,
   deleteUserNotification,
@@ -188,6 +187,9 @@ const NOTIF_TYPE_ICONS: Record<string, LucideIcon> = {
   [COMPANY_BACKUP_NOTIFICATION_TYPE]: DatabaseBackup,
   // Company Settings > Billing
   [BILLING_NOTIFICATION_TYPE]: CreditCard,
+  // A problem or idea they sent CutSmart (Changelog > My Reports), and one an admin's answered being written back on
+  [REPORT_UPDATE_NOTIFICATION_TYPE]: MessageSquareText,
+  [REPORT_WRITTEN_BACK_NOTIFICATION_TYPE]: MessageSquareText,
   // A reminder they set themselves (a project's or lead's Remind me…)
   [ITEM_REMINDER_NOTIFICATION_TYPE]: AlarmClock,
 };
@@ -282,14 +284,6 @@ function canPopUpNotifications(): boolean {
 }
 // How long one stays up (while the pointer's on it, it waits).
 const NOTIF_TOAST_MS = 5000;
-// A dev mode test notification (the "test in … s" at the top of Notifications) — marked as one, or, if it was
-// added before they were marked, one of the tests' exact words. Cleared away once it's been seen.
-function isDevTestNotification(row: UserNotificationRow): boolean {
-  return Boolean(row.devTest) || isDevTestNotificationText(row.title, row.message);
-}
-// A pop-up: a notification from the list — or a dev mode test (lib/push-dev-test.ts), which isn't stored, so
-// it's made from the push itself, and opens where the push would (testUrl).
-type NotifToastItem = UserNotificationRow & { testUrl?: string };
 // Popping out of the bell and back into it — the same as the app's other pop-ups (lib/use-glass-modal-pop-origin.ts):
 // a little overshoot coming out, a smooth shrink going back.
 const NOTIF_TOAST_POP_MS = 320;
@@ -543,7 +537,7 @@ export function GlobalAppTabsBar() {
   const isNotifListLoaded = notifsLoadedKey === notifListKey;
   // New notifications popped up in the corner (computers — see canPopUpNotifications): newest on top, three
   // at most at once.
-  const [notifToasts, setNotifToasts] = useState<NotifToastItem[]>([]);
+  const [notifToasts, setNotifToasts] = useState<UserNotificationRow[]>([]);
   // The notifications the last check found (null before the first: those were already there, so none of
   // them pops up), by notifSeenKey. One that wasn't there before is new — and so is one a "Remind me" brings back.
   const seenNotifIdsRef = useRef<Set<string> | null>(null);
@@ -630,40 +624,6 @@ export function GlobalAppTabsBar() {
   useEffect(() => {
     isNotifOpenRef.current = isNotifOpen;
   }, [isNotifOpen]);
-  // Dev mode's test notifications (the "test in … s" below) are for testing only: once one's been seen it's
-  // removed for good — when its pop-up is done, or when Notifications is closed after it was in the list.
-  const removeDevTestNotification = (id: string) => {
-    const uid = user?.uid;
-    if (!uid) return;
-    void deleteUserNotification(uid, id).then(() => setNotifRows((prev) => prev.filter((item) => item.id !== id)));
-  };
-  const notifRowsRef = useRef(notifRows);
-  useEffect(() => {
-    notifRowsRef.current = notifRows;
-  }, [notifRows]);
-  const wasNotifOpenRef = useRef(false);
-  useEffect(() => {
-    const wasOpen = wasNotifOpenRef.current;
-    wasNotifOpenRef.current = isNotifOpen;
-    const uid = user?.uid;
-    if (!wasOpen || isNotifOpen || !uid) return;
-    for (const row of notifRowsRef.current) {
-      if (!isDevTestNotification(row)) continue;
-      void deleteUserNotification(uid, row.id).then(() => setNotifRows((prev) => prev.filter((item) => item.id !== row.id)));
-    }
-  }, [isNotifOpen, user?.uid]);
-  // Dev mode: "test in … s" at the top of Notifications (renderDevNotifTest) — how many seconds, and while one's
-  // on its way, how many are left.
-  const isDevModeOn = useDevModeOn();
-  const [devTestSecondsText, setDevTestSecondsText] = useState("5");
-  const [devTestSecondsLeft, setDevTestSecondsLeft] = useState<number | null>(null);
-  const devTestTimerRef = useRef<number | null>(null);
-  useEffect(
-    () => () => {
-      if (devTestTimerRef.current) window.clearTimeout(devTestTimerRef.current);
-    },
-    [],
-  );
   const [notifBellWobbleKey, setNotifBellWobbleKey] = useState(0);
   // Matches app-shell.tsx's own breakpoint (min-width: 1024px) — below it, opening notifications
   // shows a full-screen slide-out panel (same treatment as the mobile nav drawer) instead of the
@@ -1243,25 +1203,6 @@ export function GlobalAppTabsBar() {
     const onMessage = (event: MessageEvent) => {
       const data = event.data as { type?: string; push?: { title?: string; body?: string; url?: string; tag?: string } } | null;
       if (data?.type !== "cutsmart-push") return;
-      // A dev mode test isn't in the list, so it pops up from the push itself (even with the list open).
-      const tag = String(data.push?.tag || "");
-      if (tag.startsWith("dev-test-")) {
-        const showHere = canPopUpNotifications();
-        event.ports[0]?.postMessage({ shownInApp: showHere });
-        if (!showHere) return;
-        const test: NotifToastItem = {
-          id: tag,
-          // Its kind is in its tag: dev-test-<kind>-<time>.
-          type: tag.slice("dev-test-".length).replace(/-\d+$/, ""),
-          title: String(data.push?.title || "CutSmart"),
-          message: String(data.push?.body || ""),
-          read: false,
-          createdAtIso: new Date().toISOString(),
-          testUrl: String(data.push?.url || "") || "/dashboard",
-        };
-        setNotifToasts((prev) => [test, ...prev.filter((toast) => toast.id !== test.id)].slice(0, 3));
-        return;
-      }
       const load = loadNotifsNowRef.current;
       event.ports[0]?.postMessage({ shownInApp: Boolean(load) && canPopUpNotifications() });
       load?.();
@@ -2036,6 +1977,8 @@ export function GlobalAppTabsBar() {
       router.push("/company-settings?section=staff");
     } else if (row.type === BILLING_NOTIFICATION_TYPE) {
       router.push(BILLING_SETTINGS_URL);
+    } else if (reportNotificationUrl(row)) {
+      router.push(reportNotificationUrl(row));
     } else if (row.projectId) {
       router.push(`/projects/${row.projectId}`);
     } else if (row.type === ITEM_REMINDER_NOTIFICATION_TYPE && row.leadId) {
@@ -2181,66 +2124,6 @@ export function GlobalAppTabsBar() {
   }
   const remindMax = REMIND_UNITS[remindUnit].max;
   const remindLabel = `${remindAmount} ${remindAmount === 1 ? REMIND_UNITS[remindUnit].one : REMIND_UNITS[remindUnit].many}`;
-
-  // Dev mode only — "test in [5] s": after that many seconds, a real notification (a random kind, with made-up
-  // details — lib/push-dev-test.ts) is added to their own list, the same way any other one is: on the bell, in
-  // the list, popped up on a computer, and to their phone/desktop if that's on. Counts down meanwhile (closing
-  // Notifications doesn't stop it — on a computer, close it to see the pop-up). Marked as a test, so it's gone
-  // once it's been seen (removeDevTestNotification).
-  function startDevNotifTest() {
-    const uid = user?.uid;
-    if (!uid) return;
-    if (devTestTimerRef.current) window.clearTimeout(devTestTimerRef.current);
-    let secondsLeft = Math.min(600, Number.parseInt(devTestSecondsText, 10) || 0);
-    const tick = () => {
-      if (secondsLeft <= 0) {
-        devTestTimerRef.current = null;
-        setDevTestSecondsLeft(null);
-        const kind = DEV_TEST_LIST_KINDS[Math.floor(Math.random() * DEV_TEST_LIST_KINDS.length)] ?? "other";
-        const sample = devTestListSample(kind);
-        if (!sample) return;
-        void addUserNotification(uid, { ...sample, type: kind, companyId: activeCompanyId || undefined, devTest: true }).then((ok) => {
-          // Straight into the list (and popped up), rather than at the next check.
-          if (ok) loadNotifsNowRef.current?.();
-        });
-        return;
-      }
-      setDevTestSecondsLeft(secondsLeft);
-      secondsLeft -= 1;
-      devTestTimerRef.current = window.setTimeout(tick, 1000);
-    };
-    tick();
-  }
-  function renderDevNotifTest() {
-    if (!isDevModeOn) return null;
-    const waiting = devTestSecondsLeft !== null;
-    const devStyle = { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-muted)" };
-    return (
-      <div className="mx-4 mb-1 flex shrink-0 items-center gap-1.5 text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>
-        <span>dev · test in</span>
-        <input
-          type="text"
-          inputMode="numeric"
-          value={devTestSecondsText}
-          onChange={(e) => setDevTestSecondsText(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !waiting) {
-              e.preventDefault();
-              startDevNotifTest();
-            }
-          }}
-          disabled={waiting}
-          aria-label="Test notification in how many seconds"
-          className={`w-[38px] text-center outline-none ${devButtonClass(true)}`}
-          style={devStyle}
-        />
-        <span>s</span>
-        <button type="button" onClick={startDevNotifTest} disabled={waiting} className={devButtonClass(true)} style={devStyle}>
-          {waiting ? `in ${devTestSecondsLeft}s` : "send"}
-        </button>
-      </div>
-    );
-  }
 
   // The list: under the filters, in days — Today, Yesterday, This week, Earlier — each a run of cards. A card: its
   // icon on a glass tile in its colour (notifColorOf), its title with how long ago on the right, its message (two lines
@@ -2872,15 +2755,8 @@ export function GlobalAppTabsBar() {
                         )
                       : undefined
                   }
-                  onOpen={() => {
-                    if (row.testUrl) router.push(row.testUrl);
-                    else openNotification(row);
-                  }}
-                  onDone={() => {
-                    setNotifToasts((prev) => prev.filter((toast) => toast.id !== row.id));
-                    // A test, seen now — gone.
-                    if (!row.testUrl && isDevTestNotification(row)) removeDevTestNotification(row.id);
-                  }}
+                  onOpen={() => openNotification(row)}
+                  onDone={() => setNotifToasts((prev) => prev.filter((toast) => toast.id !== row.id))}
                 />
               ))}
             </div>,
@@ -3239,7 +3115,6 @@ export function GlobalAppTabsBar() {
                 </button>
               </div>
               <div className="relative">{renderNotifFilters()}</div>
-              {renderDevNotifTest()}
               <div className="glass-scroll relative min-h-0 flex-1 overflow-auto">{renderNotifRows()}</div>
             </div>,
             document.body,
@@ -3316,7 +3191,6 @@ export function GlobalAppTabsBar() {
                   ) : null}
                 </div>
                 <div className="relative pt-2">{renderNotifFilters()}</div>
-                {renderDevNotifTest()}
                 <div className="relative min-h-0 flex-1 overflow-auto">{renderNotifRows()}</div>
               </div>
             </div>,

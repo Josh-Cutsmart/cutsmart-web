@@ -9,9 +9,8 @@ import { billingStandingOf, readBillingStatus } from "@/lib/billing";
 export async function billingLockedResponse(companyId: string): Promise<NextResponse | null> {
   if (!adminDb || !companyId) return null;
   const snap = await adminDb.collection("companies").doc(companyId).collection("billing").doc("status").get().catch(() => null);
-  if (billingStandingOf(readBillingStatus(snap?.data())).kind !== "locked") return null;
-  return NextResponse.json(
-    { ok: false, error: "billing-locked", message: "CutSmart is read-only until your company subscribes." },
-    { status: 402 },
-  );
+  const status = readBillingStatus(snap?.data());
+  if (billingStandingOf(status).kind !== "locked") return null;
+  const message = status?.lockedByAdmin ? "CutSmart has made your company read-only." : "CutSmart is read-only until your company subscribes.";
+  return NextResponse.json({ ok: false, error: "billing-locked", message }, { status: 402 });
 }

@@ -2315,7 +2315,7 @@ export default function CompanySettingsPage() {
     const requestedSection = searchParams.get("section");
     return requestedSection && sections.some((item) => item.key === requestedSection) ? (requestedSection as SettingsSection) : "company";
   });
-  // Billing's there for the owner (and Dev users), and for anyone else once subscriptions have started for the company.
+  // Billing's there for the owner, and for anyone else once subscriptions have started for the company.
   const billingShown = useBillingShown();
   const hasBilling = Boolean(useBillingStatus().status);
   const railSections = useMemo(() => sections.filter((item) => item.key !== "billing" || billingShown), [billingShown]);

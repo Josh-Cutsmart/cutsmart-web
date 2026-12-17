@@ -1,16 +1,14 @@
 import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { adminAuth, adminDb, hasFirebaseAdminConfig } from "@/lib/firebase-admin";
-import { sendPasswordResetEmail } from "@/lib/email";
-import { PUBLIC_SITE_ORIGIN } from "@/lib/site-origin";
+import { emailPasswordReset } from "@/lib/password-reset-server";
 
 // "Forgot your password?" on the login screen: emails a link to set a new one (components/login/reset-password-screen.tsx).
 // - The same answer whether or not there's an account for the email, so it can't be used to find out who has one — only an
 //   account's own address ever gets anything.
 // - At most one email a minute, and RESET_MAX_PER_HOUR an hour, per address (passwordResetRequests/{hash of the address},
 //   server only — firestore.rules has no rule for it).
-// - The link holds Firebase's own reset code (an hour, once), on CutSmart's own page: always the live site's, or — run on a
-//   developer's computer (next dev) — that copy's, to try it out. Never an address taken from a live request.
+// - The link: lib/password-reset-server.ts.
 export const maxDuration = 30;
 
 const RESET_COOLDOWN_MS = 60 * 1000;
@@ -76,23 +74,7 @@ export async function POST(request: NextRequest) {
   // No account (or a disabled one): nothing sent, the same answer.
   if (!accountEmail) return NextResponse.json({ ok: true });
 
-  let resetCode = "";
-  try {
-    resetCode = new URL(await authAdmin.generatePasswordResetLink(accountEmail)).searchParams.get("oobCode") || "";
-  } catch (error) {
-    console.error("[auth/password-reset] couldn't make the reset link:", error);
-  }
-  if (!resetCode) {
-    return NextResponse.json({ ok: false, error: "try-again" }, { status: 500 });
-  }
-  const origin = process.env.NODE_ENV === "production" ? PUBLIC_SITE_ORIGIN : new URL(request.url).origin;
-  const sent = await sendPasswordResetEmail({
-    to: accountEmail,
-    link: `${origin}/reset-password?oobCode=${encodeURIComponent(resetCode)}`,
-  });
-  if (!sent.ok) {
-    console.error("[auth/password-reset] email failed:", sent.error);
-    return NextResponse.json({ ok: false, error: "email-failed" }, { status: 502 });
-  }
+  const sent = await emailPasswordReset(accountEmail, request.url);
+  if (!sent.ok) return NextResponse.json({ ok: false, error: sent.error }, { status: sent.error === "email-failed" ? 502 : 500 });
   return NextResponse.json({ ok: true });
 }

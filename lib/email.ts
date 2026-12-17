@@ -221,6 +221,53 @@ export async function sendReminderEmail({
   }
 }
 
+// A CutSmart admin's answer to a problem or idea someone sent (lib/admin-reports-server.ts). Answering it goes to that admin.
+export async function sendReportReplyEmail({
+  to,
+  replyTo,
+  from: fromName,
+  subject,
+  body,
+  link,
+}: {
+  to: string;
+  replyTo: string;
+  from: string;
+  subject: string;
+  body: string;
+  // Where they can see it all and answer in CutSmart.
+  link: string;
+}): Promise<SendVerificationEmailResult> {
+  const apiKey = readEnvValue(process.env.RESEND_API_KEY);
+  const from = senderFromEnv(process.env.RESEND_FROM_EMAIL);
+  if (!apiKey || !from) {
+    return { ok: false, error: "missing-resend-config" };
+  }
+  const recipient = String(to || "").trim();
+  if (!recipient) {
+    return { ok: false, error: "missing-recipient" };
+  }
+  const cleanSubject = `Re: ${subject.replace(/[\r\n]+/g, " ").trim()}`.slice(0, 200);
+  const footer = `${fromName}, CutSmart. You sent us this from inside CutSmart. Answer it there, or reply to this email.`;
+  const text = [body, link ? `See it in CutSmart: ${link}` : "", footer].filter(Boolean).join("\n\n");
+  const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  const html = `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#111111">
+  <p style="margin:0;font-size:14px;line-height:1.5;color:#111111;white-space:pre-line">${escape(body)}</p>
+  ${link ? `<p style="margin:18px 0 0;font-size:14px;line-height:1.5"><a href="${escape(link)}" style="color:#0064d6">See it in CutSmart</a></p>` : ""}
+  <p style="margin:18px 0 0;font-size:12px;line-height:1.5;color:#6b7280">${escape(footer)}</p>
+</div>`;
+  try {
+    const resend = new Resend(apiKey);
+    const { error } = await resend.emails.send({ from, to: recipient, replyTo, subject: cleanSubject, text, html });
+    if (error) {
+      return { ok: false, error: error.message || "resend-send-failed" };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "resend-send-failed" };
+  }
+}
+
 // "Forgot your password?" (app/api/auth/password-reset): a link to set a new one. The link is only ever to
 // CutSmart's own reset page (the caller makes it); it works for an hour, once.
 export async function sendPasswordResetEmail({ to, link }: { to: string; link: string }): Promise<SendVerificationEmailResult> {

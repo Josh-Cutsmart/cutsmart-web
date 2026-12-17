@@ -113,7 +113,7 @@ export function groupedPayload(held: HeldPush[], total: number): PushPayload {
 }
 
 // Sends to every device the user turned notifications on for, unless they've switched this kind of
-// notification off (skipChoices: dev mode's tests), or it's within their time between
+// notification off (skipChoices: one they asked for themselves, like a reminder they set), or it's within their time between
 // notifications (then it's held — skipQuiet: send now regardless). Devices the push service says no
 // longer exist (the app was removed, notifications were turned off in the phone's settings, …) are deleted.
 export async function sendPushToUser(
@@ -420,7 +420,7 @@ export async function isCompanyMemberUid(companyId: string, uid: string): Promis
 // the app) and sends it to their devices. Never throws — a notification is always a side-effect.
 export async function addNotificationAndPush(
   uid: string,
-  fields: { title: string; message: string; type: string; projectId?: string; leadId?: string; companyId?: string; appVersion?: string },
+  fields: { title: string; message: string; type: string; projectId?: string; leadId?: string; companyId?: string; appVersion?: string; reportId?: string },
   siteOrigin: string,
   options?: { skipChoices?: boolean },
 ): Promise<void> {
@@ -435,6 +435,7 @@ export async function addNotificationAndPush(
       leadId: fields.leadId || null,
       companyId: fields.companyId || null,
       ...(fields.appVersion ? { appVersion: fields.appVersion } : {}),
+      ...(fields.reportId ? { reportId: fields.reportId } : {}),
       read: false,
       createdAt: new Date(nowIso),
       createdAtIso: nowIso,

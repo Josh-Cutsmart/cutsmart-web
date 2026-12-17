@@ -19,7 +19,6 @@ import { Bell, CalendarDays, ChevronLeft, ChevronRight, FolderKanban, Globe, Inb
 import { EmptyState } from "@/components/empty-state";
 import { db } from "@/lib/firebase";
 import { GlassDropdown } from "@/components/glass-dropdown";
-import { DevTestButton } from "@/components/dev-mode";
 import { GlassSwitch, iconRemoveButtonClass, modalCloseButtonClass } from "@/components/settings-ui";
 import { useUndo } from "@/components/undo-bar";
 import { captureGlassModalOrigin, useGlassModalPopOrigin, type GlassModalOrigin } from "@/lib/use-glass-modal-pop-origin";
@@ -51,7 +50,6 @@ import {
   type PushNotificationTypeOption,
   type ReminderLeadOption,
 } from "@/lib/push-notification-types";
-import { useDevModeOn } from "@/lib/dev-mode";
 import { calendarCategoryLevel, normalizeCalendarCategories, type CalendarCategory } from "@/lib/calendar-categories";
 import { normalizeRoleKey } from "@/lib/company-roles";
 import { fetchCompanyDoc } from "@/lib/firestore-data";
@@ -563,8 +561,6 @@ export function PushNotificationSettings({
 
   const mutedText = { color: "var(--text-muted)" } as const;
   const subText = { color: SUB_TEXT_COLOR } as const;
-  // Dev users with dev mode on (components/dev-mode.tsx) get "test" buttons on the rows.
-  const devModeOn = useDevModeOn();
 
   const isPhone = useSyncExternalStore(subscribePhone, readPhone, () => false);
 
@@ -777,17 +773,11 @@ export function PushNotificationSettings({
     // Upcoming events has no switch of its own — Calendar's (and each calendar category's) does it.
     const hasOwnSwitch = hasOwnPushNotificationSwitch(option.type);
     // In Calendar's own pop-up / page it's all there is, so it goes straight to its categories — no name or words
-    // of its own (search results, mixing every kind, keep them; dev mode keeps its test button).
+    // of its own (search results, mixing every kind, keep them).
     const showHeading = hasOwnSwitch || Boolean(categoryLabel);
     return (
       <div key={option.type} style={{ opacity: categoryOn ? 1 : 0.5 }}>
-        {!showHeading ? (
-          devModeOn ? (
-            <div className="mb-2 flex justify-end">
-              <DevTestButton sample={option.type} />
-            </div>
-          ) : null
-        ) : (
+        {!showHeading ? null : (
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               {categoryLabel ? (
@@ -810,7 +800,6 @@ export function PushNotificationSettings({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-2.5">
-              {devModeOn ? <DevTestButton sample={option.type} /> : null}
               {hasOwnSwitch ? <Toggle checked={isOn} onChange={(next) => onToggleType(option.type, next)} disabled={!categoryOn} /> : null}
             </div>
           </div>
@@ -1130,12 +1119,6 @@ export function PushNotificationSettings({
       <li>Come back to User Settings there and turn this on.</li>
     </ol>
   );
-  const devGroupTests = devModeOn ? (
-    <>
-      <DevTestButton sample="group_same" />
-      <DevTestButton sample="group_mixed" label="test mix" />
-    </>
-  ) : null;
   const quietDropdown = (
     <GlassDropdown
       value={String(quietMinutes)}
@@ -1185,7 +1168,6 @@ export function PushNotificationSettings({
               <Timer size={17} className="shrink-0" style={mutedText} />
               <div className="min-w-0 flex-1">
                 <p className="text-[14px] font-medium leading-tight" style={{ color: "var(--text-main)" }}>Time between notifications</p>
-                {devGroupTests ? <div className="mt-1 flex flex-wrap gap-2">{devGroupTests}</div> : null}
               </div>
               <div className="w-[150px] shrink-0">{quietDropdown}</div>
             </div>
@@ -1248,7 +1230,6 @@ export function PushNotificationSettings({
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
                 <p className="text-[13px] font-semibold" style={{ color: "var(--text-main)" }}>Time between notifications</p>
-                {devGroupTests}
               </div>
               <div className="w-[190px] shrink-0">{quietDropdown}</div>
             </div>

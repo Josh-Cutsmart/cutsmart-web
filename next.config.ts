@@ -2,7 +2,8 @@ import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs/config";
 
 const nextConfig: NextConfig = {
-  // A .txt imported into the code is its text: notification-messages.txt, every notification's wording.
+  // A .txt imported into the code is its text: notification-messages.txt, every notification's wording, and dev-emails.txt,
+  // CutSmart's masters (only ever imported by the server: lib/admin-server.ts).
   webpack(config) {
     config.module.rules.push({ test: /\.txt$/, type: "asset/source" });
     return config;
@@ -10,7 +11,7 @@ const nextConfig: NextConfig = {
   // The server reads these from its own deploy (lib/public-file-server.ts) — e.g. publishing a staged
   // deploy's What's New, whose address can't be fetched past Vercel's protection.
   outputFileTracingIncludes: {
-    "/api/**/*": ["./public/release-notes.txt", "./public/dev-emails.txt"],
+    "/api/**/*": ["./public/release-notes.txt"],
   },
   // The Contacts page used to be at /clients — old links, bookmarks and home-screen icons still land on it
   // (with their ?contact=<id> kept).
@@ -22,6 +23,25 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      {
+        // The back end: never inside another site's page (where someone could be tricked into pressing its buttons), and never
+        // listed by a search engine.
+        source: "/admin/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
+      {
+        source: "/api/admin/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
       {
         // The phone/desktop notifications service worker (public/sw.js): never cached, so an update
         // always reaches devices.

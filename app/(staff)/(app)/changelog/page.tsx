@@ -5,15 +5,13 @@ import { GlassModalHeader } from "@/components/glass-modal-header";
 import { createPortal } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Check, ChevronDown, ChevronLeft, Copy, Pencil, Search, Sparkles } from "lucide-react";
+import { useAdminRole } from "@/lib/admin-role";
 import { useAuth } from "@/lib/auth-context";
 import {
   fetchAppChangelogHistory,
-  fetchAppReports,
-  setAppReportCompleted,
   submitAppReport,
   syncAppChangelogHistory,
   type AppReportKind,
-  type AppReportRow,
 } from "@/lib/firestore-data";
 import {
   normalizeChangelogHistory,
@@ -22,7 +20,6 @@ import {
   updateNotesToDisplayHtml,
 } from "@/lib/update-notes-utils";
 import { captureGlassModalOrigin, useGlassModalPopOrigin, type GlassModalOrigin } from "@/lib/use-glass-modal-pop-origin";
-import { retryAsync } from "@/lib/load-retry";
 import { swallowNextClick } from "@/lib/swallow-dismiss-click";
 import { useAppTabs } from "@/lib/app-tabs-context";
 import {
@@ -35,12 +32,14 @@ import {
 } from "@/components/whats-new-sheet";
 import { useKeepMenuInView } from "@/lib/use-keep-menu-in-view";
 import { EmptyState } from "@/components/empty-state";
-import { Skeleton, SkeletonGroup, SkeletonLines, SkeletonRows } from "@/components/skeleton";
+import { MyReportsModal, useMyReports } from "@/components/my-reports";
+import { MY_REPORT_URL_PARAM } from "@/lib/app-reports";
+import { Skeleton, SkeletonGroup, SkeletonLines } from "@/components/skeleton";
 type ReportDeviceType = "desktop" | "tablet" | "mobile";
 const HEADER_HEIGHT = 56;
 const DESKTOP_TAB_BAR_HEIGHT = 48;
 
-// Click-to-insert HTML tag helpers shown next to the dev-only version editor's raw textarea —
+// Click-to-insert HTML tag helpers shown next to a master's version editor's raw textarea —
 // wraps the current selection (or inserts at the cursor if nothing's selected) with the tag pair.
 // Kept in lockstep with the tags lib/update-notes-utils.ts's updateNotesToDisplayHtml understands.
 type ChangelogTagHelper = { label: string; open: string; close: string };
@@ -281,12 +280,14 @@ export default function ChangelogPage() {
   const [activeVersion, setActiveVersion] = useState("");
   const [entriesPerPage, setEntriesPerPage] = useState<number>(10);
   const [visibleEntryCount, setVisibleEntryCount] = useState<number>(10);
-  const [isDevUser, setIsDevUser] = useState(false);
-  // Dev users: a publish scheduled for later, and how long until it goes out.
+  // CutSmart's own: masters publish and edit versions here, and admins have a way to what people send (the back end's Reports).
+  const adminRole = useAdminRole();
+  const isMaster = adminRole === "master";
+  // Masters: a publish scheduled for later, and how long until it goes out.
   const [waitingPublish, setWaitingPublish] = useState<WaitingPublish | null>(null);
   const releaseCountdown = useReleaseCountdown(waitingPublish?.scheduledForIso ?? "");
   useEffect(() => {
-    if (!isDevUser) return;
+    if (!isMaster) return;
     let cancelled = false;
     const load = () =>
       void fetchPublishStatus().then((status) => {
@@ -300,9 +301,9 @@ export default function ChangelogPage() {
       window.removeEventListener(APP_VERSION_SCHEDULE_CHANGED_EVENT, load);
       window.removeEventListener(APP_VERSION_PUBLISHED_EVENT, load);
     };
-  }, [isDevUser]);
+  }, [isMaster]);
   const [appVersion, setAppVersion] = useState("");
-  // The deployed version when it isn't published yet — a draft only Dev users see (to preview and publish).
+  // The deployed version when it isn't published yet — a draft only masters see (to preview and publish).
   const [draftVersion, setDraftVersion] = useState("");
   // Reloads the list once a version's been published (from the What's New page).
   const [reloadKey, setReloadKey] = useState(0);
@@ -311,26 +312,37 @@ export default function ChangelogPage() {
     window.addEventListener(APP_VERSION_PUBLISHED_EVENT, onPublished);
     return () => window.removeEventListener(APP_VERSION_PUBLISHED_EVENT, onPublished);
   }, []);
-  const [showDevReports, setShowDevReports] = useState(false);
-  const [reportsLoading, setReportsLoading] = useState(false);
-  const [reports, setReports] = useState<AppReportRow[]>([]);
-  const [reportVisibleCount, setReportVisibleCount] = useState<number>(10);
-  const [devReportFilter, setDevReportFilter] = useState<AppReportKind | "all">("all");
-  const [devReportStatusFilter, setDevReportStatusFilter] = useState<"open" | "completed">("open");
-  const [devReportUserFilter, setDevReportUserFilter] = useState("all");
-  const [devReportVersionFilter, setDevReportVersionFilter] = useState("all");
-  const [devReportDateFilter, setDevReportDateFilter] = useState("");
-  const [devReportSearch, setDevReportSearch] = useState("");
   const [composerKind, setComposerKind] = useState<AppReportKind | "">("");
   const [composerDevice, setComposerDevice] = useState<ReportDeviceType>("desktop");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [submitBusy, setSubmitBusy] = useState(false);
   const [composerError, setComposerError] = useState("");
+  // My Reports: what they've sent, and our answers. A `?report=` link (its notification, or the email with a reply in it) opens
+  // it on that one.
+  const myReports = useMyReports();
+  const [isMyReportsOpen, setIsMyReportsOpen] = useState(false);
+  const [myReportId, setMyReportId] = useState("");
+  const [myReportsOrigin, setMyReportsOrigin] = useState<GlassModalOrigin>(null);
+  const myReportsOriginElRef = useRef<HTMLElement | null>(null);
+  const openMyReports = (id: string, button: HTMLElement | null, origin: GlassModalOrigin) => {
+    myReportsOriginElRef.current = button;
+    setMyReportsOrigin(origin);
+    setMyReportId(id);
+    setIsMyReportsOpen(true);
+    void myReports.reload();
+  };
+  const linkedReportId = String(searchParams.get(MY_REPORT_URL_PARAM) || "").trim();
+  useEffect(() => {
+    if (!linkedReportId) return;
+    openMyReports(linkedReportId, null, null);
+    router.replace("/changelog", { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedReportId]);
   const entryRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const pendingScrollVersionRef = useRef("");
-  // Title bar (just "Changelog" + version badge) and the buttons bar (entries-per-page, dev
-  // report toggle, Report Issue, Suggest Feature) below it are two separate sticky rows — a
+  // Title bar (just "Changelog" + version badge) and the buttons bar (entries-per-page,
+  // Report Issue, Suggest Feature) below it are two separate sticky rows — a
   // single combined row used to wrap its buttons onto extra lines inside a fixed h-[56px] box on
   // narrow viewports, clipping them. pageHeaderRef always points at whichever is the LOWER of the
   // two (the buttons bar), since that's the real boundary content should scroll under.
@@ -416,7 +428,7 @@ export default function ChangelogPage() {
     mobileVersionPopupOriginElRef,
   );
 
-  // Dev-only (isDevUser, below) raw-HTML editor for one version's whatsNew content — same
+  // A master's raw-HTML editor for one version's whatsNew content — same
   // grow-from-the-clicked-button pop as the other glass modals on this page.
   const [editingVersionEntry, setEditingVersionEntry] = useState<UpdateChangelogEntry | null>(null);
   const [editingVersionDraft, setEditingVersionDraft] = useState("");
@@ -551,27 +563,6 @@ export default function ChangelogPage() {
       } catch {
         // Keep the newest published version.
       }
-
-      const email = String(user?.email || "").trim().toLowerCase();
-      if (!email) {
-        setIsDevUser(false);
-        return;
-      }
-      try {
-        const devRes = await fetch("/dev-emails.txt", { cache: "no-store" });
-        if (!devRes.ok) {
-          setIsDevUser(false);
-          return;
-        }
-        const raw = await devRes.text();
-        const emails = raw
-          .split(/\r?\n|,/g)
-          .map((line) => String(line || "").trim().toLowerCase())
-          .filter((line) => line && !line.startsWith("#"));
-        setIsDevUser(new Set(emails).has(email));
-      } catch {
-        setIsDevUser(false);
-      }
     };
     void load();
     return () => {
@@ -603,27 +594,6 @@ export default function ChangelogPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [entries]);
-
-  useEffect(() => {
-    if (!showDevReports || !isDevUser) return;
-    let cancelled = false;
-    const loadReports = async () => {
-      setReportsLoading(true);
-      try {
-        const rows = await retryAsync(() => fetchAppReports(), { attempts: 2, delayMs: 350 });
-        if (!cancelled) {
-          setReports(rows);
-          setReportVisibleCount(entriesPerPage);
-        }
-      } finally {
-        if (!cancelled) setReportsLoading(false);
-      }
-    };
-    void loadReports();
-    return () => {
-      cancelled = true;
-    };
-  }, [showDevReports, isDevUser]);
 
   const visibleEntries = useMemo(
     () => entries.slice(0, Math.min(entries.length, visibleEntryCount)),
@@ -688,7 +658,7 @@ export default function ChangelogPage() {
     (pageHeaderRef.current ?? titleBarRef.current)?.getBoundingClientRect().bottom ?? DESKTOP_TAB_BAR_HEIGHT + HEADER_HEIGHT;
 
   useEffect(() => {
-    if (typeof window === "undefined" || showDevReports || !visibleEntries.length) return;
+    if (typeof window === "undefined" || !visibleEntries.length) return;
 
     const syncActiveVersionFromScroll = () => {
       if (suppressScrollSyncRef.current) return;
@@ -730,7 +700,7 @@ export default function ChangelogPage() {
       window.removeEventListener("scroll", syncActiveVersionFromScroll);
       window.removeEventListener("resize", syncActiveVersionFromScroll);
     };
-  }, [showDevReports, visibleEntries]);
+  }, [visibleEntries]);
 
   const scrollToVersion = (version: string) => {
     const target = entryRefs.current[version];
@@ -757,25 +727,6 @@ export default function ChangelogPage() {
       day: "2-digit",
       month: "short",
       year: "numeric",
-    }).format(new Date(time));
-  };
-
-  const formatReportDate = (iso: string) => {
-    const time = Date.parse(String(iso || ""));
-    if (!Number.isFinite(time)) return "-";
-    return new Intl.DateTimeFormat("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    }).format(new Date(time));
-  };
-
-  const formatReportTime = (iso: string) => {
-    const time = Date.parse(String(iso || ""));
-    if (!Number.isFinite(time)) return "-";
-    return new Intl.DateTimeFormat("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
     }).format(new Date(time));
   };
 
@@ -849,112 +800,37 @@ export default function ChangelogPage() {
       subject: trimmedSubject,
       body: trimmedBody,
       appVersion: appVersion || entries[0]?.version || "",
-      reporterUid: String(user.uid || ""),
-      reporterEmail: String(user.email || ""),
-      reporterName: String(user.displayName || user.email || "User"),
     });
     setSubmitBusy(false);
     if (!ok) {
-      setComposerError("Submit failed (permission-denied or network issue).");
+      setComposerError("It didn't send. Check your connection and try again.");
       return;
     }
     closeComposer();
-    if (isDevUser && showDevReports) {
-      setReportsLoading(true);
-      const rows = await fetchAppReports();
-      setReports(rows);
-      setReportsLoading(false);
-    }
+    // It's there now, with the rest of what they've sent.
+    openMyReports("", null, null);
   };
 
-  const onToggleReportCompleted = async (reportId: string, nextValue: boolean) => {
-    const ok = await setAppReportCompleted(reportId, nextValue);
-    if (!ok) return;
-    setReports((prev) =>
-      prev.map((row) =>
-        row.id === reportId
-          ? {
-              ...row,
-              completed: nextValue,
-              completedAtIso: nextValue ? new Date().toISOString() : "",
-            }
-          : row,
-      ),
-    );
-  };
-
-  const filteredDevReports = reports.filter((row) => {
-    if (devReportFilter === "all") return true;
-    return devReportFilter === "feature" ? row.kind === "feature" : row.kind === "issue";
-  });
-  const userFilterOptions = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          reports
-            .map((row) => String(row.reporterName || row.reporterEmail || "").trim())
-            .filter(Boolean),
-        ),
-      ).sort((a, b) => a.localeCompare(b)),
-    [reports],
+  const myReportsButton = (
+    <button
+      type="button"
+      onClick={(e) => openMyReports("", e.currentTarget, captureGlassModalOrigin(e))}
+      className="inline-flex h-8 items-center gap-1.5 rounded-[8px] border px-3 text-[12px] font-semibold transition hover:brightness-95"
+      style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }}
+    >
+      My Reports
+      {myReports.unread ? (
+        <span
+          className="inline-flex h-[17px] min-w-[17px] items-center justify-center rounded-full px-1 text-[10.5px] font-semibold text-white"
+          style={{ backgroundColor: "var(--brand)" }}
+          aria-label={`${myReports.unread} with something new`}
+        >
+          {myReports.unread}
+        </span>
+      ) : null}
+    </button>
   );
-  const versionFilterOptions = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          reports
-            .map((row) => formatVersionLabel(row.appVersion))
-            .filter((value) => value && value !== "-"),
-        ),
-      ).sort((a, b) => b.localeCompare(a)),
-    [reports],
-  );
-  const visibleDevReports = filteredDevReports.filter((row) => {
-    if (devReportStatusFilter === "completed" ? !row.completed : row.completed) {
-      return false;
-    }
-    const reporterLabel = String(row.reporterName || row.reporterEmail || "").trim();
-    if (devReportUserFilter !== "all" && reporterLabel !== devReportUserFilter) {
-      return false;
-    }
-    if (devReportVersionFilter !== "all" && formatVersionLabel(row.appVersion) !== devReportVersionFilter) {
-      return false;
-    }
-    if (devReportDateFilter) {
-      const reportDate = String(row.createdAtIso || "").slice(0, 10);
-      if (reportDate !== devReportDateFilter) {
-        return false;
-      }
-    }
-    const search = String(devReportSearch || "").trim().toLowerCase();
-    if (search) {
-      const haystack = [
-        row.subject,
-        row.body,
-        row.reporterName,
-        row.reporterEmail,
-        row.appVersion,
-        formatVersionLabel(row.appVersion),
-      ]
-        .join(" ")
-        .toLowerCase();
-      if (!haystack.includes(search)) {
-        return false;
-      }
-    }
-    return true;
-  });
-  const pagedDevReports = visibleDevReports.slice(0, Math.min(visibleDevReports.length, reportVisibleCount));
 
-  useEffect(() => {
-    setReportVisibleCount(entriesPerPage);
-  }, [entriesPerPage, showDevReports, devReportFilter, devReportStatusFilter, devReportUserFilter, devReportVersionFilter, devReportDateFilter, devReportSearch]);
-
-  const formatDeviceLabel = (value: ReportDeviceType | "") => {
-    if (value === "mobile") return "Mobile";
-    if (value === "tablet") return "Tablet";
-    return "Desktop";
-  };
   return (
     <>
         {/* The header as one bar with the top tab bar above it (the same as Project details): one sheet of the
@@ -1031,9 +907,9 @@ export default function ChangelogPage() {
             {!isCompactChangelogViewport && (
               <div className="flex flex-wrap items-center gap-3">
                 <PerPageDropdown value={entriesPerPage} options={PAGE_SIZE_OPTIONS} onChange={onChangeEntriesPerPage} />
-                {isDevUser && (
+                {adminRole ? (
                   <div className="flex items-center border-l pl-3" style={{ borderColor: "var(--glass-border)" }}>
-                    {draftVersion || waitingPublish ? (
+                    {isMaster && (draftVersion || waitingPublish) ? (
                       <button
                         type="button"
                         onClick={() => window.dispatchEvent(new Event(OPEN_WHATS_NEW_DRAFT_EVENT))}
@@ -1048,19 +924,16 @@ export default function ChangelogPage() {
                     ) : null}
                     <button
                       type="button"
-                      onClick={() => setShowDevReports((prev) => !prev)}
+                      onClick={() => router.push("/admin/reports")}
                       className="h-8 rounded-[8px] border px-3 text-[12px] font-semibold transition hover:brightness-95"
-                      style={
-                        showDevReports
-                          ? { backgroundImage: "var(--brand-gradient)", borderColor: "var(--brand-strong)", color: "#fff" }
-                          : { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }
-                      }
+                      style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }}
                     >
-                      {showDevReports ? "View Changelog" : "View Reports"}
+                      View Reports
                     </button>
                   </div>
-                )}
+                ) : null}
                 <div className="flex items-center gap-2 border-l pl-3" style={{ borderColor: "var(--glass-border)" }}>
+                  {myReportsButton}
                   <button
                     type="button"
                     onClick={(e) => { composerOriginElRef.current = e.currentTarget; openComposer("issue", captureGlassModalOrigin(e)); }}
@@ -1089,9 +962,9 @@ export default function ChangelogPage() {
               style={{ background: "transparent", backdropFilter: "none", WebkitBackdropFilter: "none", borderBottom: "none" }}
             >
               <PerPageDropdown value={entriesPerPage} options={PAGE_SIZE_OPTIONS} onChange={onChangeEntriesPerPage} />
-              {isDevUser && (
+              {adminRole ? (
                 <div className="flex items-center border-l pl-3" style={{ borderColor: "var(--glass-border)" }}>
-                  {draftVersion || waitingPublish ? (
+                  {isMaster && (draftVersion || waitingPublish) ? (
                     <button
                       type="button"
                       onClick={() => window.dispatchEvent(new Event(OPEN_WHATS_NEW_DRAFT_EVENT))}
@@ -1106,243 +979,22 @@ export default function ChangelogPage() {
                   ) : null}
                   <button
                     type="button"
-                    onClick={() => setShowDevReports((prev) => !prev)}
+                    onClick={() => router.push("/admin/reports")}
                     className="h-8 rounded-[8px] border px-3 text-[12px] font-semibold transition hover:brightness-95"
-                    style={
-                      showDevReports
-                        ? { backgroundImage: "var(--brand-gradient)", borderColor: "var(--brand-strong)", color: "#fff" }
-                        : { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }
-                    }
+                    style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }}
                   >
-                    {showDevReports ? "View Changelog" : "View Reports"}
+                    View Reports
                   </button>
                 </div>
-              )}
+              ) : null}
+              <div className="ml-auto">{myReportsButton}</div>
             </div>
           )}
           <div className="grid gap-0 lg:grid-cols-[240px_minmax(0,1fr)]">
               {!!entries.length && <div ref={sidebarPlaceholderRef} aria-hidden="true" className="hidden lg:block" />}
 
               <div className={`space-y-4 p-3 md:p-4 lg:p-5 ${isCompactChangelogViewport ? "pb-[68px]" : ""}`}>
-                  {isDevUser && showDevReports && (
-                    <div
-                      className="rounded-[16px] border p-3"
-                      style={{
-                        borderColor: "var(--glass-border)",
-                        backgroundColor: "var(--glass-bg-strong)",
-                        backdropFilter: "blur(20px) saturate(180%)",
-                        WebkitBackdropFilter: "blur(20px) saturate(180%)",
-                        boxShadow: "var(--shadow-glass)",
-                      }}
-                    >
-                      <div className="mb-2 flex items-center justify-between gap-3">
-                        <div className="flex min-w-0 items-center gap-3">
-                          <p className="shrink-0 text-[14px] font-bold" style={{ color: "var(--text-main)" }}>User Reports</p>
-                          <div className="relative w-[260px] max-w-full">
-                            <Search
-                              size={14}
-                              style={{ color: "var(--text-muted)" }}
-                              strokeWidth={2}
-                              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-                            />
-                            <input
-                              value={devReportSearch}
-                              onChange={(e) => setDevReportSearch(e.target.value)}
-                              placeholder="Search reports..."
-                              className="h-8 w-full rounded-[8px] border pl-9 pr-3 text-[12px] outline-none"
-                              style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }}
-                            />
-                          </div>
-                          <select
-                            value={devReportDateFilter}
-                            onChange={(e) => setDevReportDateFilter(String(e.target.value || ""))}
-                            className="h-8 rounded-[8px] border px-3 text-[12px] font-semibold outline-none"
-                            style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }}
-                          >
-                            <option value="">All dates</option>
-                            {Array.from(
-                              new Set(
-                                reports
-                                  .map((row) => String(row.createdAtIso || "").slice(0, 10))
-                                  .filter(Boolean),
-                              ),
-                            )
-                              .sort((a, b) => b.localeCompare(a))
-                              .map((dateValue) => (
-                                <option key={dateValue} value={dateValue}>
-                                  {formatReportDate(dateValue)}
-                                </option>
-                              ))}
-                          </select>
-                          <select
-                            value={devReportUserFilter}
-                            onChange={(e) => setDevReportUserFilter(String(e.target.value || "all"))}
-                            className="h-8 rounded-[8px] border px-3 text-[12px] font-semibold outline-none"
-                            style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }}
-                          >
-                            <option value="all">All users</option>
-                            {userFilterOptions.map((userValue) => (
-                              <option key={userValue} value={userValue}>
-                                {userValue}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={devReportVersionFilter}
-                            onChange={(e) => setDevReportVersionFilter(String(e.target.value || "all"))}
-                            className="h-8 rounded-[8px] border px-3 text-[12px] font-semibold outline-none"
-                            style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }}
-                          >
-                            <option value="all">All versions</option>
-                            {versionFilterOptions.map((versionValue) => (
-                              <option key={versionValue} value={versionValue}>
-                                {versionValue}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setDevReportFilter("all")}
-                            className="h-7 rounded-[8px] border px-3 text-[11px] font-semibold transition hover:brightness-95"
-                            style={
-                              devReportFilter === "all"
-                                ? { backgroundImage: "var(--brand-gradient)", borderColor: "var(--brand-strong)", color: "#fff" }
-                                : { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }
-                            }
-                          >
-                            All
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDevReportFilter("issue")}
-                            className="h-7 rounded-[8px] border px-3 text-[11px] font-semibold transition hover:brightness-95"
-                            style={
-                              devReportFilter === "issue"
-                                ? { borderColor: "var(--danger-border)", backgroundColor: "var(--danger-soft)", color: "var(--danger-strong)" }
-                                : { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }
-                            }
-                          >
-                            Reports
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDevReportFilter("feature")}
-                            className="h-7 rounded-[8px] border px-3 text-[11px] font-semibold transition hover:brightness-95"
-                            style={
-                              devReportFilter === "feature"
-                                ? { backgroundImage: "var(--brand-gradient)", borderColor: "var(--brand-strong)", color: "#fff" }
-                                : { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }
-                            }
-                          >
-                            Features
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDevReportStatusFilter("open")}
-                            className="h-7 rounded-[8px] border px-3 text-[11px] font-semibold transition hover:brightness-95"
-                            style={
-                              devReportStatusFilter === "open"
-                                ? { backgroundImage: "var(--brand-gradient)", borderColor: "var(--brand-strong)", color: "#fff" }
-                                : { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }
-                            }
-                          >
-                            Open
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDevReportStatusFilter("completed")}
-                            className="h-7 rounded-[8px] border px-3 text-[11px] font-semibold transition hover:brightness-95"
-                            style={
-                              devReportStatusFilter === "completed"
-                                ? { backgroundImage: "var(--brand-gradient)", borderColor: "var(--brand-strong)", color: "#fff" }
-                                : { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }
-                            }
-                          >
-                            Completed
-                          </button>
-                          <p className="text-[12px] font-semibold" style={{ color: "var(--text-muted)" }}>{visibleDevReports.length} total</p>
-                        </div>
-                      </div>
-                      {reportsLoading ? (
-                        <SkeletonRows count={4} avatar={false} label="Loading reports" />
-                      ) : !visibleDevReports.length ? (
-                        reports.length ? (
-                          <EmptyState compact icon={<Search size={17} />} title="No matches" hint="Try a different search" />
-                        ) : (
-                          <EmptyState
-                            compact
-                            icon={<Search size={17} />}
-                            title="No reports yet"
-                            hint="Issues and feature ideas people send show here."
-                          />
-                        )
-                      ) : (
-                        <div className="space-y-2">
-                          {pagedDevReports.map((report) => (
-                            <div
-                              key={report.id}
-                              className="rounded-[12px] border px-3 py-2 transition"
-                              style={
-                                report.completed
-                                  ? { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", opacity: 0.75 }
-                                  : { borderColor: "var(--glass-border)", backgroundColor: "var(--glass-bg-strong)" }
-                              }
-                            >
-                              <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                                <span
-                                  className="inline-flex h-6 items-center rounded-[999px] px-2 text-[11px] font-bold"
-                                  style={
-                                    report.kind === "issue"
-                                      ? { backgroundColor: "var(--danger-soft)", color: "var(--danger-strong)" }
-                                      : { backgroundColor: "var(--brand-soft)", color: "var(--brand-strong)" }
-                                  }
-                                >
-                                  {report.kind === "issue" ? "Issue" : "Feature"}
-                                </span>
-                                <span className="text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>
-                                  {formatReportDate(report.createdAtIso)}{"   |   "}{formatReportTime(report.createdAtIso)}{"   |   "}
-                                  {formatVersionLabel(report.appVersion)}{"   |   "}{formatDeviceLabel(report.deviceType)}{"   |   "}
-                                  {report.reporterEmail || report.reporterName}
-                                </span>
-                                <label className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium" style={{ color: "var(--text-main)" }}>
-                                  <input
-                                    type="checkbox"
-                                    checked={Boolean(report.completed)}
-                                    onChange={(e) => void onToggleReportCompleted(report.id, e.target.checked)}
-                                    className="h-3.5 w-3.5 rounded"
-                                    style={{ borderColor: "var(--glass-border)" }}
-                                  />
-                                  {report.kind === "feature" ? "Complete" : "Resolved"}
-                                </label>
-                              </div>
-                              <p className="text-[13px] font-medium" style={{ color: "var(--text-main)" }}>{report.subject || "(No subject)"}</p>
-                              <p className="mt-1 whitespace-pre-wrap text-[13px]" style={{ color: "var(--text-muted)" }}>{report.body || "-"}</p>
-                            </div>
-                          ))}
-                          {reportVisibleCount < visibleDevReports.length && (
-                            <div className="flex justify-center pt-1">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setReportVisibleCount((current) =>
-                                    Math.min(visibleDevReports.length, current + entriesPerPage),
-                                  )
-                                }
-                                className="h-10 rounded-[10px] border px-5 text-[13px] font-semibold transition hover:brightness-95"
-                                style={{ borderColor: "var(--brand-strong)", backgroundColor: "var(--brand-soft)", color: "var(--brand-strong)" }}
-                              >
-                                Show More
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {!showDevReports && !entriesLoaded && (
+                  {!entriesLoaded && (
                     // The version cards, waiting (on a phone, the short version rows).
                     <SkeletonGroup label="Loading the changelog" className={isCompactChangelogViewport ? "space-y-2" : "space-y-4"}>
                       {[0, 1, 2].map((index) =>
@@ -1372,11 +1024,11 @@ export default function ChangelogPage() {
                     </SkeletonGroup>
                   )}
 
-                  {!showDevReports && entriesLoaded && !entries.length && (
+                  {entriesLoaded && !entries.length && (
                     <EmptyState icon={<Search size={20} />} title="No changelog entries yet" hint="Each published version's notes show here." />
                   )}
 
-                  {!showDevReports && !!entries.length && (
+                  {!!entries.length && (
                     <>
                       {isCompactChangelogViewport ? (
                         // Mobile: a stacked list of compact cards — version + date only, no inline
@@ -1446,7 +1098,7 @@ export default function ChangelogPage() {
                                 <p className="text-[20px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-main)" }}>
                                   {entry.version || "Unknown Version"}
                                 </p>
-                                {isDevUser ? (
+                                {isMaster ? (
                                   <button
                                     type="button"
                                     onClick={(e) => startEditingVersionEntry(entry, e)}
@@ -1683,6 +1335,16 @@ export default function ChangelogPage() {
             </div>,
             document.body,
           )}
+
+          <MyReportsModal
+            mine={myReports}
+            open={isMyReportsOpen}
+            openId={myReportId}
+            onOpenId={setMyReportId}
+            onClose={() => setIsMyReportsOpen(false)}
+            origin={myReportsOrigin}
+            originElRef={myReportsOriginElRef}
+          />
 
           {shouldRenderComposer && typeof document !== "undefined" && createPortal(
             <div className="fixed inset-0 z-[9998] flex items-center justify-center p-4">

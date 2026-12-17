@@ -62,7 +62,6 @@ import { MOBILE_TOP_BAR_UPDATED_EVENT, readMobileTopBarEnabled, readSidebarResiz
 import "@/lib/pwa-install";
 import {
   archiveDueCompletedProjects,
-  cleanupCompletedReportsForNewVersion,
   fetchAppChangelogHistory,
   fetchCompanyDoc,
   fetchCompanyMembers,
@@ -97,7 +96,7 @@ import {
   WhatsNewSheet,
   type WaitingPublish,
 } from "@/components/whats-new-sheet";
-import { devButtonClass, useDevModeOn, useIsDevUser } from "@/lib/dev-mode";
+import { useIsMaster } from "@/lib/admin-role";
 import {
   LEAD_PROJECT_CREATED_EVENT,
   OPEN_NEW_PROJECT_EVENT,
@@ -868,18 +867,18 @@ export function AppShell({
   const [updateNoticeVersion, setUpdateNoticeVersion] = useState("");
   const [updateNoticeText, setUpdateNoticeText] = useState("");
   // The What's New page (components/whats-new-sheet.tsx): the published version's feature cards and date —
-  // or, for Dev users, the deployed version that isn't published yet (a draft), to preview and publish.
+  // or, for CutSmart's masters, the deployed version that isn't published yet (a draft), to preview and publish.
   const [updateNoticeHighlights, setUpdateNoticeHighlights] = useState<WhatsNewHighlight[]>([]);
   const [updateNoticeDateIso, setUpdateNoticeDateIso] = useState("");
   const [draftUpdate, setDraftUpdate] = useState<{ version: string; whatsNew: string; highlights: WhatsNewHighlight[] } | null>(null);
   const [whatsNewIsDraft, setWhatsNewIsDraft] = useState(false);
   const draftPublishedRef = useRef(false);
-  const isDevUser = useIsDevUser();
-  // Dev users: a publish scheduled for later — previewable from any page (it carries its notes), with a
-  // countdown on the Dev button.
+  const isMaster = useIsMaster();
+  // Masters: a publish scheduled for later — previewable from any page (it carries its notes), with a
+  // countdown on their button.
   const [waitingPublish, setWaitingPublish] = useState<WaitingPublish | null>(null);
   const releaseCountdown = useReleaseCountdown(waitingPublish?.scheduledForIso ?? "");
-  // What a Dev previews: this deploy's draft, or else the scheduled one.
+  // What a master previews: this deploy's draft, or else the scheduled one.
   const previewDraft: { version: string; whatsNew: string; highlights: WhatsNewHighlight[] } | null =
     draftUpdate ?? (waitingPublish ? { version: waitingPublish.version, whatsNew: waitingPublish.whatsNew, highlights: waitingPublish.highlights } : null);
   const previewIsScheduled = Boolean(waitingPublish && previewDraft && waitingPublish.version.toLowerCase() === previewDraft.version.toLowerCase());
@@ -1233,63 +1232,6 @@ export function AppShell({
     }
     applyPullZoneStyles("dashboard", false);
   };
-  // Dev mode's "test navigation" button (phones/tablets, where the pull-down menu is): shows the menu
-  // pulled all the way down, to look at — the same bar and banner the pull gesture drives. Tapping a
-  // zone in it only shows that zone selected, then armed (the blue circle) — nothing it does is done.
-  const devModeOn = useDevModeOn();
-  const [pullPreviewOpen, setPullPreviewOpen] = useState(false);
-  const pullPreviewZoneRef = useRef<{ zone: PullZone; armed: boolean }>({ zone: "dashboard", armed: false });
-  if (pullPreviewOpen && !devModeOn) setPullPreviewOpen(false);
-  const openPullPreview = () => {
-    if (typeof document === "undefined") return;
-    findPullTopBar();
-    pullTopBarContentElRef.current = document.querySelector<HTMLElement>('[data-app-top-bar-content="true"]');
-    const transition = `opacity ${PULL_BANNER_RESET_DURATION_MS}ms ease, height ${PULL_BANNER_RESET_DURATION_MS}ms ease`;
-    const banner = pullBannerRef.current;
-    if (!banner) return;
-    banner.style.transition = transition;
-    banner.style.height = `${PULL_BANNER_MAX_HEIGHT_PX}px`;
-    banner.style.opacity = "1";
-    banner.style.pointerEvents = "auto";
-    const topBarEl = pullTopBarElRef.current;
-    if (topBarEl) {
-      topBarEl.style.transition = `height ${PULL_BANNER_RESET_DURATION_MS}ms ease`;
-      topBarEl.style.height = `${PULL_BANNER_MAX_HEIGHT_PX}px`;
-      topBarEl.setAttribute("data-pulling", "true");
-    }
-    const topBarContentEl = pullTopBarContentElRef.current;
-    if (topBarContentEl) {
-      topBarContentEl.style.transition = `opacity ${PULL_BANNER_RESET_DURATION_MS}ms ease`;
-      topBarContentEl.style.opacity = "0";
-      topBarContentEl.style.pointerEvents = "none";
-    }
-    pullPrevSelectedRef.current = "dashboard";
-    pullPreviewZoneRef.current = { zone: "dashboard", armed: false };
-    applyPullZoneStyles("dashboard", false);
-    // The circle goes under the icon once the bar's finished growing (the icons move as it grows).
-    window.setTimeout(() => snapPullPillToZone("dashboard", false), PULL_BANNER_RESET_DURATION_MS + 20);
-    setPullPreviewOpen(true);
-  };
-  const closePullPreview = () => {
-    resetPullBanner(true);
-    setPullPreviewOpen(false);
-  };
-  // A tap on the open preview: that third of it selected — or, already selected, armed / un-armed.
-  const onPullPreviewTap = (clientX: number) => {
-    const fraction = clientX / window.innerWidth;
-    const zone: PullZone = fraction < 1 / 3 ? "reload" : fraction < 2 / 3 ? "dashboard" : "saveBack";
-    const current = pullPreviewZoneRef.current;
-    const armed = zone === current.zone ? !current.armed : false;
-    pullPreviewZoneRef.current = { zone, armed };
-    applyPullZoneStyles(zone, armed);
-  };
-  useEffect(() => {
-    // Dev mode turned off with the preview open: put the bar back.
-    if (!devModeOn && pullBannerRef.current && pullBannerRef.current.style.opacity === "1" && !pullDashboardRef.current) {
-      resetPullBanner(false);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [devModeOn]);
   const onMainTouchStart = (event: ReactTouchEvent<HTMLElement>) => {
     // data-app-gesture-exempt is a page surface that owns BOTH axes of its own touch handling
     // entirely (e.g. Nesting/CNC's mobile Visibility slide-up panel) — without it, tapping into
@@ -2219,8 +2161,8 @@ export function AppShell({
           const matched = existing.find(
             (row) => String(row.version || "").trim().toLowerCase() === version.toLowerCase(),
           );
-          // Not published yet — a draft. Only Dev users see it (to preview and publish, from the What's New
-          // page); for everyone else nothing changes until a Dev publishes it (lib/app-version-server.ts).
+          // Not published yet — a draft. Only a master sees it (to preview and publish, from the What's New
+          // page); for everyone else nothing changes until it's published (lib/app-version-server.ts).
           if (!matched) {
             setDraftUpdate({ version, whatsNew, highlights: parsed.highlights });
             setUpdateNoticeVersion("");
@@ -2235,10 +2177,6 @@ export function AppShell({
         } else {
           setUpdateNoticeVersion("");
           setUpdateNoticeText(whatsNew);
-        }
-        if (version) {
-          // App-wide cleanup: completed reports/features are removed once per new version.
-          await cleanupCompletedReportsForNewVersion(version);
         }
         if (!version) {
           setShowUpdateNotice(false);
@@ -2683,7 +2621,7 @@ export function AppShell({
     setPreviewClosePopped(false);
   }, [previewAnim?.phase]);
 
-  // A draft's preview (Dev users): opened from the button below or the Changelog page — re-reading the notes
+  // A draft's preview (masters): opened from the button below or the Changelog page — re-reading the notes
   // first, so it always shows the latest (they're often being edited while it's previewed).
   useEffect(() => {
     const onOpenDraft = () => {
@@ -2709,7 +2647,7 @@ export function AppShell({
     return () => window.removeEventListener(OPEN_WHATS_NEW_DRAFT_EVENT, onOpenDraft);
   }, []);
   useEffect(() => {
-    if (!isDevUser) return;
+    if (!isMaster) return;
     let cancelled = false;
     const load = () =>
       void fetchPublishStatus().then((status) => {
@@ -2723,7 +2661,7 @@ export function AppShell({
       window.removeEventListener(APP_VERSION_SCHEDULE_CHANGED_EVENT, load);
       window.removeEventListener(APP_VERSION_PUBLISHED_EVENT, load);
     };
-  }, [isDevUser]);
+  }, [isMaster]);
 
   // A published version's What's New page on demand — its "New version" notification (the bell's, or a
   // push's ?whats-new=<version> link). That version, or the newest if it can't be found.
@@ -4569,30 +4507,10 @@ export function AppShell({
           PULL_FADE_DISTANCE_PX so the switch reads as near-instant — the same opacity transition now
           carries this solid background in at the same rate, so the covered-up effect ramps in
           together with the icons rather than snapping in abruptly. */}
-      {!isDesktopViewport && mobileTopBarEnabled && devModeOn && (
-        // Dev mode: the pull-down menu, shown pulled down to look at (openPullPreview) — floating just
-        // under the bar, or under the menu while it's open.
-        <button
-          type="button"
-          onClick={() => (pullPreviewOpen ? closePullPreview() : openPullPreview())}
-          className={`fixed left-1/2 z-[160] -translate-x-1/2 transition-[top] duration-200 ${devButtonClass(pullPreviewOpen)}`}
-          style={{
-            top: (pullPreviewOpen ? PULL_BANNER_MAX_HEIGHT_PX : PULL_BANNER_MIN_HEIGHT_PX) + 8,
-            borderColor: "var(--glass-border)",
-            backgroundColor: "var(--panel-bg)",
-            color: "var(--text-muted)",
-          }}
-        >
-          {pullPreviewOpen ? "close test navigation" : "test navigation"}
-        </button>
-      )}
       {!isDesktopViewport && mobileTopBarEnabled && (
         <div
           ref={pullBannerRef}
           aria-hidden="true"
-          // Only the dev "test navigation" preview takes taps here (onPullPreviewTap) — the real pull
-          // gesture is all touch handling on <main>.
-          onClick={pullPreviewOpen ? (event) => onPullPreviewTap(event.clientX) : undefined}
           className="fixed left-0 right-0 top-0 z-[150] flex"
           style={{
             height: PULL_BANNER_MIN_HEIGHT_PX,
@@ -4747,7 +4665,7 @@ export function AppShell({
             bars. Fullscreen views (chromeHidden) and Quote/Specs (ownsMobileScroll) bring their own. */}
         {!isDesktopViewport && !chromeHidden && !ownsMobileScroll ? <GlassScrollbarThumb scrollRef={mainScrollRef} /> : null}
       </div>
-      {/* What's New: the published version, once per person — or a Dev's preview of a draft, to publish it. */}
+      {/* What's New: the published version, once per person — or a master's preview of a draft, to publish it. */}
       {showUpdateNotice && whatsNewIsDraft && previewDraft ? (
         <WhatsNewSheet
           version={previewDraft.version}
@@ -4768,8 +4686,8 @@ export function AppShell({
           onClose={dismissUpdateNotice}
         />
       ) : null}
-      {/* Dev users: a deployed version that isn't published yet — preview it and publish it. */}
-      {isDevUser && previewDraft && !showUpdateNotice ? (
+      {/* Masters: a deployed version that isn't published yet — preview it and publish it. */}
+      {isMaster && previewDraft && !showUpdateNotice ? (
         <button data-bottom-bar=""
           type="button"
           onClick={() => window.dispatchEvent(new Event(OPEN_WHATS_NEW_DRAFT_EVENT))}

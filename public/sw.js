@@ -104,7 +104,6 @@ self.addEventListener("push", (event) => {
     return catchUpQueue;
   };
   const tasks = [
-    // What it says, for a window that shows it from the push itself (a dev mode test, which isn't stored).
     shownInOpenWindow({ title, body: options.body, url: options.data.url, tag: data.tag || "" })
       .catch(() => false)
       .then((shownInApp) => (shownInApp ? undefined : show())),
