@@ -776,13 +776,26 @@ body .drawer-toolbar-slim .cutsmart-quote-document-toolbar > .ck.ck-toolbar > .c
   border-radius: 8px;
 }
 
-/* A cutlist floating bar button its drawer's being sucked into (CutlistSideDrawer — dragged onto it): a little bigger. */
+/* A cutlist drawer dragged over the floating bar, to be put away in it (CutlistSideDrawer — shrunk to its pill, over the
+   bar): the button it'll go into a little bigger, and the bar outlined and a touch bigger itself. */
 [data-cutlist-bar-button][data-drop-target="true"] {
   transform: scale(1.12);
 }
-/* ...and the bar above the drawers meanwhile (they're over it otherwise): the drawer goes in under the button. */
-.cutlist-floating-bar:has([data-drop-target="true"]) {
-  z-index: 1600;
+.cutlist-floating-bar > [role="toolbar"] {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition:
+    scale 200ms cubic-bezier(0.3, 0.9, 0.3, 1),
+    outline-color 160ms ease;
+}
+.cutlist-floating-bar:has([data-drop-target="true"]) > [role="toolbar"] {
+  scale: 1.03;
+  outline-color: color-mix(in srgb, var(--brand) 55%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cutlist-floating-bar > [role="toolbar"] {
+    transition: none;
+  }
 }
 
 /* Room at the end of a scroll area while the keyboard's up, for a notes box near its end to be scrolled up to the middle
@@ -1123,6 +1136,60 @@ body[data-undo-bar] [data-bottom-bar] {
   transform-origin: center;
 }
 
+/* A floating bar's buttons changing (components/bar-morph-slot.tsx — every floating bar's): each one's place opens or shuts
+   as its button pops in or away, all at once over the same time, so the bar's width (their total) goes smoothly from one to
+   the next. A button's always just the size of its place, coming or going, so none runs over the one beside it; coming, it
+   goes a touch past its size at the end, and back. (bar-morph-pop: the places' own curve, with that added to its end — a
+   browser without linear(): without it.) (bar-morph-row: a second row of them, on a phone.)
+   (--bar-morph-ms: how long it takes — set on the bar for a quicker one, as the + (Add sub part) bar's is.) */
+.bar-morph-slot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  transition: width var(--bar-morph-ms, 340ms) cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+
+.bar-morph-slot-content {
+  flex: none;
+  width: max-content;
+  transform-origin: center;
+  --bar-morph-pop: cubic-bezier(0.3, 0.9, 0.3, 1);
+  transition:
+    transform var(--bar-morph-ms, 340ms) var(--bar-morph-pop),
+    opacity calc(var(--bar-morph-ms, 340ms) * 0.6) ease,
+    visibility 0s linear 0s;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  .bar-morph-slot-content {
+    --bar-morph-pop: linear(0, 0.151, 0.3, 0.444, 0.575, 0.686, 0.773, 0.838, 0.884, 0.93, 0.965, 0.992, 1.011, 1.025, 1.033, 1.036, 1.035, 1.03, 1.022, 1.011, 1);
+  }
+}
+
+.bar-morph-slot[data-shown="false"] > .bar-morph-slot-content {
+  opacity: 0;
+  transform: scale(0);
+  visibility: hidden;
+  transition:
+    transform var(--bar-morph-ms, 340ms) cubic-bezier(0.3, 0.9, 0.3, 1),
+    opacity calc(var(--bar-morph-ms, 340ms) * 0.5) ease,
+    visibility 0s linear var(--bar-morph-ms, 340ms);
+}
+
+.bar-morph-row {
+  transition: height 340ms cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar-morph-slot,
+  .bar-morph-slot-content,
+  .bar-morph-slot[data-shown="false"] > .bar-morph-slot-content,
+  .bar-morph-row {
+    transition: none;
+  }
+}
+
 /* The reverse of the pop-in above — a button leaving the Quote/Specs floating action pill (see
    FloatingBarSlot in the project page) pops out before the pill collapses shut around it, instead
    of the pill's own width just jumping straight to its new size the instant the button vanishes. */
@@ -1340,6 +1407,11 @@ body[data-undo-bar] [data-bottom-bar] {
 .cutlist-cell-flash-red {
   background-color: var(--danger-soft);
   box-shadow: 0 0 0 2px var(--danger-border) inset;
+}
+/* A cutlist size with something to offer on it, not wrong: its part would fit a smaller sheet (the pop-up over it). */
+.cutlist-cell-offer {
+  background-color: #fefce8;
+  box-shadow: 0 0 0 1.5px #fde68a inset;
 }
 
 .glass-modal-panel {

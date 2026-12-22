@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CloudCheck, CloudOff, CloudUpload } from "lucide-react";
+import { BarMorphSlot } from "@/components/bar-morph-slot";
 import { CutlistPresenceEmblems } from "@/components/cutlist-presence-bubbles";
 import { isPreviewMode } from "@/lib/preview-mode";
 import type { CutlistPresencePerson } from "@/lib/use-cutlist-presence";
@@ -14,6 +15,7 @@ import type { CutlistSyncState } from "@/lib/use-project-cutlist";
 //     SAVED_SHOWN_MS later. Offline, with changes waiting on this device, it stays up to say so until they've gone. Someone
 //     else's changes don't bring it up;
 //   - to its right, who else is here: an eye and their emblems, which open a pop-up of who's editing and who's viewing.
+// Each comes and goes with the bar moving smoothly to its new width (BarMorphSlot), as the app's other bars.
 // The bar never takes a tap from what's under it: only those emblems take one.
 
 const SAVED_SHOWN_MS = 2000;
@@ -91,23 +93,22 @@ export function FloatingSavePill({
     };
   }, [pending, offline]);
 
-  // The last person leaving: the bar stays a moment for them to pop away.
+  /* eslint-enable react-hooks/set-state-in-effect */
+
+  // The last person leaving: the bar stays a moment for them to pop away. (Known as it happens, not in an effect after: it'd
+  // be gone for a moment first, and come back with no one in it.)
   const hasPeople = people.length > 0;
+  const [hadPeople, setHadPeople] = useState(hasPeople);
   const [peopleLeaving, setPeopleLeaving] = useState(false);
-  const hadPeopleRef = useRef(false);
+  if (hasPeople !== hadPeople) {
+    setHadPeople(hasPeople);
+    setPeopleLeaving(!hasPeople);
+  }
   useEffect(() => {
-    if (hasPeople) {
-      hadPeopleRef.current = true;
-      setPeopleLeaving(false);
-      return;
-    }
-    if (!hadPeopleRef.current) return;
-    hadPeopleRef.current = false;
-    setPeopleLeaving(true);
+    if (!peopleLeaving) return;
     const timer = window.setTimeout(() => setPeopleLeaving(false), POP_AWAY_MS);
     return () => window.clearTimeout(timer);
-  }, [hasPeople]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  }, [peopleLeaving]);
 
   // (The CutSmart Preview's database never hears back from a server, so it would say Saving for ever.)
   const status = isPreviewMode() ? null : showing;
@@ -116,7 +117,7 @@ export function FloatingSavePill({
   const look = status ? LOOKS[status] : null;
   return createPortal(
     <div
-      className={`pointer-events-none fixed z-[2147483000] flex max-w-[calc(100vw-24px)] items-center gap-1.5 rounded-full border p-1.5 ${barLeaving ? "glass-bar-pop-away" : "glass-bar-pop"}`}
+      className={`pointer-events-none fixed z-[2147483000] flex max-w-[calc(100vw-24px)] items-center rounded-full border px-[3px] py-1.5 ${barLeaving ? "glass-bar-pop-away" : "glass-bar-pop"}`}
       style={{
         right: "calc(16px + env(safe-area-inset-right))",
         bottom: 24,
@@ -127,19 +128,34 @@ export function FloatingSavePill({
         boxShadow: "inset 0 1px 0 var(--glass-highlight), var(--shadow-glass), 0 16px 40px rgba(15,23,42,0.25)",
       }}
     >
-      {look ? (
-        <span
-          role="status"
-          aria-live="polite"
-          title={look.title}
-          className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[12px] font-medium ${leaving ? "glass-bar-pop-away" : "glass-bubble-pop"}`}
-          style={{ color: look.color, backgroundColor: look.bg, borderColor: look.border }}
-        >
-          <look.Icon size={15} className="shrink-0" />
-          <span className="whitespace-nowrap">{look.label}</span>
-        </span>
-      ) : null}
-      <CutlistPresenceEmblems people={people} colorOf={colorOf} initialsOf={initialsOf} />
+      <span role="status" aria-live="polite" className="sr-only">
+        {look?.label ?? ""}
+      </span>
+      {/* Saving…, Saved and Offline: a place each. (The bar going altogether: what's in it stays as it is, to pop away with
+          it.) */}
+      {(Object.keys(LOOKS) as Showing[]).map((key) => {
+        const { label, title, Icon, color, bg, border } = LOOKS[key];
+        return (
+          <BarMorphSlot key={key} visible={status === key && (!leaving || barLeaving)}>
+            <div className="flex px-[3px]" aria-hidden="true">
+              <span
+                title={title}
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[12px] font-medium"
+                style={{ color, backgroundColor: bg, borderColor: border }}
+              >
+                <Icon size={15} className="shrink-0" />
+                <span className="whitespace-nowrap">{label}</span>
+              </span>
+            </div>
+          </BarMorphSlot>
+        );
+      })}
+      {/* (`live`: they see to their own leaving.) */}
+      <BarMorphSlot visible={hasPeople || (barLeaving && peopleLeaving)} live>
+        <div className="flex px-[3px]">
+          <CutlistPresenceEmblems people={people} colorOf={colorOf} initialsOf={initialsOf} />
+        </div>
+      </BarMorphSlot>
     </div>,
     document.body,
   );

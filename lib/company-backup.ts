@@ -7,7 +7,7 @@
 //   Calendar/Events/    events.json and events.csv
 //   Projects/<name>/    project.json (its details, settings, materials and order lists), then
 //                         Design/Initial Measure, Materials, Quote (and its Versions), Specifications (and its Versions),
-//                         Upgrades; Production/Cutlist, Order, Checklists; Planning/Drawing; Photos and files
+//                         Upgrades; Production/Cutlist, Hardware, Checklists; Planning/Drawing; Photos and files
 //   Small Jobs/<name>/  the same, for small jobs
 //   Archive/<name>/     the same, for archived projects
 //   Reports/            the completed-projects record and each year's figures
@@ -468,7 +468,7 @@ async function writeProject(
       .filter((field) => settings[field] !== undefined && settings[field] !== null)
       .map((field) => [field, settings[field]]),
   );
-  if (Object.keys(order).length) put([...folder, "Production", "Order"], "order.json", json(order));
+  if (Object.keys(order).length) put([...folder, "Production", "Hardware"], "hardware.json", json(order));
   for (const row of under.checklists ?? []) {
     put([...folder, "Production", "Checklists"], `${safeName(row.data.title || row.data.name, row.id)}.json`, json({ id: row.id, ...row.data }));
   }
@@ -515,7 +515,7 @@ function readMe(
     missedFiles ? `  (${missedFiles} couldn't be downloaded - see "Photos and files not downloaded.txt")` : null,
     "",
     "Each project's folder follows the project: Design (Initial Measure, Materials, Quote, Specifications, Upgrades),",
-    "Production (Cutlist, Order, Checklists), Planning (Drawing) and Photos and files. project.json has the rest of it:",
+    "Production (Cutlist, Hardware, Checklists), Planning (Drawing) and Photos and files. project.json has the rest of it:",
     "its details, client, notes, settings and order lists.",
     "",
     "The .json files are everything exactly as CutSmart keeps it (dates as ISO text). The .csv files open in Excel,",

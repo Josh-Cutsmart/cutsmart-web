@@ -5,7 +5,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type M
 import { SETTINGS_SEARCH_INDEX, SETTINGS_SECTIONS as sections, type SettingsSection } from "@/lib/company-settings-sections";
 import { BillingPlanChip, BillingSettings } from "@/components/billing-settings";
 import { useBillingShown, useBillingStatus } from "@/lib/use-billing-status";
-import { CART_COPY_PLACEHOLDERS, DEFAULT_CART_COPY_FORMAT, formatCartCopyLine, PUSH_TO_OPEN } from "@/lib/production-hardware";
+import { CART_COPY_PLACEHOLDERS, DEFAULT_CART_COPY_FORMAT, formatCartCopyLine, itemCodeLabel, joinItemNumbers, parseItemCodes, PUSH_TO_OPEN, splitItemNumbers } from "@/lib/production-hardware";
 import { glassShineStyle } from "@/lib/glass-shine";
 import { useUndo } from "@/components/undo-bar";
 import { GlassModalHeader } from "@/components/glass-modal-header";
@@ -115,6 +115,7 @@ import {
   type JoinCodesState,
 } from "@/lib/company-join-codes";
 import { Lightbulb } from "lucide-react";
+import { CABINET_OVERSIZE_DEFAULTS, normalizeCabinetOversizeSettings, type CabinetOversizeSettings } from "@/lib/cabinet-drawing";
 import { Box, FolderTree, History, LayoutTemplate, Lock, Percent, Receipt, Shield, ShieldCheck, UserMinus, UserPlus } from "lucide-react";
 import { isStaffContactCategory, withStaffContactCategory } from "@/lib/staff-contacts";
 import { Archive, Award, CalendarDays, CircleDashed, Cog, Columns3, Contact, Copy, Cpu, DoorClosed, DoorOpen, Eye, Factory, Globe2, Hammer, HardHat as TradeIcon, ImageUp, Inbox, KanbanSquare, KeyRound, Link2, Palette, PanelLeft, RefreshCw, Ruler, Shapes, SlidersHorizontal, Star, Tags, Trash2 } from "lucide-react";
@@ -436,6 +437,7 @@ const desktopPermissionKeys = [
   "projects.assign.other",
   "projects.create.others",
   "projects.automate",
+  "projects.add.room",
   "sales.view",
   "sales.edit",
   "sales.discount",
@@ -499,6 +501,7 @@ const permissionLabels: Record<string, string> = {
   "projects.assign.other": "projects.assign.other - Assign Projects To Other Staff",
   "projects.create.others": "projects.create.others - Legacy Assign/Create Other Projects",
   "projects.automate": "projects.automate - Automate Board Columns (Right-Click A Dashboard Or Leads Column To Notify Staff As Projects Enter, Leave Or Stay)",
+  "projects.add.room": "projects.add.room - Add Rooms To A Project (In The Design Tab; In Production Only With Production Edit Access Too)",
   "sales.view": "sales.view - View Sales Tab",
   "sales.edit": "sales.edit - Edit Sales Tab",
   "sales.discount": "sales.discount - Add A Discount To A Quote (Without Asking)",
@@ -1570,9 +1573,9 @@ function trimHardwareItemNames(items: unknown[]): unknown[] {
     if (!item || typeof item !== "object") return item;
     const row = { ...(item as Record<string, unknown>) };
     if (typeof row.name === "string") row.name = row.name.trim();
-    // (Its item number, too — none: left off.)
+    // (Its item number, too — each of its codes, when it has more than one — none: left off.)
     if (typeof row.itemNumber === "string") {
-      const itemNumber = row.itemNumber.trim();
+      const itemNumber = joinItemNumbers(row.itemNumber);
       if (itemNumber) row.itemNumber = itemNumber;
       else delete row.itemNumber;
     }
@@ -1728,10 +1731,12 @@ function describeDrawerHeight(item: Record<string, unknown>, label: string): { t
     .filter((length) => !details.lengthsOff.includes(length))
     .map((length) => {
       const on = weights.filter((weight) => !details.combosOff.includes(drawerComboKey(length, weight)));
-      const withId = (text: string, key: string) => (details.itemNumbers[key] ? `${text} ${details.itemNumbers[key]}` : text);
+      // (A code that comes as two: "Left 770M5002S + Right 770M5002T".)
+      const codesAt = (key: string) => parseItemCodes(details.itemNumbers[key]).map(itemCodeLabel).join(" + ");
+      const withId = (text: string, key: string) => (codesAt(key) ? `${text} ${codesAt(key)}` : text);
       // (Its Push to open after it, where it comes in it.)
       const withPush = (text: string, weight: string | null) =>
-        pushToOpen && !details.combosOff.includes(drawerPushKey(length, weight)) ? `${text}, push to open${details.itemNumbers[drawerPushKey(length, weight)] ? ` ${details.itemNumbers[drawerPushKey(length, weight)]}` : ""}` : text;
+        pushToOpen && !details.combosOff.includes(drawerPushKey(length, weight)) ? `${text}, push to open${codesAt(drawerPushKey(length, weight)) ? ` ${codesAt(drawerPushKey(length, weight))}` : ""}` : text;
       const notes = weights.length
         ? on.length
           ? on.map((weight) => withPush(withId(`${weight}kg`, drawerComboKey(length, weight)), weight)).join("; ")
@@ -1759,7 +1764,7 @@ function writeDrawerHeightDetails(item: Record<string, unknown>, label: string, 
   if (details.combosOff.length) own.combosOff = details.combosOff;
   const itemNumbers = Object.fromEntries(
     Object.entries(details.itemNumbers)
-      .map(([code, value]) => [code, value.trim()] as const)
+      .map(([code, value]) => [code, joinItemNumbers(value)] as const)
       .filter(([, value]) => value),
   );
   if (Object.keys(itemNumbers).length) own.itemNumbers = itemNumbers;
@@ -1788,7 +1793,7 @@ function describeDrawerLengthCodes(item: Record<string, unknown>, label: string,
   if (details.lengthsOff.includes(length)) return `${label} doesn't come in ${length}mm — click to change`;
   const weights = readDrawerWeights(item);
   const pushToOpen = readDrawerPushToOpen(item);
-  const code = (key: string) => details.itemNumbers[key] || "no code";
+  const code = (key: string) => parseItemCodes(details.itemNumbers[key]).map(itemCodeLabel).join(" + ") || "no code";
   const lines = [`${label} · ${length}mm: ${code(length)}`];
   if (weights.length) {
     for (const weight of weights) {
@@ -2051,6 +2056,166 @@ const DRAWER_CODE_MENU_STYLE = {
   boxShadow: "inset 0 0 0 999px color-mix(in srgb, var(--panel-bg) 22%, transparent), var(--shadow-glass)",
 } as const;
 
+// An item's supplier code boxes (a hinge's, an other item's, or a drawer's in its code drop-down): its code, and — for an
+// item that comes as separate parts sold as a pair, like a left and a right clip — another under it for each (the + beside
+// the first adds one, the X beside it takes it off). With more than one, each gets a name box in front of it ("Left",
+// "Right"): the name a project's Hardware page switches it off by (right-clicking the item's line). Kept a line each in its
+// one code, a tab between code and name (parseItemCodes); the Hardware page puts each on its Copy for cart with the
+// item's quantity.
+function ItemCodeFields({
+  value,
+  onChange,
+  placeholder,
+  ariaLabel,
+  title,
+  className,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  placeholder: string;
+  ariaLabel: string;
+  title?: string;
+  className: string;
+}) {
+  // (As typed — an empty line for a box just added — not tidied: that's when it's saved.)
+  const codes = value.split("\n").map((line) => {
+    const at = line.indexOf("\t");
+    return at < 0 ? { code: line, name: "" } : { code: line.slice(0, at), name: line.slice(at + 1) };
+  });
+  // (A box just added gets the cursor.)
+  const [focusIndex, setFocusIndex] = useState<number | null>(null);
+  const canAdd = Boolean(codes[codes.length - 1]?.code.trim());
+  const named = codes.length > 1;
+  // (Every name box as wide as the longest name — so the codes line up — and no wider: the code keeps the room.)
+  const nameWidth = `calc(${Math.max(5, ...codes.map((item) => item.name.length))}ch + 8px)`;
+  const put = (next: Array<{ code: string; name: string }>) => onChange(next.map((item) => (item.name ? `${item.code}\t${item.name}` : item.code)).join("\n"));
+  const plain = (text: string) => text.replace(/[\t\r\n]+/g, "");
+  const add = () => {
+    setFocusIndex(codes.length);
+    put([...codes, { code: "", name: "" }]);
+  };
+  return (
+    <div className="min-w-0 space-y-1">
+      {codes.map((item, i) => (
+        <div key={i} className="flex min-w-0 items-center gap-1">
+          {/* (Its name in front of it, on the same row — only as wide as the name, so the code keeps the room.) */}
+          {named ? (
+            <input
+              value={item.name}
+              onChange={(e) => put(codes.map((v, j) => (j === i ? { ...v, name: plain(e.target.value) } : v)))}
+              placeholder="Name"
+              aria-label={`${ariaLabel} ${i + 1} name`}
+              title="Its name, like Left or Right: right-click the item on a project's Hardware page to switch this code off by it"
+              className={`${className} shrink-0 grow-0`}
+              style={{ width: nameWidth, maxWidth: "45%", paddingLeft: 4, paddingRight: 4, fontSize: 11.5 }}
+            />
+          ) : null}
+          <input
+            value={item.code}
+            autoFocus={i === focusIndex}
+            onChange={(e) => put(codes.map((v, j) => (j === i ? { ...v, code: plain(e.target.value) } : v)))}
+            onKeyDown={(e) => {
+              // (Enter in the last one, with a code in it: another box under it.)
+              if (e.key !== "Enter" || i !== codes.length - 1 || !item.code.trim()) return;
+              e.preventDefault();
+              add();
+            }}
+            placeholder={i ? `${placeholder} ${i + 1}` : placeholder}
+            aria-label={i ? `${ariaLabel} ${i + 1}` : ariaLabel}
+            // (Its whole code on hover, in case it's longer than its box.)
+            title={i === 0 && title ? title : item.code || undefined}
+            className={`${className} min-w-0 flex-1`}
+            style={named ? { paddingLeft: 4, paddingRight: 4 } : undefined}
+          />
+          {i === 0 ? (
+            <button
+              type="button"
+              disabled={!canAdd}
+              onClick={add}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[var(--text-muted)] transition hover:bg-[var(--brand-soft)] hover:text-[var(--brand-strong)] disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--text-muted)]"
+              style={named ? { width: 24 } : undefined}
+              aria-label={`Add another ${ariaLabel.toLowerCase()}`}
+              title={canAdd ? "Add another code — for an item that comes as separate parts, like a left and a right clip" : "Type its code first"}
+            >
+              <Plus size={14} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setFocusIndex(null);
+                put(codes.filter((_, j) => j !== i));
+              }}
+              className={iconRemoveButtonClass}
+              style={{ width: 24 }}
+              aria-label={`Remove ${ariaLabel.toLowerCase()} ${i + 1}`}
+              title="Remove this code"
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// A hinge's or other item's codes in its list row (Company Settings › Hardware). One code: its box, and the + for another.
+// More than one: shut, the first (its name before it) and a "+1" chip; clicked (or the row, or its chevron) it opens to
+// every code with its name — ItemCodeFields, to change, add or take one off. (Adding a second one opens it, so the new
+// box is there to type in: the same ItemCodeFields stays, with the cursor in it.)
+function ItemCodeListCell({
+  value,
+  onChange,
+  open,
+  onOpenChange,
+  ariaLabel,
+  className,
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  ariaLabel: string;
+  className: string;
+}) {
+  const many = value.split("\n").length > 1;
+  if (!many || open) {
+    return (
+      <ItemCodeFields
+        value={value}
+        onChange={(next) => {
+          if (!open && next.split("\n").length > 1) onOpenChange(true);
+          onChange(next);
+        }}
+        placeholder={ariaLabel}
+        ariaLabel={ariaLabel}
+        className={className}
+      />
+    );
+  }
+  const codes = parseItemCodes(value);
+  const first = codes[0];
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenChange(true)}
+      className={`${className} flex cursor-pointer items-center gap-1.5 text-left`}
+      aria-expanded={false}
+      aria-label={`${ariaLabel}s ${codes.map(itemCodeLabel).join(", ")}: show them all`}
+      title={`${codes.map(itemCodeLabel).join(" + ")} — click to see or change them`}
+    >
+      {first?.name ? <span className="shrink-0 text-[11.5px] text-[var(--text-muted)]">{first.name}</span> : null}
+      <span className="min-w-0 flex-1 truncate">{first?.code || <span className="text-[var(--text-muted)]">No code yet</span>}</span>
+      {codes.length > 1 ? (
+        <span className="shrink-0 rounded-full bg-[var(--brand-soft)] px-1.5 py-px text-[11px] font-semibold text-[var(--brand-strong)]">
+          +{codes.length - 1}
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
 // One height's codes at one runner length — a small drop-down under its chip in the grid of lengths (or over it, with no
 // room under), floating over the page like every dropdown. Its top: a switch for whether the height comes in that length,
 // and the length's own code (any weight below without one of its own uses it). Then each weight's code — the drawer
@@ -2155,12 +2320,13 @@ function DrawerCodeMenu({
     };
   }, []);
   // A code — copied from a project's order, to find the drawer in the supplier's cart — by its key.
+  // (More than one — the + beside it — for a drawer that comes as separate parts.)
   const codeField = (key: string, aria: string, title?: string) => (
-    <input
+    <ItemCodeFields
       value={draft.itemNumbers[key] ?? ""}
-      onChange={(e) => change({ itemNumbers: { ...draft.itemNumbers, [key]: e.target.value } })}
+      onChange={(next) => change({ itemNumbers: { ...draft.itemNumbers, [key]: next } })}
       placeholder="Code"
-      aria-label={aria}
+      ariaLabel={aria}
       title={title}
       className={glassFieldSmClass}
     />
@@ -2392,6 +2558,7 @@ export default function CompanySettingsPage() {
   const specsTemplateFileInputRef = useRef<HTMLInputElement | null>(null);
   const quoteTemplateFileInputRef = useRef<HTMLInputElement | null>(null);
   const hasPendingBlurSaveRef = useRef(false);
+  const savedSettingsJsonRef = useRef("");
   // A row (a category, an item, a status…) is being dragged: the list reorders live as it moves, but nothing is
   // saved until it's dropped (endRowDrag) — not each in-between order.
   const isRowDraggingRef = useRef(false);
@@ -2613,6 +2780,11 @@ export default function CompanySettingsPage() {
   // still saves the new order.
   const hingeDragMovedRef = useRef(false);
   const [otherDrag, setOtherDrag] = useState<{ hardwareIndex: number; otherIndex: number } | null>(null);
+  // Hinges and other items are a list, a row each: the rows with more than one code that are open to show them all
+  // (shut, a row shows its first code and a +1). By "hinge_<brand>_<row>" / "other_<brand>_<row>".
+  const [openHardwareCodes, setOpenHardwareCodes] = useState<Record<string, boolean>>({});
+  const setHardwareCodesOpen = (key: string, open: boolean) =>
+    setOpenHardwareCodes((prev) => (Boolean(prev[key]) === open ? prev : { ...prev, [key]: open }));
   const otherDragMovedRef = useRef(false);
   const [nesting, setNesting] = useState({ sheetHeight: "2440", sheetWidth: "1220", kerf: "5", margin: "10", minPieceSize: "100" });
   const [cutlistProduction, setCutlistProduction] = useState<string[]>([]);
@@ -2648,6 +2820,7 @@ export default function CompanySettingsPage() {
     tallTopOfDoorToTopNoScribers: "",
     tallVerticalGapDoorsPanels: "",
   });
+  const [cabinetOversize, setCabinetOversize] = useState<CabinetOversizeSettings>(CABINET_OVERSIZE_DEFAULTS);
   const [unlockSuffix, setUnlockSuffix] = useState("");
   const [unlockPrefix, setUnlockPrefix] = useState<UnlockPrefixMode>("project");
   const [unlockWord, setUnlockWord] = useState("");
@@ -2930,6 +3103,7 @@ export default function CompanySettingsPage() {
         setEdgebandingRoundNearestMeters(edgeSettings.roundNearestMeters);
         setMachines(normalizeMachines((doc as Record<string, unknown>).machines, normalizeMachineNestingSettings(nestingRaw), edgeSettings as MachineEdgebandingSettings));
         setGapAllowances(normalizeGapAllowancesSettings(doc.gapAllowancesSettings));
+        setCabinetOversize(normalizeCabinetOversizeSettings(doc.cabinetOversizeSettings));
         setUnlockSuffix(toStr(doc.productionUnlockPasswordSuffix));
         setUnlockPrefix(normalizeUnlockPrefixMode(doc.productionUnlockPasswordPrefix));
         setUnlockWord(toStr(doc.productionUnlockPasswordWord));
@@ -4458,32 +4632,17 @@ export default function CompanySettingsPage() {
     await deleted;
   };
 
-  const save = async (mode: "manual" | "auto" = "manual") => {
-    if (!activeCompanyId || isSaving || !canEditCompanySettings) return;
+  // What this page last saved (or loaded — "baseline", as it opens): a save that would write just that again doesn't —
+  // a box left as it was, or typed back to what it was, is nothing to save.
+  const save = async (mode: "manual" | "auto" | "baseline" = "manual") => {
+    if (!activeCompanyId) return;
+    if (mode !== "baseline" && (isSaving || !canEditCompanySettings)) return;
     if (mode === "manual") {
       hasPendingBlurSaveRef.current = false;
       saveQueuedWhileBusyRef.current = false;
     }
-    setIsSaving(true);
-    const existingTagRows = normalizeProjectTagUsage((company?.projectTagUsage as unknown) ?? []);
-    const nextTagSet = new Set(projectTagUsage.map((row) => toStr(row.value).toLowerCase()).filter(Boolean));
-    const removedTags = Array.from(
-      new Set(
-        existingTagRows
-          .map((row) => toStr(row.value))
-          .filter((value) => value && !nextTagSet.has(value.toLowerCase())),
-      ),
-    );
-    if (removedTags.length > 0) {
-      const removedOk = await removeTagsFromCompanyProjects(activeCompanyId, removedTags);
-      if (!removedOk) {
-        setIsSaving(false);
-        setSaveLabel("Save failed (tags-remove-failed)");
-        return;
-      }
-    }
     const hardwareForSave = sanitizeHardwareRows(hardware);
-    const result = await saveCompanyDocPatchDetailed(activeCompanyId, {
+    const settingsPatch = {
       name: form.name,
       companyName: form.name,
       applicationPreferences: {
@@ -4651,6 +4810,7 @@ export default function CompanySettingsPage() {
         tallTopOfDoorToTopNoScribers: toStr(gapAllowances.tallTopOfDoorToTopNoScribers),
         tallVerticalGapDoorsPanels: toStr(gapAllowances.tallVerticalGapDoorsPanels),
       },
+      cabinetOversizeSettings: normalizeCabinetOversizeSettings(cabinetOversize),
       productionUnlockPasswordPrefix: unlockPrefix,
       productionUnlockPasswordWord: unlockWord.trim(),
       productionUnlockPasswordSuffix: unlockSuffix.replace(/\D/g, ""),
@@ -4783,8 +4943,37 @@ export default function CompanySettingsPage() {
           };
         })
         .filter(Boolean),
-    });
+    };
+    const settingsJson = JSON.stringify(settingsPatch);
+    if (mode === "baseline") {
+      savedSettingsJsonRef.current = settingsJson;
+      return;
+    }
+    if (settingsJson === savedSettingsJsonRef.current) {
+      setSaveLabel(mode === "auto" ? "Autosaved" : "Saved");
+      return;
+    }
+    setIsSaving(true);
+    const existingTagRows = normalizeProjectTagUsage((company?.projectTagUsage as unknown) ?? []);
+    const nextTagSet = new Set(projectTagUsage.map((row) => toStr(row.value).toLowerCase()).filter(Boolean));
+    const removedTags = Array.from(
+      new Set(
+        existingTagRows
+          .map((row) => toStr(row.value))
+          .filter((value) => value && !nextTagSet.has(value.toLowerCase())),
+      ),
+    );
+    if (removedTags.length > 0) {
+      const removedOk = await removeTagsFromCompanyProjects(activeCompanyId, removedTags);
+      if (!removedOk) {
+        setIsSaving(false);
+        setSaveLabel("Save failed (tags-remove-failed)");
+        return;
+      }
+    }
+    const result = await saveCompanyDocPatchDetailed(activeCompanyId, settingsPatch);
     const ok = result.ok;
+    if (ok) savedSettingsJsonRef.current = settingsJson;
     setSaveLabel(ok ? (mode === "auto" ? "Autosaved" : "Saved") : "Save failed");
     if (!ok && result.error) {
       setSaveLabel(`Save failed (${result.error})`);
@@ -4836,6 +5025,7 @@ export default function CompanySettingsPage() {
           roundNearestMeters: edgebandingRoundNearestMeters,
         },
         gapAllowancesSettings: gapAllowances,
+        cabinetOversizeSettings: cabinetOversize,
         productionUnlockPasswordPrefix: unlockPrefix,
         productionUnlockPasswordWord: unlockWord,
         productionUnlockPasswordSuffix: unlockSuffix,
@@ -5261,6 +5451,8 @@ export default function CompanySettingsPage() {
     if (!isHydrated || isLoading || !activeCompanyId) return;
     if (skipFirstDirtyEffectRef.current) {
       skipFirstDirtyEffectRef.current = false;
+      // (What it opened with, as a save would write it: nothing's saved till it's different from that.)
+      void saveRef.current("baseline");
       return;
     }
     hasPendingBlurSaveRef.current = true;
@@ -5322,6 +5514,7 @@ export default function CompanySettingsPage() {
     edgebandingRoundEnabled,
     edgebandingRoundDirection,
     edgebandingRoundNearestMeters,
+    cabinetOversize,
     unlockSuffix,
     unlockPrefix,
     unlockWord,
@@ -6914,6 +7107,44 @@ export default function CompanySettingsPage() {
                                 unit={companyUnit}
                                 width={92}
                               />
+                            </div>
+                          ))}
+                        </div>
+                      ))}
+                    </div>
+                  </Panel>
+                  <Panel
+                    className="xl:col-span-2"
+                    title="Cabinet"
+                    icon={Box}
+                    description="The sizes panels and toekicks start at when you add them in a cabinet's Drawing. You can still change any of them on the cabinet."
+                  >
+                    <div className="grid gap-3 max-lg:grid-cols-1 xl:grid-cols-2">
+                      {([
+                        ["Panels", [
+                          ["panelHeight", "Oversize height by", "End panels, past the bottom of the toekick"],
+                          ["panelDepth", "Oversize depth by", "End panels, past the back of the cabinet"],
+                          ["panelFront", "Past the doors by", "End panels, out past the face of the doors"],
+                          ["panelWidth", "Oversize width by", "Back, top and bottom panels, split between both sides"],
+                        ]],
+                        ["Toekick", [
+                          ["kickHeight", "Oversize height by", "Over the project's Foot Height, past the floor"],
+                          ["kickWidth", "Oversize width by", "Over the cabinet's width, split between both sides"],
+                        ]],
+                      ] as Array<[string, Array<[keyof CabinetOversizeSettings, string, string]>]>).map(([groupLabel, rows]) => (
+                        <div key={groupLabel} className="grid content-start gap-2 rounded-[14px] border p-3" style={{ borderColor: "var(--glass-border)", backgroundColor: "color-mix(in srgb, var(--panel-bg) 55%, transparent)" }}>
+                          <p className="text-[12px] font-bold" style={{ color: "var(--text-main)" }}>
+                            {groupLabel}
+                          </p>
+                          {rows.map(([key, label, hint]) => (
+                            <div key={key} className="flex items-center justify-between gap-3 text-[12.5px]" style={{ color: "var(--text-main)" }}>
+                              <span className="min-w-0">
+                                {label}
+                                <span className="block text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                                  {hint}
+                                </span>
+                              </span>
+                              <LengthField valueMm={cabinetOversize[key]} onChangeMm={(mm) => setCabinetOversize((prev) => ({ ...prev, [key]: mm }))} unit={companyUnit} width={92} placeholder="0" />
                             </div>
                           ))}
                         </div>
@@ -10929,22 +11160,34 @@ export default function CompanySettingsPage() {
                               <div className="space-y-2">
                           <div className="flex items-center justify-between">
                             <p className="text-[10.5px] font-bold uppercase tracking-[0.8px] text-[var(--text-muted)]">Hinges</p>
-                            <button
-                              onClick={() => updateHardwareJsonList(idx, "hingesJson", (items) => [...items, { name: "" }])}
-                              className="inline-flex items-center gap-1 text-[12px] font-semibold"
-                              style={{ color: "var(--brand-strong)" }}
-                            >
-                              <Plus size={14} /> Add hinge
-                            </button>
                           </div>
                           <div className="space-y-2">
-                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-4">
+                            <div className="space-y-1.5">
+                              {/* (A row each: the grip, its X, its name, its ID number(s) — and a chevron when it has more than one.
+                                  The headings over them line up with the rows.) */}
+                              {parseJsonObjects(row.hingesJson).length ? (
+                                <div className="hidden items-center gap-2 px-[9px] text-[10.5px] font-semibold uppercase tracking-[0.6px] text-[var(--text-muted)] sm:flex">
+                                  <span className="w-6 shrink-0" />
+                                  <span className="w-7 shrink-0" />
+                                  <span className="flex min-w-0 flex-1 gap-2">
+                                    <span className="min-w-0 flex-1 px-2">Name</span>
+                                    <span className="w-[min(300px,45%)] shrink-0 px-2">ID number</span>
+                                  </span>
+                                  <span className="w-7 shrink-0" />
+                                </div>
+                              ) : null}
                               {parseJsonObjects(row.hingesJson).map((hinge, hingeIdx) => (
                                 <div
                                   key={hingeIdx}
                                   id={`settings_hinge_${idx}_${hingeIdx}`}
-                                  className={listRowClass}
+                                  className={`${listRowClass} items-start`}
                                   style={{ opacity: hingeDrag?.hardwareIndex === idx && hingeDrag.hingeIndex === hingeIdx ? 0.45 : 1 }}
+                                  onClick={(e) => {
+                                    // (A click on the row itself — not a box or a button in it — opens or shuts its codes, when it has more than one.)
+                                    if ((e.target as HTMLElement).closest("input, button, textarea, select")) return;
+                                    if (!(String(hinge.itemNumber ?? "").split("\n").length > 1)) return;
+                                    setHardwareCodesOpen(`hinge_${idx}_${hingeIdx}`, !openHardwareCodes[`hinge_${idx}_${hingeIdx}`]);
+                                  }}
                                   onDragOver={(e) => {
                                     e.preventDefault();
                                     e.dataTransfer.dropEffect = "move";
@@ -10982,7 +11225,7 @@ export default function CompanySettingsPage() {
                                         triggerAutosaveAfterRowDrop();
                                       }
                                     }}
-                                    className={gripClass}
+                                    className={`${gripClass} mt-0.5`}
                                     title="Drag to reorder"
                                   >
                                     <GripVertical size={15} />
@@ -10990,11 +11233,11 @@ export default function CompanySettingsPage() {
                                   <button
                                     type="button"
                                     onClick={() => removeHardwareJsonItem(idx, "hingesJson", hingeIdx, "Hinge")}
-                                    className={dangerIconButtonClass}
+                                    className={`${dangerIconButtonClass} mt-0.5`}
                                   >
                                     <X size={15} />
                                   </button>
-                                  <div className="min-w-0 flex-1">
+                                  <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-start sm:gap-2">
                                   <input
                                     value={String(hinge.name ?? "")}
                                     onChange={(e) =>
@@ -11003,24 +11246,59 @@ export default function CompanySettingsPage() {
                                       )
                                     }
                                     placeholder="Hinge name"
-                                    className={gridCellInputClass}
+                                    className={`${gridCellInputClass} sm:flex-1`}
                                   />
                                   {/* Its supplier's item number (optional) — a copy button beside it on a project's order, to find
-                                      it in their cart. */}
-                                  <input
+                                      it in their cart. More than one (its +) for one that comes as separate parts. */}
+                                  <div className="min-w-0 sm:w-[min(300px,45%)] sm:shrink-0">
+                                  <ItemCodeListCell
                                     value={String(hinge.itemNumber ?? "")}
-                                    onChange={(e) =>
+                                    onChange={(next) =>
                                       updateHardwareJsonList(idx, "hingesJson", (items) =>
-                                        items.map((v, i) => (i === hingeIdx ? { ...v, itemNumber: e.target.value } : v)),
+                                        items.map((v, i) => (i === hingeIdx ? { ...v, itemNumber: next } : v)),
                                       )
                                     }
-                                    placeholder="ID number"
-                                    aria-label="ID number"
-                                    className={`${gridCellInputClass} h-7 text-[12px]`}
+                                    ariaLabel="ID number"
+                                    open={Boolean(openHardwareCodes[`hinge_${idx}_${hingeIdx}`])}
+                                    onOpenChange={(open) => setHardwareCodesOpen(`hinge_${idx}_${hingeIdx}`, open)}
+                                    className={gridCellInputClass}
                                   />
                                   </div>
+                                  </div>
+                                  {String(hinge.itemNumber ?? "").split("\n").length > 1 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setHardwareCodesOpen(`hinge_${idx}_${hingeIdx}`, !openHardwareCodes[`hinge_${idx}_${hingeIdx}`])}
+                                      className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[var(--text-muted)] transition hover:bg-[color-mix(in_srgb,var(--text-main)_6%,transparent)] hover:text-[var(--text-main)]"
+                                      aria-expanded={Boolean(openHardwareCodes[`hinge_${idx}_${hingeIdx}`])}
+                                      aria-label={openHardwareCodes[`hinge_${idx}_${hingeIdx}`] ? "Hide its ID numbers" : "Show all its ID numbers"}
+                                      title={openHardwareCodes[`hinge_${idx}_${hingeIdx}`] ? "Hide its ID numbers" : "Show all its ID numbers"}
+                                    >
+                                      <ChevronDown size={15} className={`transition-transform ${openHardwareCodes[`hinge_${idx}_${hingeIdx}`] ? "rotate-180" : ""}`} />
+                                    </button>
+                                  ) : (
+                                    <span aria-hidden className="w-7 shrink-0" />
+                                  )}
                                 </div>
                               ))}
+                              {/* Add hinge: a row in the brand blue (the glass shine, as the sidebar's New Project) where the next one
+                                  goes, as tall as a new one. Pressed, the new one takes its place (its name box ready to type in)
+                                  and it moves along to the next. */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextIndex = parseJsonObjects(row.hingesJson).length;
+                                  updateHardwareJsonList(idx, "hingesJson", (items) => [...items, { name: "" }]);
+                                  window.requestAnimationFrame(() => {
+                                    const box = document.querySelector(`#settings_hinge_${idx}_${nextIndex} input`) as HTMLInputElement | null;
+                                    box?.focus();
+                                  });
+                                }}
+                                className="glass-shine flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-[12px] border px-2 py-1.5 text-[13px] font-semibold text-white transition hover:brightness-105"
+                                style={glassShineStyle("var(--brand)")}
+                              >
+                                <Plus size={16} strokeWidth={2.5} /> Add hinge
+                              </button>
                             </div>
                           </div>
                               </div>
@@ -11030,22 +11308,34 @@ export default function CompanySettingsPage() {
                               <div className="space-y-2">
                           <div className="flex items-center justify-between">
                             <p className="text-[10.5px] font-bold uppercase tracking-[0.8px] text-[var(--text-muted)]">Other</p>
-                            <button
-                              onClick={() => updateHardwareJsonList(idx, "otherJson", (items) => [...items, { name: "" }])}
-                              className="inline-flex items-center gap-1 text-[12px] font-semibold"
-                              style={{ color: "var(--brand-strong)" }}
-                            >
-                              <Plus size={14} /> Add other
-                            </button>
                           </div>
                           <div className="space-y-2">
-                            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-4">
+                            <div className="space-y-1.5">
+                              {/* (A row each: the grip, its X, its name, its ID number(s) — and a chevron when it has more than one.
+                                  The headings over them line up with the rows.) */}
+                              {parseJsonObjects(row.otherJson).length ? (
+                                <div className="hidden items-center gap-2 px-[9px] text-[10.5px] font-semibold uppercase tracking-[0.6px] text-[var(--text-muted)] sm:flex">
+                                  <span className="w-6 shrink-0" />
+                                  <span className="w-7 shrink-0" />
+                                  <span className="flex min-w-0 flex-1 gap-2">
+                                    <span className="min-w-0 flex-1 px-2">Name</span>
+                                    <span className="w-[min(300px,45%)] shrink-0 px-2">ID number</span>
+                                  </span>
+                                  <span className="w-7 shrink-0" />
+                                </div>
+                              ) : null}
                               {parseJsonObjects(row.otherJson).map((other, otherIdx) => (
                                 <div
                                   key={otherIdx}
                                   id={`settings_other_${idx}_${otherIdx}`}
-                                  className={listRowClass}
+                                  className={`${listRowClass} items-start`}
                                   style={{ opacity: otherDrag?.hardwareIndex === idx && otherDrag.otherIndex === otherIdx ? 0.45 : 1 }}
+                                  onClick={(e) => {
+                                    // (A click on the row itself — not a box or a button in it — opens or shuts its codes, when it has more than one.)
+                                    if ((e.target as HTMLElement).closest("input, button, textarea, select")) return;
+                                    if (!(String(other.itemNumber ?? "").split("\n").length > 1)) return;
+                                    setHardwareCodesOpen(`other_${idx}_${otherIdx}`, !openHardwareCodes[`other_${idx}_${otherIdx}`]);
+                                  }}
                                   onDragOver={(e) => {
                                     e.preventDefault();
                                     e.dataTransfer.dropEffect = "move";
@@ -11083,7 +11373,7 @@ export default function CompanySettingsPage() {
                                         triggerAutosaveAfterRowDrop();
                                       }
                                     }}
-                                    className={gripClass}
+                                    className={`${gripClass} mt-0.5`}
                                     title="Drag to reorder"
                                   >
                                     <GripVertical size={15} />
@@ -11091,11 +11381,11 @@ export default function CompanySettingsPage() {
                                   <button
                                     type="button"
                                     onClick={() => removeHardwareJsonItem(idx, "otherJson", otherIdx, "Part")}
-                                    className={dangerIconButtonClass}
+                                    className={`${dangerIconButtonClass} mt-0.5`}
                                   >
                                     <X size={15} />
                                   </button>
-                                  <div className="min-w-0 flex-1">
+                                  <div className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-start sm:gap-2">
                                   <input
                                     value={String(other.name ?? "")}
                                     onChange={(e) =>
@@ -11104,24 +11394,60 @@ export default function CompanySettingsPage() {
                                       )
                                     }
                                     placeholder="Other name"
-                                    className={gridCellInputClass}
+                                    className={`${gridCellInputClass} sm:flex-1`}
                                   />
                                   {/* Its supplier's item number (optional) — a copy button beside it on a project's order, to find
-                                      it in their cart. */}
-                                  <input
+                                      it in their cart. More than one (its +) for one that comes as separate parts, like a left
+                                      and a right clip: each goes on the order's Copy for cart. */}
+                                  <div className="min-w-0 sm:w-[min(300px,45%)] sm:shrink-0">
+                                  <ItemCodeListCell
                                     value={String(other.itemNumber ?? "")}
-                                    onChange={(e) =>
+                                    onChange={(next) =>
                                       updateHardwareJsonList(idx, "otherJson", (items) =>
-                                        items.map((v, i) => (i === otherIdx ? { ...v, itemNumber: e.target.value } : v)),
+                                        items.map((v, i) => (i === otherIdx ? { ...v, itemNumber: next } : v)),
                                       )
                                     }
-                                    placeholder="ID number"
-                                    aria-label="ID number"
-                                    className={`${gridCellInputClass} h-7 text-[12px]`}
+                                    ariaLabel="ID number"
+                                    open={Boolean(openHardwareCodes[`other_${idx}_${otherIdx}`])}
+                                    onOpenChange={(open) => setHardwareCodesOpen(`other_${idx}_${otherIdx}`, open)}
+                                    className={gridCellInputClass}
                                   />
                                   </div>
+                                  </div>
+                                  {String(other.itemNumber ?? "").split("\n").length > 1 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => setHardwareCodesOpen(`other_${idx}_${otherIdx}`, !openHardwareCodes[`other_${idx}_${otherIdx}`])}
+                                      className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] text-[var(--text-muted)] transition hover:bg-[color-mix(in_srgb,var(--text-main)_6%,transparent)] hover:text-[var(--text-main)]"
+                                      aria-expanded={Boolean(openHardwareCodes[`other_${idx}_${otherIdx}`])}
+                                      aria-label={openHardwareCodes[`other_${idx}_${otherIdx}`] ? "Hide its ID numbers" : "Show all its ID numbers"}
+                                      title={openHardwareCodes[`other_${idx}_${otherIdx}`] ? "Hide its ID numbers" : "Show all its ID numbers"}
+                                    >
+                                      <ChevronDown size={15} className={`transition-transform ${openHardwareCodes[`other_${idx}_${otherIdx}`] ? "rotate-180" : ""}`} />
+                                    </button>
+                                  ) : (
+                                    <span aria-hidden className="w-7 shrink-0" />
+                                  )}
                                 </div>
                               ))}
+                              {/* Add other: a row in the brand blue (the glass shine, as the sidebar's New Project) where the next one
+                                  goes, as tall as a new one. Pressed, the new one takes its place (its name box ready to type in)
+                                  and it moves along to the next. */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextIndex = parseJsonObjects(row.otherJson).length;
+                                  updateHardwareJsonList(idx, "otherJson", (items) => [...items, { name: "" }]);
+                                  window.requestAnimationFrame(() => {
+                                    const box = document.querySelector(`#settings_other_${idx}_${nextIndex} input`) as HTMLInputElement | null;
+                                    box?.focus();
+                                  });
+                                }}
+                                className="glass-shine flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-[12px] border px-2 py-1.5 text-[13px] font-semibold text-white transition hover:brightness-105"
+                                style={glassShineStyle("var(--brand)")}
+                              >
+                                <Plus size={16} strokeWidth={2.5} /> Add other
+                              </button>
                             </div>
                           </div>
                               </div>
@@ -11146,12 +11472,16 @@ export default function CompanySettingsPage() {
                               };
                               const numbered = [...parseJsonObjects(row.hingesJson), ...parseJsonObjects(row.otherJson)]
                                 .map((item) => ({ name: toStr(item.name), id: toStr(item.itemNumber) }))
-                                .filter((item) => item.name && item.id)
+                                .filter((item) => item.name && splitItemNumbers(item.id).length)
                                 .slice(0, 2);
-                              const examples = (numbered.length ? numbered : [{ name: "110° Soft Close", id: "71B3550" }]).map((item, i) => ({
-                                ...item,
-                                quantity: i === 0 ? 8 : 4,
-                              }));
+                              // (One with two codes: a line for each, both its quantity — its name with the code's after it.)
+                              const examples = (numbered.length ? numbered : [{ name: "110° Soft Close", id: "71B3550" }]).flatMap((item, i) =>
+                                parseItemCodes(item.id).map((code) => ({
+                                  name: code.name ? `${item.name} (${code.name})` : item.name,
+                                  id: code.code,
+                                  quantity: i === 0 ? 8 : 4,
+                                })),
+                              );
                               return (
                                 <div className="space-y-2">
                                   <p className="text-[10.5px] font-bold uppercase tracking-[0.8px] text-[var(--text-muted)]">Copy for cart</p>
@@ -11189,7 +11519,7 @@ export default function CompanySettingsPage() {
                                   <div className="rounded-[10px] border px-3 py-2" style={{ borderColor: "var(--glass-border)" }}>
                                     <p className="pb-1 text-[11px] font-medium text-[var(--text-muted)]">Copies as</p>
                                     {examples.map((item) => (
-                                      <p key={item.name} className="whitespace-pre font-mono text-[12px] font-medium" style={{ color: "var(--text-main)" }}>
+                                      <p key={`${item.name}_${item.id}`} className="whitespace-pre font-mono text-[12px] font-medium" style={{ color: "var(--text-main)" }}>
                                         {formatCartCopyLine(row.cartCopyFormat, item).replace(/\t/g, "⇥")}
                                       </p>
                                     ))}
@@ -11201,6 +11531,8 @@ export default function CompanySettingsPage() {
                         )}
                       </div>
                     ))}
+                    {/* (Not while a brand is open — its parts are what's being worked on; shut it to add another brand.) */}
+                    {hardware.some((_, i) => hardwareExpanded[i] ?? false) ? null : (
                     <button
                       onClick={() => {
                         const nextIndex = hardware.length;
@@ -11212,6 +11544,7 @@ export default function CompanySettingsPage() {
                     >
                       <Plus size={14} /> Add hardware brand
                     </button>
+                    )}
                   </div>
                 </Panel>
               )}

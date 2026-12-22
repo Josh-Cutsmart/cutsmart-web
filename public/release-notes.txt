@@ -1,44 +1,109 @@
-Version: v0.6.3
+Version: v0.6.4
 
 highlights: [
-Backups | One .zip of everything your company has in CutSmart, in folders laid out the way the app is: Company Settings, Contacts, Leads, Calendar, and each project with its Design and Production parts. Pick what goes in, photos and files included | /whats-new/v0.6.3/backups.svg
-Backup reminders | Choose how often the owner and admins are reminded to download a backup. On the day they get a notification, on their phone too, with a Download backup button right on it | /whats-new/v0.6.3/backup-reminders.svg
-Lead Status Tracker | Every lead keeps track of how long it spends in each status. Its pop-up shows the one it's in now at the top, still counting, and a status it goes back into carries on from its time before | /whats-new/v0.6.3/status-tracker.svg
-Time in Status | The Leads list shows how long each lead has been in its status, like 1 day 3 hours, and can put the ones that have been waiting longest at the top | /whats-new/v0.6.3/time-in-status.svg
-Repeating automations | A "has been in" automation can repeat daily, weekly, monthly or yearly, telling people again for as long as a project or lead is still in that column | /whats-new/v0.6.3/repeat-automations.svg
+Cabinet Drawing | See any cabinet in 3D from its new Drawing button. Drag doors, drawer fronts, drawers, panels or a toekick onto it and they're sized for you, then click any gap or size to change it and the rest adjusts to fit | /whats-new/v0.6.4/cabinet-drawing.svg
+Cabinets that resize their parts | Change a cabinet's width, height, depth, board or type, and its doors, drawer fronts, drawers and panels all change to suit. Any size you've changed by hand stays just as you left it | /whats-new/v0.6.4/cabinet-resize.svg
+A new Hardware page | Order is now Hardware, with a tidier layout: hardware, misc, boards and edge tape each in their own card. Click a quantity to change it with − and +, and copy the list for your supplier's cart from the bar at the bottom | /whats-new/v0.6.4/hardware.svg
+Remind me | Set yourself a reminder on any project or lead: in an hour, tomorrow morning, next Monday, or any date and time. It reaches you in the app, on your phone and by email, and can repeat | /whats-new/v0.6.4/remind-me.svg
+The right sheet size | A part that's too big for its board's sheet turns red. Click it to put it on a bigger sheet in one press. A part that would also fit a smaller sheet turns yellow, so you can move it down and save board | /whats-new/v0.6.4/sheet-size.svg
 ]
 
 whatsNew: [
-<u><b>Everywhere</b></u>
+<u><b>Cabinet Drawing</b></u>
 <ul>
-<li>Right-clicking a Dashboard or Leads column lifts it with its rounded corners and shadow</li>
-<li>Right-click menus keep their own light colour while something's lifted, instead of looking greyed</li>
-<li>Picking from a right-click menu lets what was lifted back down straight away — and when the item opens a pop-up (like Automate), it slides down underneath it as the pop-up comes up</li>
-<li>On a phone, opening search brings the keyboard straight up, ready to type</li>
-<li>On a phone, the screen no longer stays slid up behind the Dynamic Island after typing, so the top bar and back button stay in reach</li>
+<li>A new Drawing button beside Base / Wall on a cabinet, in the Cutlist Entry and the Cutlist List, opens the cabinet in 3D</li>
+<li>Drag a part type from the list on the left onto the cabinet, or click it. It's sized for you from the cabinet, its gaps and its drawer hardware</li>
+<li>Doors ask how many doors or drawer fronts you want. Panels ask where they go, their size, board, edges and how many. Extras and custom part types just add a row</li>
+<li>Type a new size for a door or drawer front and the others change to suit, so they always fit the cabinet</li>
+<li>Click a gap to change it with − and +, or drag it to move the line between two fronts</li>
+<li>Pick a part to see its sizes along its edges, and click one to change it. Grain arrows show on grained boards</li>
+<li>The bar along the top has tools for the part you pick, and right-clicking a part gives you the same ones. Fill height and Fill width on a front take up the room left in the cabinet and keep the gaps</li>
+<li>Drawers sit behind their drawer fronts, with room for the hardware. Drag doors, drawer fronts or drawers up or down to put them in another order, and their rows change too</li>
+<li>The cabinet's parts are bubbles underneath: open one or more to see and change their rows. The eye on a part type in the list on the left hides or shows its parts</li>
+<li>End panels start 20mm past the back, 2mm past the doors, and 20mm taller than the cabinet and its kick. Change those numbers, and the toekick's, in Company Settings › Production › Cabinet</li>
 </ul>
-<u><b>Cutlists</b></u>
+<u><b>Cabinets and sub parts</b></u>
 <ul>
-<li>Clicking a table's top bar in the Cutlist List folds and opens it again (Production and Initial Measure)</li>
+<li>Changing a cabinet's width, height, depth, board or type resizes all of its drawers, doors, drawer fronts and panels to suit. Anything you've changed by hand stays as it is, and clearing its box hands it back</li>
+<li>Typing one front's height or width makes the cabinet's other fronts fill what's left. Drawer fronts now fit beside a new end panel too, and changing the doors' board resizes the end panels</li>
+<li>Switch a cabinet between Base, Wall and Tall in the Cutlist Entry, the Cutlist List or the Cabinet Drawing. Base and tall cabinets take the project's cabinet heights and get a kick underneath, and a wall cabinet keeps the height you type</li>
+<li>Tall turns Full Top on, and switching back turns it off again unless you turned it on yourself. Full Top is now a switch instead of a tick box</li>
+<li>In the Cutlist Entry, a cabinet's sub parts are now buttons in a row under it. Click one to slide its row open and again to close it, with as many open at once as you like. A red number on a button is how many things in its row need fixing</li>
+<li>Right-click one of those buttons for what that part can do: fill the height or width, add or take away a door, swap doors and drawer fronts, move a panel to another side, duplicate, clear or delete</li>
+<li>Sub parts work just like main parts: Doors get their hinges, and fronts, drawers, cabinets and the rest get all their usual options</li>
+<li>The + on a part now shows its sub parts as the same round buttons as the ones along the top of the Cutlist Entry</li>
+</ul>
+<u><b>Cutlist</b></u>
+<ul>
+<li>A size that's too big for its board's sheet turns red as soon as you leave the box. Click the box to see why, with a button that creates the same board in a bigger sheet size that fits and puts the part straight onto it. If you already have that board in a bigger size, the button uses it instead</li>
+<li>When a part on a big sheet would also fit a smaller one you have, its longest size turns yellow. Click it to move the part to the smaller sheet</li>
+<li>Anything missing or wrong just turns its box red until it's fixed, with no messages popping up over the page. Point at a red box to see what's wrong with it (tap it on a phone)</li>
+<li>Right-click Edit piece now shows the part just as it is in the Cutlist Entry, with all the same options and its sub parts, from the Cutlist, Initial Measure, CNC Cutlist and Nesting</li>
+<li>Every size box takes a decimal place, like 200.5</li>
+<li>Point at any number you worked out in a box, like 500-2/4, to see the working, now in the Cutlist List and Edit piece too. Do more maths on an answer and the new working is added under the old</li>
+<li>New Hardware switch on Drawer parts, on to start with. Switch it off to reuse the client's own runners: the drawer boxes are still cut, but their hardware isn't ordered</li>
+<li>Double-click a drawer's depth in the Cutlist List for its weight and Push to open. PTO shows beside a drawer's height only when it's push to open</li>
+<li>The drawer Height list stays on the side it opened on while you add and take away heights</li>
+<li>The Grain column only shows when Board Settings has a grained board. Without one, Information gets its space</li>
+<li>Drawing tab: a drawer bank whose fronts come in more than one set, like two matching oven banks, can be dragged in once for each set</li>
+<li>Clear row and Delete in the right-click menus ask first: the option turns into a Confirm button in the same spot, and a second click does it</li>
+<li>Move in the right-click menus only lists real rooms now. Project Cutlist is no longer a choice, as a part moved there ended up in no room</li>
+<li>Retyping a board's colour in Board Settings now asks whether to move the cutlist's rows onto the new name, as changing its thickness or finish already did</li>
+<li>No more cutlist summary pop-up when you close the Initial Measure or the Production Cutlist</li>
+</ul>
+<u><b>The cutlist's bottom bar</b></u>
+<ul>
+<li>New Board Settings button beside Cabinetry: change the job's boards without leaving the cutlist. Like the others it slides out from the side, or drag it out to keep it open while you work</li>
+<li>Select now swaps its tools into the bar, with Done on the left, and shows how many are selected once you pick something</li>
+<li>Drop any of its boxes, like Notes, anywhere on the bar to put it away. It shrinks down as you drag it over, and its own button lights up to show where it's going</li>
+<li>Drag a box down to the bottom of the screen and it gets shorter to stay on it, then goes back to its full height as you drag it up again</li>
+<li>A shrunk box can be dragged to the right side of the screen to go into the side, the same as an open one</li>
+<li>A shrunk box near the edge of the screen goes back to where it was when you shrink it again, instead of staying where it was pushed to so it could open</li>
+</ul>
+<u><b>Hardware</b></u>
+<ul>
+<li>Production's Order is now called Hardware, on its button, its page and everywhere else it's named</li>
+<li>A project's Hardware page has a tidier layout: Hardware is top left, with Drawers, Hinges and Other side by side, Misc is top right, and Boards and Edge tape are underneath. Each has its own title bar, like the ones on Project Details</li>
+<li>Every line is its own band, with how many always at the right end in a coloured bubble and the X on the left. Misc fits on one line with its notes</li>
+<li>Click a quantity bubble to change it with − and +, or type the number straight in</li>
+<li>Add hinge and Add other item open a list of the brand's items. Type how many beside one and click it to add it. The list stays open so you can add more, and the number beside an item is how many are on the order already</li>
+<li>A bar at the bottom has Select, Copy all and Copy for cart. Copy all copies the whole order as one list, and Copy for cart is also at the top right of the Hardware card</li>
+<li>Press Select to tick lines in any table, then copy them for the cart or delete them</li>
+<li>Right-click any line for its own menu: copy its ID numbers, its name, its notes or the whole line, copy it for the cart, or remove it</li>
+<li>An item that comes as separate parts, like a left and a right clip sold as a pair, can now have more than one code. In Company Settings › Hardware, press the + beside its code for another box. Each code goes on Copy for cart with the item's quantity</li>
+<li>Give each code a name, like Left and Right, then right-click the item's line on a project's Hardware page to leave one off for that job</li>
+<li>Hinges and other items in Company Settings › Hardware are now a list, with the name and its ID number side by side so long names fit. Add hinge and Add other are a blue row at the bottom of it</li>
+</ul>
+<u><b>Reminders</b></u>
+<ul>
+<li>Remind me: set yourself a reminder on any project or lead, from a project's right-click or ⋯ menu, the project page, or a lead's pop-up</li>
+<li>Pick In 1 hour, Tomorrow 9am, Next Monday 9am, In a week or In a month, or any date and time</li>
+<li>Switch on where it reaches you, in the app and on your phone, and by email, and whether it repeats daily, weekly, monthly or yearly, with a note if you like</li>
+<li>When it's due it says the project or lead and how long it's been in its column, and tapping it takes you straight there</li>
+<li>Only you get your reminders, and a card with one shows when it's due. Tap that to change it or take it off</li>
 </ul>
 <u><b>Leads</b></u>
 <ul>
-<li>Each lead keeps track of how long it spends in each status — its pop-up has a new Status Tracker, the status it's in now at the top and still counting, and one it goes back into moving back up and carrying on from its time before</li>
-<li>The list view has a new Time in Status column, like "1 day 3 hours" (minutes only under an hour), on phones too</li>
-<li>Order the list by Longest in status or Shortest in status</li>
+<li>A lead's buttons now sit in their own toolbar under its pop-up, in one row: Archive, Photos, Remind me, who it's assigned to and Convert to project. On a phone they're along the bottom</li>
+<li>Create Project in a lead's pop-up is now Convert to project</li>
+<li>Right-click a lead's card or list row for its quick actions, the same menu as the Dashboard's: Open, Remind me, Move, Convert to Project, Assign User, Photos and Archive</li>
 </ul>
-<u><b>Automations</b></u>
+<u><b>Rooms</b></u>
 <ul>
-<li>A "has been in" automation can repeat — daily, weekly, monthly or yearly — telling people again for as long as the project or lead is still in that column</li>
+<li>New role permission, projects.add.room: lets someone add rooms in the Design tab, and in Production too when they can also edit Production</li>
 </ul>
-<u><b>Company Settings</b></u>
+<u><b>Changelog</b></u>
 <ul>
-<li>Backup & Output has a new Backup: one .zip of everything your company has in CutSmart, sorted into folders the way the app is — Company Settings, Contacts, Leads, Calendar, and each project with its Initial Measure, Quote, Specifications, cutlist and more</li>
-<li>Pick what goes in a backup with a switch for each part, as Production's Print does — photos and files included, if you want them</li>
-<li>Cutlists, contacts, leads and calendar events come as spreadsheets too, ready to open in Excel</li>
-<li>Backup reminders: choose how often the owner and admins are reminded to download a backup, and they get a notification with a Download backup button right on it, and a push notification</li>
-<li>Backup reminders can be turned off for yourself in User Settings › Notifications</li>
-<li>Backup & Output shows when the last backup was made, and by whom</li>
-<li>The old Quote output template and Backup snapshot are gone</li>
+<li>My Reports: see every issue and suggestion you've sent, where each is up to, and our replies</li>
+<li>Write back, mark one as done, or open it again, and get a notification when we reply or finish one</li>
+</ul>
+<u><b>Everywhere</b></u>
+<ul>
+<li>Typing no longer saves as you go. A box saves when you leave it, and only if you changed something. Anything still being typed saves if you switch away or close the page</li>
+<li>The floating bars along the bottom of the screen now change in one smooth move: buttons pop in and out together as the bar slides to its new size</li>
+<li>The sidebar's buttons stay put when you reload: your company logo is now remembered on your device, so it shows straight away and nothing moves down as it loads</li>
+<li>Opening a saved upgrade no longer saves it again, and a change made just before you open another upgrade is no longer lost</li>
+<li>Escape on a right-click menu closes just the menu, not the pop-up it's in</li>
+<li>The Remind me, Backup and Print pop-ups' wording is in the normal text colour instead of grey</li>
 </ul>
 ]

@@ -6,7 +6,7 @@ import { resolveProjectDocRef } from "@/lib/firestore-data";
 import type { Project } from "@/lib/types";
 import type { CutlistDataKind } from "@/lib/use-project-cutlist";
 
-// Who else is on a page of a project right now, and whether they can edit it — its cutlists, Production › Order ("order"), or
+// Who else is on a page of a project right now, and whether they can edit it — its cutlists, Production › Hardware ("order"), or
 // any other page ("quote", "general"…). Everyone with it open keeps an entry in cutlistData/{kind}Presence, saying whether they can edit it — one per open tab,
 // refreshed once a minute while the tab is on screen (a write each time, and a read for everyone in that cutlist — kept
 // slow for that), and taken out when they leave it, hide the tab or close it. Shown: the others (not this person, in any of their tabs) whose entry was refreshed

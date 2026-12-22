@@ -153,6 +153,22 @@ export function bounceOriginElement(el: HTMLElement, dx: number, dy: number) {
     }
     node = node.parentElement;
   }
+  // Only when the bounce would reach its edge, though (it moves 2px, and half a pixel out — within 3px of it): one well
+  // inside it is never cut off, and a round-cornered box let out of its clipping shows whatever's in its corners square
+  // meanwhile (a cabinet's row in the Cutlist Entry, its Add sub part bar closing).
+  const BOUNCE_REACH_PX = 3;
+  if (clippingAncestor) {
+    const inner = el.getBoundingClientRect();
+    const outer = clippingAncestor.getBoundingClientRect();
+    if (
+      inner.left - outer.left >= BOUNCE_REACH_PX &&
+      inner.top - outer.top >= BOUNCE_REACH_PX &&
+      outer.right - inner.right >= BOUNCE_REACH_PX &&
+      outer.bottom - inner.bottom >= BOUNCE_REACH_PX
+    ) {
+      clippingAncestor = null;
+    }
+  }
   if (clippingAncestor) {
     const ancestor = clippingAncestor;
     const previousOverflow = ancestor.style.overflow;

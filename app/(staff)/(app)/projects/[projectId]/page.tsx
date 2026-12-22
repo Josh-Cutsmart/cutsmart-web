@@ -5,7 +5,9 @@ import { notificationText } from "@/lib/notification-messages";
 import { createContext, Fragment, startTransition, useCallback, useContext, useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type FocusEvent as ReactFocusEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent, type WheelEvent as ReactWheelEvent, useSyncExternalStore } from "react";
 import { GlassModalHeader } from "@/components/glass-modal-header";
 import { ItemReminderButton } from "@/components/item-reminder-modal";
-import { CopyButton, CopyListButton } from "@/components/copy-button";
+import { CopyButton, CopyListButton, copyToClipboard } from "@/components/copy-button";
+import { OrderAddItemMenu } from "@/components/order-add-item-menu";
+import { QtyStepBubble } from "@/components/qty-step-bubble";
 import { glassShineStyle } from "@/lib/glass-shine";
 import { haptic } from "@/lib/haptics";
 import { createPortal, flushSync } from "react-dom";
@@ -26,8 +28,6 @@ import { buildPartLabelsPdf, clashedEdgesFor, DEFAULT_LABEL_SIZE_ID, hingeMarksF
 import { BoardColumnFrame, ColumnCollapseChevrons } from "@/components/board-column-frame";
 import { collapseBoardColumnAnimated, expandBoardColumnAnimated } from "@/lib/board-column-collapse";
 import { GlassScrollbarThumb } from "@/components/glass-scrollbar-thumb";
-import { InitialMeasureCloseSummaryModal } from "@/components/initial-measure-close-summary-modal";
-import { ProductionCutlistCloseSummaryModal } from "@/components/production-cutlist-close-summary-modal";
 import { ProductionUnlockCountdown } from "@/components/production-unlock-countdown";
 import { QuoteDiscountAnswerBox, QuoteDiscountPrompt } from "@/components/quote-discount-box";
 import { PieceEdgesZoom, type PieceEdgeTapeOption } from "@/components/piece-edges-zoom";
@@ -93,11 +93,12 @@ import { useKeepMenuInView } from "@/lib/use-keep-menu-in-view";
 import { markKeyboardStandIn } from "@/lib/use-keyboard-inset";
 import { RoomNameCombobox } from "@/components/room-name-combobox";
 import { contrastTextForFill } from "@/lib/user-profile-format";
-import { DEFAULT_CART_COPY_FORMAT, drawerHeightItemNumber, formatCartCopyLine, hardwareItemNumber, normalizeBoardFinishes, normalizeHardwareRows, normalizeMmOptions, normalizeSheetSizes, PUSH_TO_OPEN, type HardwareTypeRow } from "@/lib/production-hardware";
+import { DEFAULT_CART_COPY_FORMAT, drawerHeightItemNumber, formatCartCopyLine, hardwareItemNumber, normalizeBoardFinishes, normalizeHardwareRows, normalizeMmOptions, normalizeSheetSizes, parseItemCodes, itemCodeLabel, PUSH_TO_OPEN, type HardwareTypeRow } from "@/lib/production-hardware";
 import { GlassSwitch, modalCloseButtonClass, Segmented } from "@/components/settings-ui";
 import { normalizeSmallJobStatuses } from "@/lib/small-jobs";
 import { ContactCardPopup } from "@/components/contact-card-popup";
 import { UploadDropZone } from "@/components/upload-drop-zone";
+import { BarMorphSlot, BarPop } from "@/components/bar-morph-slot";
 import { FloatingBarSlot } from "@/components/floating-bar-slot";
 import { contactInitials } from "@/lib/contact-card";
 import {
@@ -223,7 +224,7 @@ import { interpolateQuoteTemplateText } from "@/lib/quote-template-placeholders"
 import type { ChecklistTemplate, Cutlist, Project, ProjectChange, ProjectChecklist, ProjectImageAnnotation, ProjectImageItem, SalesQuote } from "@/lib/types";
 import { storage, auth } from "@/lib/firebase";
 import { blobToDataUrl, resolveProjectImageDataUrl, resolveProjectImageUrl } from "@/lib/project-image-data";
-import { summarizeCutlistRowsByPartType, type CutlistDraftRow, type CutlistRow, type DoorModeValue, type ProductComparison } from "@/lib/cutlist-types";
+import { type CutlistDraftRow, type CutlistRow, type DoorModeValue, type ProductComparison } from "@/lib/cutlist-types";
 import { createTemplateShape, cutlistShapeForStorage, describeCutlistShape, formatShapeMm, isCabinetShape, normalizeCutlistShape, sampleShapeOutline, shapeBandingSummary, shapeBounds, shapeForCutlistRow, shapeGeometry, shapeOuterSize, type CutlistShape, type ShapeBounds, type ShapePoint } from "@/lib/cutlist-shape";
 import { largestInsideRect, packTrueShapes, polygonArea, turnOutline, type TrueShapeItem, type TrueShapePlacement, type TrueShapeUnit } from "@/lib/nesting-true-shape";
 import { cabinet3dDrawingOps, cabinetPlanDrawingOps, cabinetPlanPngDataUrl, cabinetSettings, cachedCustomCabinetModel, withCabinetSettings, cachedCustomCabinetParts, customCabinetBandedLengthMm, customCabinetPanelClash, customCabinetPartLines, customCabinetSize, customCabinetSizeText, type CabinetPart } from "@/lib/cutlist-cabinet-shape";
@@ -246,6 +247,33 @@ import { CutlistSheet } from "@/components/cutlist-mobile/cutlist-sheet";
 import { ContractorIcon, normalizeContractorIcons } from "@/components/contractor-icon";
 import { DimensionMathBar } from "@/components/cutlist-mobile/dimension-math-bar";
 import { KitchenDrawing, type KitchenFront, type KitchenUnit } from "@/components/kitchen-drawing";
+import { CabinetDrawing, cabinetPartMenuItems, type CabinetDrawingPartType, type CabinetPartHandlers } from "@/components/cabinet-drawing";
+import { CellWarningBubble } from "@/components/cell-warning-bubble";
+import { SlideOpen } from "@/components/slide-open";
+import { BarOutOfButton } from "@/components/bar-out-of-button";
+import {
+  CABINET_PANEL_SIDE_LABELS,
+  cabinetOversizeFrom,
+  endPanelSize,
+  fitWidthEdit,
+  layoutCabinetDrawing,
+  moveFrontGroup,
+  normalizeCabinetGaps,
+  normalizeCabinetPlace,
+  planNewDrawers,
+  planNewFronts,
+  planNewPanel,
+  type CabinetDrawingAddItem,
+  type CabinetDrawingDrop,
+  type CabinetDrawingEdit,
+  type CabinetDrawingFrontGroup,
+  type CabinetDrawingInput,
+  type LaidColumn,
+  type LaidSlot,
+  type CabinetFrontSize,
+  type CabinetPanelSide,
+  type CabinetPlace,
+} from "@/lib/cabinet-drawing";
 import { dimensionMathText, evaluateDimensionMath, normalizeRowSums, isSumField, sumCarriedOn, sumShownFor, sumStartsFrom, wholeMathText } from "@/lib/dimension-math";
 import { useSumHoverTip } from "@/components/sum-hover-tip";
 import { CutlistMixBar, CutlistRoomBar, CutlistRoomRail, CutlistRoomSlide, CutlistRoomsSheet, formatPartsLabel, type CutlistRoomItem } from "@/components/cutlist-mobile/cutlist-rooms";
@@ -1283,6 +1311,12 @@ type CutlistValidationIssue = {
   field: "partType" | "board" | "name" | "height" | "width" | "depth" | "quantity" | "grain" | `hinges_${"up" | "down"}_${number}`;
   message: string;
 };
+
+// The same board in another sheet size, for a part too big for the sheet it's on, or one that'd fit a smaller: already in Board
+// Settings (`exists`), or to be made. `from` / `to`: the two as the cutlist's rows keep their board.
+type OtherSheetBoard = { from: string; to: string; sheet: string; exists: boolean };
+// A cutlist size box with a smaller sheet offered on it: yellow, whatever its part type's colour (as a red one's red).
+const CUTLIST_OFFER_STYLE = { backgroundColor: "#FEFCE8", borderColor: "#FCD34D", color: "#000000" };
 
 // Resolves a grain-toggle click into whichever candidate value should actually be applied.
 // Cabinetry parts have three candidates (H/W/D) and it's common for one of them to never be able
@@ -2862,7 +2896,19 @@ const CUTLIST_SIDEBAR_BUTTON_CLASS =
 // A drawer popped out (see CutlistSideDrawer): where it is, how big, and whether it's shrunk to its pill — remembered
 // per drawer and per person on this device (localStorage, CUTLIST_DRAWER_FLOAT_KEY + its storageKey, which carries
 // who's signed in), for every project: the next one opened has it in the same place.
-type CutlistDrawerFloat = { x: number; y: number; w: number; h: number; minimized: boolean };
+// pill: where its pill was, when opening out of it pushed it over to fit on the screen — it shrinks back to there, not to
+// where it was pushed to. Forgotten once it's moved by hand.
+// fullH: its own height, while it's shorter than that to stay clear of the bottom of the screen, having been dragged down
+// there (squeezeCutlistDrawerFloat) — it gets it back as it's dragged up again. Forgotten once it's resized by hand.
+type CutlistDrawerFloat = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  minimized: boolean;
+  pill?: { x: number; y: number };
+  fullH?: number;
+};
 const CUTLIST_DRAWER_FLOAT_KEY = "cutsmart_cutlist_drawer_float:";
 // Its narrowest: room for the notes' formatting bar on one line, popped out (its buttons take 294px, inside the header's
 // 8px padding each side and the window's 1px border — a little over). One with no formatting bar (minWidth): as narrow as
@@ -2883,6 +2929,10 @@ const CUTLIST_DRAWER_PILL_BOX_H = CUTLIST_DRAWER_PILL_H + 2;
 const CUTLIST_DRAWER_MORPH_MS = 280;
 const CUTLIST_DRAWER_MORPH_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const CUTLIST_DRAWER_PILL_MAX_W = 240;
+// Dragged over the floating bar it can be put away in, it's shrunk to its pill meanwhile: how long that glide takes, and
+// how far in from the pill's left the pointer has it at most (always on it — its narrowest is over 100px).
+const CUTLIST_DRAWER_OVER_BAR_MORPH_MS = 200;
+const CUTLIST_DRAWER_OVER_BAR_GRAB_X = 60;
 
 // Kept on the screen (and no smaller than its least, no bigger than the screen).
 function clampCutlistDrawerFloat(float: CutlistDrawerFloat, minW = CUTLIST_DRAWER_MIN_W): CutlistDrawerFloat {
@@ -2899,13 +2949,27 @@ function clampCutlistDrawerFloat(float: CutlistDrawerFloat, minW = CUTLIST_DRAWE
     h,
     x: Math.max(edge, Math.min(float.x, vw - boxW - edge)),
     y: Math.max(edge, Math.min(float.y, vh - boxH - edge)),
+    fullH: float.fullH && float.fullH > h ? float.fullH : undefined,
   };
+}
+// Dragged down to the bottom of the screen, it gets shorter to stay clear of it — down to just its bar, if it comes to that
+// — and back to its own height as it's dragged up. (Its pill: just that, to be opened out at its own height.)
+function squeezeCutlistDrawerFloat(float: CutlistDrawerFloat): CutlistDrawerFloat {
+  const full = float.fullH ?? float.h;
+  if (float.minimized) return { ...float, h: full, fullH: undefined };
+  const h = Math.max(CUTLIST_DRAWER_PILL_BOX_H, Math.min(full, window.innerHeight - CUTLIST_DRAWER_EDGE_PX - float.y));
+  return { ...float, h, fullH: h < full ? full : undefined };
 }
 function readCutlistDrawerFloat(storageKey: string, minW = CUTLIST_DRAWER_MIN_W): CutlistDrawerFloat | null {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(CUTLIST_DRAWER_FLOAT_KEY + storageKey) || "null") as Partial<CutlistDrawerFloat> | null;
     if (!parsed || ![parsed.x, parsed.y, parsed.w, parsed.h].every((value) => Number.isFinite(value))) return null;
-    return clampCutlistDrawerFloat({ x: parsed.x!, y: parsed.y!, w: parsed.w!, h: parsed.h!, minimized: parsed.minimized === true }, minW);
+    const pill = [parsed.pill?.x, parsed.pill?.y].every((value) => Number.isFinite(value)) ? { x: parsed.pill!.x, y: parsed.pill!.y } : undefined;
+    const fullH = Number.isFinite(parsed.fullH) ? parsed.fullH : undefined;
+    return clampCutlistDrawerFloat(
+      { x: parsed.x!, y: parsed.y!, w: parsed.w!, h: parsed.h!, minimized: parsed.minimized === true, pill, fullH },
+      minW,
+    );
   } catch {
     return null;
   }
@@ -2959,12 +3023,13 @@ const cutlistDrawerDragOutHandlers = new Map<string, (x: number, y: number, from
 const pendingCutlistDragOut: { current: { key: string; x: number; y: number; from: DOMRect } | null } = { current: null };
 // The default size of one popped out.
 const CUTLIST_DRAWER_FLOAT_W = 380;
+const cutlistDrawerFloatW = (w = CUTLIST_DRAWER_FLOAT_W) => Math.min(w, window.innerWidth - CUTLIST_DRAWER_EDGE_PX * 2);
 const cutlistDrawerDefaultFloatH = () => Math.max(CUTLIST_DRAWER_MIN_H, Math.min(640, Math.round(window.innerHeight * 0.7)));
 // Dragged out of its button: at the size it was last (opened out if it was shrunk), held by the middle of its bar at
 // the pointer — off the screen too, while it's dragged.
-function cutlistDrawerDraggedOutAt(saved: CutlistDrawerFloat | null, x: number, y: number): CutlistDrawerFloat {
-  const w = saved?.w ?? CUTLIST_DRAWER_FLOAT_W;
-  return { x: x - w / 2, y: y - CUTLIST_DRAWER_PILL_H / 2, w, h: saved?.h ?? cutlistDrawerDefaultFloatH(), minimized: false };
+function cutlistDrawerDraggedOutAt(saved: CutlistDrawerFloat | null, x: number, y: number, size?: { w: number; h: number }): CutlistDrawerFloat {
+  const w = saved?.w ?? cutlistDrawerFloatW(size?.w);
+  return { x: x - w / 2, y: y - CUTLIST_DRAWER_PILL_H / 2, w, h: saved?.fullH ?? saved?.h ?? size?.h ?? cutlistDrawerDefaultFloatH(), minimized: false };
 }
 // A drawer sucked into its floating bar button: drawn in towards the button — narrowing faster than it shortens, so
 // it's pulled long as it goes — and into it at the button's size, fading as it gets there. Reversed (out), it's blown
@@ -2989,6 +3054,16 @@ function cutlistDrawerSuctionKeyframes(box: DOMRect, button: DOMRect, opacity: s
     { offset: 1, transformOrigin: "0 0", transform: at(1, end, end), opacity: 0 },
   ];
   return out ? frames.map((frame) => ({ ...frame, offset: 1 - Number(frame.offset) })).reverse() : frames;
+}
+
+// Its pill let go of over the bar: it slides to its button, coming to its size, and fades into it.
+function cutlistDrawerPillDropKeyframes(pill: DOMRect, button: DOMRect): Keyframe[] {
+  const at = `translate(${button.left - pill.left}px, ${button.top - pill.top}px) scale(${button.width / pill.width}, ${button.height / pill.height})`;
+  return [
+    { offset: 0, transformOrigin: "0 0", transform: "translate(0px, 0px) scale(1, 1)", opacity: 1 },
+    { offset: 0.7, opacity: 1 },
+    { offset: 1, transformOrigin: "0 0", transform: at, opacity: 0 },
+  ];
 }
 
 // Whether the CutlistSideDrawer it's in is popped out — its content's header (CutlistDrawerHeader) slims down then.
@@ -3044,11 +3119,13 @@ function CutlistDrawerHeader({
           type="button"
           disabled={closeDisabled}
           onClick={onClose}
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border hover:brightness-95 disabled:opacity-60"
-          style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
+          // (Just its arrow, no circle round it.)
+          className="-mr-1.5 inline-flex h-8 w-8 shrink-0 items-center justify-center transition-opacity hover:opacity-60 disabled:opacity-60"
+          style={{ color: "var(--text-main)" }}
           title={closeTitle}
+          aria-label={closeTitle}
         >
-          <ChevronRight size={18} strokeWidth={1.75} />
+          <ChevronRight size={24} strokeWidth={1.75} />
         </button>
       </div>
       {toolbarHostRef ? <div ref={toolbarHostRef} className={floating ? "min-w-0" : "-mx-2 mt-1 min-w-0"} /> : null}
@@ -3060,8 +3137,8 @@ function CutlistDrawerHeader({
 // (data-drawer-grab — anywhere on it but its buttons and the editor's toolbar) away from the edge and it pops out under
 // the pointer, then goes wherever it's dragged (by its grab bar or its header), kept on the screen. Resized from its
 // bottom-right corner; shrunk to a pill (its title) with the bar's arrows (drag the pill about; a click opens it again);
-// back into the drawer with the bar's dock button, or by letting go of it at the right edge of the screen (an outline
-// shows where it'll go). Its content stays the same throughout (same elements — an editor keeps what's being typed).
+// back into the drawer with the bar's dock button, or by letting go of it (or its pill) at the right edge of the screen
+// (an outline shows where it'll go). Its content stays the same throughout (same elements — an editor keeps what's being typed).
 // Closed while out, it opens out again, where it was.
 function CutlistSideDrawer({
   open,
@@ -3078,6 +3155,8 @@ function CutlistSideDrawer({
   drawerId,
   lockPage,
   minWidth = CUTLIST_DRAWER_MIN_W,
+  dockedWidth = 440,
+  floatSize,
   children,
 }: {
   open: boolean;
@@ -3090,8 +3169,8 @@ function CutlistSideDrawer({
   // Put back into the side (its button, or let go at the right edge): the one there before makes way (only one in the
   // side at a time).
   onDock?: () => void;
-  // Its button(s) in the cutlist's floating bar (their data-cutlist-bar-button): let go of it, popped out, on one of
-  // them and it goes back into it — closed (onClose: saved).
+  // Its button(s) in the cutlist's floating bar (their data-cutlist-bar-button — the one showing): let go of it, popped
+  // out, anywhere on that bar and it goes back into its button — closed (onClose: saved).
   barButtonIds?: string[];
   // Several can be open at once: the one touched last is in front (zIndex), and a press anywhere on it says so
   // (onActivate). drawerId: on it as data-cutlist-drawer, to tell which one a press landed in.
@@ -3104,6 +3183,9 @@ function CutlistSideDrawer({
   lockPage?: boolean;
   // Its narrowest, popped out: the notes' formatting bar's room (CUTLIST_DRAWER_MIN_W), unless it has none.
   minWidth?: number;
+  // Its width in the side, and its size the first time it's popped out — a table's (Board Settings) wider than notes'.
+  dockedWidth?: number;
+  floatSize?: { w: number; h: number };
   // Which drawer, and whose — for remembering where they popped it out to (on every project).
   storageKey: string;
   isDarkMode: boolean;
@@ -3136,7 +3218,7 @@ function CutlistSideDrawer({
     return pending && drawerId && pending.key === drawerId && canFloat ? pending : null;
   });
   const [liveFloat, setLiveFloat] = useState<CutlistDrawerFloat | null>(() =>
-    mountDragOut ? cutlistDrawerDraggedOutAt(float, mountDragOut.x, mountDragOut.y) : null,
+    mountDragOut ? squeezeCutlistDrawerFloat(cutlistDrawerDraggedOutAt(float, mountDragOut.x, mountDragOut.y, floatSize)) : null,
   );
   const [showDockTarget, setShowDockTarget] = useState(false);
   const shown = canFloat ? (liveFloat ?? float) : null;
@@ -3156,6 +3238,7 @@ function CutlistSideDrawer({
     height: number;
     radius: string;
     barButtonsW: number | null;
+    dragged: boolean;
   } | null>(null);
   const morphAnimationRef = useRef<Animation | null>(null);
   // Its bar's dock and close (out: beside its arrows; shrunk: folded away to nothing) — folded away and back out with
@@ -3167,7 +3250,8 @@ function CutlistSideDrawer({
     barButtonsAnimationRef.current?.finish();
   };
   const [morphContent, setMorphContent] = useState<{ top: number; w: number; h: number } | null>(null);
-  const markMorphFrom = () => {
+  // (dragged: it's under the pointer meanwhile, so where it's going keeps moving.)
+  const markMorphFrom = (dragged = false) => {
     const el = asideRef.current;
     if (!el || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
     const box = el.getBoundingClientRect();
@@ -3178,6 +3262,7 @@ function CutlistSideDrawer({
       height: box.height,
       radius: window.getComputedStyle(el).borderRadius,
       barButtonsW: barButtonsRef.current ? barButtonsRef.current.getBoundingClientRect().width : null,
+      dragged,
     };
     morphFromRef.current = from;
     return from;
@@ -3186,18 +3271,24 @@ function CutlistSideDrawer({
     if (!float) return;
     const from = markMorphFrom();
     if (from) setMorphContent({ top: CUTLIST_DRAWER_PILL_H, w: from.width, h: from.height });
-    commitFloat({ ...float, minimized: true });
+    // (Pushed over as it was opened out: back to where its pill was.)
+    commitFloat(clampCutlistDrawerFloat({ ...float, ...float.pill, pill: undefined, minimized: true }, minWidth));
   };
   const expand = () => {
     if (!float) return;
     const next = clampCutlistDrawerFloat({ ...float, minimized: false }, minWidth);
+    if (next.x !== float.x || next.y !== float.y) next.pill = { x: float.x, y: float.y };
     // (Below its bar.)
     setMorphContent(markMorphFrom() ? { top: CUTLIST_DRAWER_PILL_H, w: next.w, h: next.h } : null);
     commitFloat(next);
   };
   const dock = () => {
-    markMorphFrom();
-    setMorphContent(null);
+    const from = markMorphFrom();
+    // (From its pill: its content at the side's full size from the start, not squeezed into the pill's as it opens out. The
+    // side's: under the top bar's 56px, a border on its left only.)
+    setMorphContent(
+      from && float?.minimized ? { top: 0, w: Math.min(dockedWidth, window.innerWidth) + 1, h: window.innerHeight - 56 } : null,
+    );
     commitFloat(null);
     onDock?.();
   };
@@ -3209,27 +3300,32 @@ function CutlistSideDrawer({
     // One still going is stopped where it is (that's where this one starts from).
     morphAnimationRef.current?.cancel();
     const to = el.getBoundingClientRect();
+    // (Dragged: how far off where it's going it starts, not the place itself — that follows the pointer.)
+    const place = (left: number, top: number): Keyframe =>
+      from.dragged ? { translate: `${left - to.left}px ${top - to.top}px` } : { left: `${left}px`, top: `${top}px` };
+    const timing = {
+      duration: from.dragged ? CUTLIST_DRAWER_OVER_BAR_MORPH_MS : CUTLIST_DRAWER_MORPH_MS,
+      easing: CUTLIST_DRAWER_MORPH_EASING,
+    };
     // (No max-width meanwhile: the pill's would cap the window's width from the start of its shrinking.)
     const animation = el.animate(
       [
         {
-          left: `${from.left}px`,
-          top: `${from.top}px`,
+          ...place(from.left, from.top),
           width: `${from.width}px`,
           height: `${from.height}px`,
           maxWidth: "none",
           borderRadius: from.radius,
         },
         {
-          left: `${to.left}px`,
-          top: `${to.top}px`,
+          ...place(to.left, to.top),
           width: `${to.width}px`,
           height: `${to.height}px`,
           maxWidth: "none",
           borderRadius: window.getComputedStyle(el).borderRadius,
         },
       ],
-      { duration: CUTLIST_DRAWER_MORPH_MS, easing: CUTLIST_DRAWER_MORPH_EASING },
+      timing,
     );
     morphAnimationRef.current = animation;
     // Its dock and close folding away (shrinking) or back out (opening), alongside.
@@ -3244,7 +3340,7 @@ function CutlistSideDrawer({
             { width: `${from.barButtonsW}px`, opacity: from.barButtonsW > 0.5 ? 1 : 0 },
             { width: `${toW}px`, opacity: toW > 0.5 ? 1 : 0 },
           ],
-          { duration: CUTLIST_DRAWER_MORPH_MS, easing: CUTLIST_DRAWER_MORPH_EASING },
+          timing,
         );
       }
     }
@@ -3259,8 +3355,8 @@ function CutlistSideDrawer({
     );
   });
 
-  // Dragged onto its button in the floating bar (barButtonIds): it's put away into it — sucked in (held there, faded,
-  // till it's gone), then closed. Where it was before that drag is still where it opens next time.
+  // Let go of over the floating bar its button's in (barButtonIds): it's put away into the button — its pill sliding in
+  // (held there, faded, till it's gone), then closed. Where it was before that drag is still where it opens next time.
   const putAwayAnimationRef = useRef<Animation | null>(null);
   // Put away (stowed): hidden from then till it's gone — not drawn again where it was by its pop-away on closing (an
   // animation started later wins over the put-away's, holding it hidden in the button). Opened again: shown.
@@ -3270,14 +3366,16 @@ function CutlistSideDrawer({
     setLastOpen(open);
     if (open) setStowed(false);
   }
+  // Its button, the pointer being anywhere on the bar it's in (or under it, down to the bottom of the screen).
   const findBarButton = (x: number, y: number): HTMLElement | null => {
     if (!barButtonIds?.length || !onClose) return null;
-    for (const button of Array.from(document.querySelectorAll<HTMLElement>("[data-cutlist-bar-button]"))) {
-      if (!barButtonIds.includes(button.dataset.cutlistBarButton ?? "")) continue;
-      const r = button.getBoundingClientRect();
-      if (r.width && x >= r.left - 6 && x <= r.right + 6 && y >= r.top - 6 && y <= r.bottom + 6) return button;
-    }
-    return null;
+    const button = Array.from(document.querySelectorAll<HTMLElement>("[data-cutlist-bar-button]")).find(
+      (el) => barButtonIds.includes(el.dataset.cutlistBarButton ?? "") && !el.closest("[inert]") && el.getBoundingClientRect().width > 0,
+    );
+    const bar = button?.closest<HTMLElement>('[role="toolbar"]');
+    if (!button || !bar) return null;
+    const r = bar.getBoundingClientRect();
+    return x >= r.left - 8 && x <= r.right + 8 && y >= r.top - 8 ? button : null;
   };
   const putAwayInto = (button: HTMLElement) => {
     const el = asideRef.current;
@@ -3300,12 +3398,12 @@ function CutlistSideDrawer({
     }
     finishMorph();
     putAwayAnimationRef.current?.cancel();
-    // Sucked into the button — faster and faster (under the floating bar, which is above it while its button's lit —
-    // globals.css).
-    const animation = el.animate(
-      cutlistDrawerSuctionKeyframes(el.getBoundingClientRect(), button.getBoundingClientRect(), window.getComputedStyle(el).opacity),
-      { duration: CUTLIST_DRAWER_SUCTION_MS, easing: "cubic-bezier(0.45, 0, 0.85, 0.4)", fill: "forwards" },
-    );
+    // (Its pill by now — onMove, below.)
+    const animation = el.animate(cutlistDrawerPillDropKeyframes(el.getBoundingClientRect(), button.getBoundingClientRect()), {
+      duration: CUTLIST_DRAWER_SUCTION_MS,
+      easing: "cubic-bezier(0.4, 0, 0.3, 1)",
+      fill: "forwards",
+    });
     putAwayAnimationRef.current = animation;
     animation.finished.then(done, () => undefined);
   };
@@ -3340,8 +3438,8 @@ function CutlistSideDrawer({
   }, [isFloating, minWidth]);
 
   // A drag of it: pulled out of the side (pull — out once it's pulled far enough), moved by its bar or header (move),
-  // or resized by its corner (resize). Moved, it stays where the pointer has it — off the screen too — and let go
-  // partly off it, it slides back into view. Let go: put where it is — or into the side at the screen's right edge, or
+  // or resized by its corner (resize). Moved, it stays where the pointer has it — off the sides of the screen too, but shorter
+  // at the bottom of it, not off it — and let go partly off it, it slides back into view. Let go: put where it is — or into the side at the screen's right edge, or
   // (over its floating bar button) put away into the button. moved: whether it's moved yet (no: let go, a click).
   const startDrag = (start: {
     x: number;
@@ -3355,8 +3453,10 @@ function CutlistSideDrawer({
     let { mode, base, grabX, grabY, moved } = start;
     let current: CutlistDrawerFloat | null = null;
     let docking = false;
-    // Its button lights up while it's dragged over it, and takes it in if it's let go there — but not straight back in,
-    // dragged out of it: only once it's been off it.
+    // On the bar, not yet off it since it was dragged out of it.
+    let stillOnBar = false;
+    // Its button lights up while it's dragged over the bar, and takes it in if it's let go there — but not straight back
+    // in, dragged out of it: only once it's been off the bar.
     let suctionArmed = !findBarButton(start.x, start.y);
     let dropTarget: HTMLElement | null = null;
     const setDropTarget = (next: HTMLElement | null) => {
@@ -3373,22 +3473,41 @@ function CutlistSideDrawer({
       if (mode === "pull") {
         if (Math.hypot(dx, dy) < CUTLIST_DRAWER_POP_OUT_PX) return;
         // Out it comes: a window under the pointer, held where it was grabbed.
-        const w = CUTLIST_DRAWER_FLOAT_W;
+        const w = cutlistDrawerFloatW(floatSize?.w);
         grabX = Math.min(grabX, w - 48);
         grabY = Math.min(grabY, 40);
-        base = { x: 0, y: 0, w, h: cutlistDrawerDefaultFloatH(), minimized: false };
+        base = { x: 0, y: 0, w, h: floatSize?.h ?? cutlistDrawerDefaultFloatH(), minimized: false };
         mode = "move";
       }
       if (mode === "move") {
-        current = { ...base, x: moveEvent.clientX - grabX, y: moveEvent.clientY - grabY };
+        // (Shorter near the bottom of the screen, to stay on it.)
+        const at = squeezeCutlistDrawerFloat({ ...base, x: moveEvent.clientX - grabX, y: moveEvent.clientY - grabY, pill: undefined });
+        current = at;
         const hit = findBarButton(moveEvent.clientX, moveEvent.clientY);
         if (!hit) suctionArmed = true;
-        // Over its button: the button lit (data-drop-target, globals.css) — let go there and it's sucked in (onUp).
-        setDropTarget(hit && suctionArmed ? hit : null);
-        docking = !hit && !base.minimized && moveEvent.clientX >= window.innerWidth - CUTLIST_DRAWER_DOCK_ZONE_PX;
+        stillOnBar = Boolean(hit) && !suctionArmed;
+        // Over the bar: its button lit (data-drop-target, globals.css), and shrunk to its pill under the pointer, over the
+        // bar — let go there and it slides into the button (onUp); taken off the bar, it opens out again.
+        const target = hit && suctionArmed ? hit : null;
+        if (!base.minimized && Boolean(target) !== Boolean(dropTarget)) {
+          const from = markMorphFrom(true);
+          setMorphContent(
+            from ? { top: CUTLIST_DRAWER_PILL_H, w: target ? from.width : at.w, h: target ? from.height : at.h } : null,
+          );
+        }
+        if (target && !base.minimized) {
+          current = {
+            ...at,
+            minimized: true,
+            x: moveEvent.clientX - Math.min(grabX, CUTLIST_DRAWER_OVER_BAR_GRAB_X),
+            y: moveEvent.clientY - CUTLIST_DRAWER_PILL_BOX_H / 2,
+          };
+        }
+        setDropTarget(target);
+        docking = !hit && moveEvent.clientX >= window.innerWidth - CUTLIST_DRAWER_DOCK_ZONE_PX;
         setShowDockTarget(docking);
       } else {
-        current = clampCutlistDrawerFloat({ ...base, w: base.w + dx, h: base.h + dy }, minWidth);
+        current = clampCutlistDrawerFloat({ ...base, w: base.w + dx, h: base.h + dy, fullH: undefined }, minWidth);
       }
       setLiveFloat(current);
     };
@@ -3411,6 +3530,8 @@ function CutlistSideDrawer({
           return;
         }
         button.removeAttribute("data-drop-target");
+        // (Not let go of — the drag cut short: open as it was.)
+        if (current) current = { ...(current as CutlistDrawerFloat), minimized: base.minimized };
       }
       setLiveFloat(null);
       if (!moved) {
@@ -3420,9 +3541,11 @@ function CutlistSideDrawer({
       }
       if (docking) dock();
       else if (current) {
-        const settled = clampCutlistDrawerFloat(current, minWidth);
-        // Let go partly off the screen: it slides into view (the glide — from where it is now).
-        if (settled.x !== current.x || settled.y !== current.y) markMorphFrom();
+        // (Dragged out of its button and let go of without leaving the bar: just opened, at its own height.)
+        const settled = clampCutlistDrawerFloat(stillOnBar ? { ...current, h: current.fullH ?? current.h } : current, minWidth);
+        // Let go partly off the screen, or squeezed shorter than it goes: it slides into view (the glide — from where it is
+        // now).
+        if (settled.x !== current.x || settled.y !== current.y || settled.h !== current.h) markMorphFrom();
         commitFloat(settled);
       }
     };
@@ -3462,7 +3585,7 @@ function CutlistSideDrawer({
     putAwayAnimationRef.current?.cancel();
     putAwayAnimationRef.current = null;
     setMorphContent(null);
-    const at = cutlistDrawerDraggedOutAt(float, x, y);
+    const at = cutlistDrawerDraggedOutAt(float, x, y, floatSize);
     if (released) {
       setLiveFloat(null);
       const settled = clampCutlistDrawerFloat(at, minWidth);
@@ -3471,8 +3594,8 @@ function CutlistSideDrawer({
       return;
     }
     if (from) emergeFromRef.current = from;
-    // Right under the pointer — partly off the screen, coming up out of the bar (into view once it's let go).
-    setLiveFloat(at);
+    // Right under the pointer, as much of it as there's room for, coming up out of the bar.
+    setLiveFloat(squeezeCutlistDrawerFloat(at));
     startDrag({ x, y, mode: "move", base: at, grabX: x - at.x, grabY: y - at.y, moved: true });
   };
   useEffect(() => {
@@ -3500,8 +3623,8 @@ function CutlistSideDrawer({
         // Where it'll go back into, letting go here.
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed bottom-0 right-0 top-[56px] z-[1449] w-[min(440px,100vw)] rounded-l-[22px] border-2 border-dashed"
-          style={{ borderColor: "var(--brand)", backgroundColor: "color-mix(in srgb, var(--brand) 8%, transparent)" }}
+          className="pointer-events-none fixed bottom-0 right-0 top-[56px] z-[1449] rounded-l-[22px] border-2 border-dashed"
+          style={{ width: `min(${dockedWidth}px, 100vw)`, borderColor: "var(--brand)", backgroundColor: "color-mix(in srgb, var(--brand) 8%, transparent)" }}
         />
       ) : null}
       <aside
@@ -3517,7 +3640,7 @@ function CutlistSideDrawer({
         className={
           shown
             ? `fixed z-[1450] flex flex-col overflow-hidden ${open ? "glass-panel-pop" : stowed ? "" : "floating-bar-slot-pop"}`
-            : `cutlist-drawer-docked fixed bottom-0 right-0 top-[56px] z-[1450] flex w-[min(440px,100vw)] flex-col overflow-hidden overscroll-contain transition-transform duration-[260ms] ease-[cubic-bezier(0.32,0.72,0,1)] starting:translate-x-full motion-reduce:transition-none max-sm:top-0 max-sm:rounded-none! max-sm:border-0! max-sm:pt-[env(safe-area-inset-top)] ${
+            : `cutlist-drawer-docked fixed bottom-0 right-0 top-[56px] z-[1450] flex flex-col overflow-hidden overscroll-contain transition-transform duration-[260ms] ease-[cubic-bezier(0.32,0.72,0,1)] starting:translate-x-full motion-reduce:transition-none max-sm:top-0 max-sm:rounded-none! max-sm:border-0! max-sm:pt-[env(safe-area-inset-top)] ${
                 open ? "translate-x-0" : "translate-x-full"
               } ${canFloat ? "[&_[data-drawer-grab]]:cursor-grab" : ""}`
         }
@@ -3539,6 +3662,7 @@ function CutlistSideDrawer({
             : {
                 ...glassStyle,
                 zIndex,
+                width: `min(${dockedWidth}px, 100vw)`,
                 visibility: stowed ? "hidden" : undefined,
                 borderWidth: "1px 0 1px 1px",
                 borderRadius: "22px 0 0 22px",
@@ -3622,7 +3746,7 @@ function CutlistSideDrawer({
         <div
           className="flex min-h-0 flex-1 flex-col"
           style={
-            shown && morphContent
+            morphContent
               ? {
                   position: "absolute",
                   left: 0,
@@ -4057,6 +4181,39 @@ function doorHingeNumber(value: unknown): number | null {
   return /^\d*\.?\d+$/.test(worked) ? Number.parseFloat(worked) : null;
 }
 
+// A row of doors' Height box in a cabinet's Drawing: the doors' real height — its row's less the gap at its top, which the
+// row keeps in it — and what's typed, theirs (the gap put back on for the row). What's being typed is its own until it's
+// left ("140.", "280/2"), a sum put in as its answer then (the page's workOut).
+function DoorRealHeightInput({
+  stored,
+  topGap,
+  onStored,
+  placeholder,
+  ...box
+}: { stored: string; topGap: number; onStored: (value: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "onBlur">) {
+  const [typing, setTyping] = useState<string | null>(null);
+  const tenths = (value: number) => String(Math.round(value * 10) / 10);
+  const real = (value: unknown) => {
+    const text = String(value ?? "").trim();
+    return /^\d*\.?\d+$/.test(text) ? tenths(Math.max(0, Number.parseFloat(text) - topGap)) : text;
+  };
+  return (
+    <input
+      {...box}
+      inputMode="decimal"
+      placeholder={placeholder === undefined ? undefined : real(placeholder)}
+      value={typing ?? real(stored)}
+      onChange={(event) => {
+        const text = dimensionMathText(event.target.value);
+        setTyping(text);
+        if (!text) onStored("");
+        else if (/^\d*\.?\d+\.?$/.test(text) && Number.parseFloat(text) > 0) onStored(tenths(Number.parseFloat(text) + topGap));
+      }}
+      onBlur={() => setTyping(null)}
+    />
+  );
+}
+
 // As far along the door as a hinge can go: its height, or its width when it's hinged along the top (those two lists are
 // measured from the left and right). A door in a bank is its height less the gap at its top, or the tallest (widest) one
 // set by hand. null until that size is known: nothing to measure a hinge against yet, so any is fine until it is.
@@ -4126,7 +4283,6 @@ function productionFormWithNews(here: ProductionFormState, seen: ProductionFormS
 }
 
 type TypedSave = "cabinetry" | "gaps" | "notes" | "productionNotes" | "designNotes" | "remedials";
-const TYPED_SAVE_AFTER_MS = 400;
 
 function makeQuoteTemplateId(prefix: string) {
   return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
@@ -6415,9 +6571,9 @@ function drillingOptionsForShelfQuantity(qty: unknown): readonly ("No" | "Even S
 // buildCabinetryDerivedPieces (Base gets 2 Rails, Wall always keeps a full Top, and
 // cabinetryFullTop can override a Base row back to a full Top). Collapses any raw/legacy value to
 // a known one, "" when unset/unrecognized.
-function normalizeCabinetryKindValue(raw: unknown): "base" | "wall" | "" {
+function normalizeCabinetryKindValue(raw: unknown): "base" | "wall" | "tall" | "" {
   const v = String(raw ?? "").trim().toLowerCase();
-  return v === "base" || v === "wall" ? v : "";
+  return v === "base" || v === "wall" || v === "tall" ? v : "";
 }
 
 function normalizeCabinetryClashBottomValue(raw: unknown): boolean {
@@ -6439,7 +6595,7 @@ function normalizeCabinetryClashBottomOption(raw: unknown): string {
 // only the dropdown's own onChange sets or clears it) until they manually clear it themselves.
 function cabinetryKindChangePatch(
   row: { cabinetryClashBottomManual?: boolean },
-  next: "base" | "wall",
+  next: "base" | "wall" | "tall",
 ): Partial<CutlistRow> {
   if (next === "wall") {
     return { cabinetryKind: next, cabinetryClashBottom: "Bottom" };
@@ -6636,6 +6792,8 @@ function normalizeDrawerPushToOpen(raw: unknown): string[] | undefined {
   }
   return out.length ? out : undefined;
 }
+// ...and its drawers in an order of their own (CutlistRow.drawerOrder): their keys the same way, each once.
+const normalizeDrawerOrder = normalizeDrawerPushToOpen;
 function normalizeDrawerWeights(raw: unknown): Record<string, string> | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const out: Record<string, string> = {};
@@ -6767,8 +6925,9 @@ function DrawerHeightDropdown({
     const r = buttonRef.current.getBoundingClientRect();
     setMenuRect({ left: r.left, top: r.bottom + 2, width: r.width });
   };
-  // Opens above instead when there's no room for it below (lib/use-keep-menu-in-view.ts).
-  useKeepMenuInView(open && Boolean(menuRect), menuRef, buttonRef);
+  // Opens above instead when there's no room for it below (lib/use-keep-menu-in-view.ts) — and stays on that side till
+  // it's closed, however its row changes as drawers are added or taken away.
+  useKeepMenuInView(open && Boolean(menuRect), menuRef, buttonRef, 2, { lockSide: true });
 
   useEffect(() => {
     if (!open) return;
@@ -7016,7 +7175,8 @@ function GrainDimensionToggle({ options, value, disabled, onChange, size = "defa
 }
 
 type CabinetryKindToggleProps = {
-  value: "base" | "wall" | undefined;
+  // (A custom cabinet's and a sub part's — base or wall; tall shown as Base.)
+  value: "base" | "wall" | "tall" | undefined;
   disabled?: boolean;
   onChange: (value: "base" | "wall") => void;
   size?: "default" | "compact";
@@ -7057,6 +7217,51 @@ function CabinetryKindToggle({ value, disabled, onChange, size = "default" }: Ca
         Wall
       </span>
     </button>
+  );
+}
+
+// The Base / Wall / Tall switch a cabinet's Drawing has (its rows' and its toolbar's) — each a click target of its own.
+function CabinetryKindTripleToggle({
+  value,
+  disabled,
+  onChange,
+  size = "default",
+}: {
+  value: "base" | "wall" | "tall";
+  disabled?: boolean;
+  onChange: (value: "base" | "wall" | "tall") => void;
+  size?: "default" | "compact";
+}) {
+  const kinds = ["base", "wall", "tall"] as const;
+  const activeIndex = Math.max(0, kinds.indexOf(value));
+  return (
+    <span
+      className={`relative inline-flex ${size === "compact" ? "h-6" : "h-8"} items-stretch overflow-hidden rounded-full border ${disabled ? "opacity-60" : ""}`}
+      style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)" }}
+    >
+      <span
+        aria-hidden="true"
+        className="absolute inset-y-0 rounded-full"
+        style={{
+          left: `${(activeIndex * 100) / 3}%`,
+          width: `${100 / 3}%`,
+          backgroundImage: "var(--brand-gradient)",
+          transition: "left 180ms cubic-bezier(0.34, 1.56, 0.64, 1)",
+        }}
+      />
+      {kinds.map((kind, index) => (
+        <button
+          key={kind}
+          type="button"
+          disabled={disabled}
+          onClick={() => kind !== value && onChange(kind)}
+          className="relative z-[1] flex min-w-[36px] flex-1 items-center justify-center whitespace-nowrap px-2 text-[11px] font-semibold"
+          style={{ color: activeIndex === index ? "#ffffff" : "var(--text-main)" }}
+        >
+          {kind === "base" ? "Base" : kind === "wall" ? "Wall" : "Tall"}
+        </button>
+      ))}
+    </span>
   );
 }
 
@@ -8442,6 +8647,11 @@ function serializeCutlistRowsForStorage(
       ...(normalizeDrawerDepths(row.drawerDepths) ? { DrawerDepths: normalizeDrawerDepths(row.drawerDepths) } : {}),
       ...(normalizeDrawerWeights(row.drawerWeights) ? { DrawerWeights: normalizeDrawerWeights(row.drawerWeights) } : {}),
       ...(normalizeDrawerPushToOpen(row.drawerPushToOpen) ? { DrawerPushToOpen: normalizeDrawerPushToOpen(row.drawerPushToOpen) } : {}),
+      ...(normalizeDrawerOrder(row.drawerOrder) ? { DrawerOrder: normalizeDrawerOrder(row.drawerOrder) } : {}),
+      ...(row.existingHardware === true ? { ExistingHardware: true } : {}),
+      // Its place in its cabinet's Drawing, and a cabinet's gaps changed there (lib/cabinet-drawing.ts).
+      ...(normalizeCabinetPlace(row.cabinetPlace) ? { CabinetPlace: normalizeCabinetPlace(row.cabinetPlace) } : {}),
+      ...(normalizeCabinetGaps(row.cabinetGaps) ? { CabinetGaps: normalizeCabinetGaps(row.cabinetGaps) } : {}),
       // A Custom part type's piece: its shape (lib/cutlist-shape.ts — its points as {x, y}, Firestore holding no arrays of
       // arrays).
       ...(row.shape ? { Shape: cutlistShapeForStorage(row.shape) } : {}),
@@ -8457,6 +8667,7 @@ function serializeCutlistRowsForStorage(
         cabinetryClashBottom: isCabinetry ? normalizeCabinetryClashBottomOption(row.cabinetryClashBottom) : "",
         cabinetryClashBottomManual: isCabinetry ? normalizeCabinetryClashBottomValue(row.cabinetryClashBottomManual) : false,
         cabinetryFullTop: isCabinetry ? normalizeCabinetryClashBottomValue(row.cabinetryFullTop) : false,
+        cabinetryFullTopByTall: isCabinetry ? normalizeCabinetryClashBottomValue(row.cabinetryFullTopByTall) : false,
         hingesUp: normalizeDoorHingeValues(row.hingesUp),
         hingesDown: normalizeDoorHingeValues(row.hingesDown),
         hingeSide: normalizeHingeSideValue(row.hingeSide),
@@ -8507,6 +8718,10 @@ function serializeCutlistRowsSnapshot(rows: CutlistRow[]) {
       drawerDepths: normalizeDrawerDepths(row.drawerDepths) ?? null,
       drawerWeights: normalizeDrawerWeights(row.drawerWeights) ?? null,
       drawerPushToOpen: normalizeDrawerPushToOpen(row.drawerPushToOpen) ?? null,
+      drawerOrder: normalizeDrawerOrder(row.drawerOrder) ?? null,
+      existingHardware: row.existingHardware === true,
+      cabinetPlace: normalizeCabinetPlace(row.cabinetPlace) ?? null,
+      cabinetGaps: normalizeCabinetGaps(row.cabinetGaps) ?? null,
       shape: row.shape ? cutlistShapeForStorage(row.shape) : null,
       quantity: String(row.quantity ?? ""),
       clashing: String(row.clashing ?? ""),
@@ -8520,6 +8735,7 @@ function serializeCutlistRowsSnapshot(rows: CutlistRow[]) {
         cabinetryClashBottom: normalizeCabinetryClashBottomOption(row.cabinetryClashBottom),
         cabinetryClashBottomManual: Boolean(row.cabinetryClashBottomManual),
         cabinetryFullTop: Boolean(row.cabinetryFullTop),
+        cabinetryFullTopByTall: Boolean(row.cabinetryFullTopByTall),
         hingesUp: normalizeDoorHingeValues(row.hingesUp),
         hingesDown: normalizeDoorHingeValues(row.hingesDown),
         hingeSide: normalizeHingeSideValue(row.hingeSide),
@@ -8767,32 +8983,21 @@ export default function ProjectDetailsPage() {
   const [isDeletingProjectImage, setIsDeletingProjectImage] = useState(false);
   const projectRef = useRef<Project | null>(null);
   const clientDetailsSeenRef = useRef<{ customer: string; clientPhone: string; clientEmail: string; clientAddress: string } | null>(null);
-  // What's being typed in a project's details is saved a moment after the typing stops (and as the page goes away): a
-  // reload never loses it.
-  const typedSaveTimersRef = useRef(new Map<TypedSave, number>());
+  // What's being typed in a project's details is saved as its box is left (each box's own leaving does it) — not while
+  // it's typed. Until then it's waiting here, and saved as the page is hidden or goes away (or another project's
+  // opened): a reload never loses it.
+  const typedSaveTimersRef = useRef(new Set<TypedSave>());
   const typedSaversRef = useRef<Partial<Record<TypedSave, () => void>>>({});
   const saveTypedSoon = (what: TypedSave) => {
-    const timers = typedSaveTimersRef.current;
-    const waiting = timers.get(what);
-    if (waiting !== undefined) window.clearTimeout(waiting);
-    timers.set(
-      what,
-      window.setTimeout(() => {
-        timers.delete(what);
-        typedSaversRef.current[what]?.();
-      }, TYPED_SAVE_AFTER_MS),
-    );
+    typedSaveTimersRef.current.add(what);
   };
   const cancelTypedSave = (what: TypedSave) => {
-    const waiting = typedSaveTimersRef.current.get(what);
-    if (waiting !== undefined) window.clearTimeout(waiting);
     typedSaveTimersRef.current.delete(what);
   };
   const flushTypedSavesRef = useRef(() => {
-    const timers = typedSaveTimersRef.current;
-    for (const [what, waiting] of Array.from(timers)) {
-      window.clearTimeout(waiting);
-      timers.delete(what);
+    const waiting = typedSaveTimersRef.current;
+    for (const what of Array.from(waiting)) {
+      waiting.delete(what);
       typedSaversRef.current[what]?.();
     }
   });
@@ -9605,25 +9810,21 @@ export default function ProjectDetailsPage() {
   // stale entries left behind after a row is submitted/removed are harmless
   // since draft ids are never reused.
   const [subPartDraftRowIds, setSubPartDraftRowIds] = useState<Set<string>>(new Set());
+  // A cabinet's sub parts in the Cutlist Entry: bubbles under it, as in its Drawing — these ones' rows open under them.
+  const [openCabinetSubRowIds, setOpenCabinetSubRowIds] = useState<Set<string>>(new Set());
+  const openCabinetSubRows = (ids: string[]) =>
+    setOpenCabinetSubRowIds((prev) => (ids.every((id) => prev.has(id)) ? prev : new Set([...Array.from(prev), ...ids])));
   const [subPartTypePickerMainRowId, setSubPartTypePickerMainRowId] = useState("");
   const [subPartTypePickerOrigin, setSubPartTypePickerOrigin] = useState<GlassModalOrigin>(null);
   const subPartTypePickerPanelRef = useRef<HTMLDivElement | null>(null);
   const subPartTypePickerModalOriginElRef = useRef<HTMLElement | null>(null);
   // Kept clear of the on-screen keyboard (it can open with the keyboard already up from a field in
-  // the row). Called before its pop-in hook so that measures it where it'll actually sit. preferredTop
-  // matches the picker's own render (anchor.top - its 6px padding, level with the "+" button).
+  // the row). preferredTop matches the picker's own render (anchor.top - its 6px padding, level with the "+" button).
   useKeepAnchoredPopoverAboveKeyboard(
     subPartTypePickerPanelRef,
     subPartTypePickerMainRowId && subPartTypePickerOrigin
       ? { preferredTop: subPartTypePickerOrigin.top - 6, anchorTop: subPartTypePickerOrigin.top, gap: 4 }
       : null,
-  );
-  const shouldRenderSubPartTypePickerModal = useGlassModalPopOrigin(
-    Boolean(subPartTypePickerMainRowId),
-    subPartTypePickerOrigin,
-    subPartTypePickerPanelRef,
-    { duration: 220 },
-    subPartTypePickerModalOriginElRef,
   );
   // "Doors or Drawers?" picker shown when a door-category quick-add pill is
   // clicked. Both choices ask for a front count and create ONE row with that
@@ -10269,6 +10470,8 @@ export default function ProjectDetailsPage() {
   >({});
   // The production cutlist's Cabinetry drawer (renderCutlistCabinetryDrawer): open or not.
   const [isCutlistCabinetryOpen, setIsCutlistCabinetryOpen] = useState(false);
+  // ...and its Board Settings drawer (renderCutlistBoardsDrawer).
+  const [isCutlistBoardsOpen, setIsCutlistBoardsOpen] = useState(false);
   const [isProductionPrintModalOpen, setIsProductionPrintModalOpen] = useState(false);
   const [printModalOrigin, setPrintModalOrigin] = useState<GlassModalOrigin>(null);
   const printModalPanelRef = useRef<HTMLDivElement | null>(null);
@@ -10402,38 +10605,13 @@ export default function ProjectDetailsPage() {
   const [initialCutlistMobileView, setInitialCutlistMobileView] = useState<"entry" | "list">("entry");
   const [isCutlistMobileRoomsOpen, setIsCutlistMobileRoomsOpen] = useState(false);
   const [initialCutlistRows, setInitialCutlistRows] = useState<CutlistRow[]>([]);
-  // Close-summary popups — see saveAndBackFromInitialMeasure/onSaveAndBackFromCutlist. Shown
-  // non-blocking, on top of the nav change that already happens immediately (not gating it), same
-  // as every other "Save & Back" flow in this file.
-  const [showInitialMeasureCloseSummary, setShowInitialMeasureCloseSummary] = useState(false);
-  const [showProductionCutlistCloseSummary, setShowProductionCutlistCloseSummary] = useState(false);
-  // Makes the Initial Measure close-summary popup shrink INTO the sidebar's own "Initial Measure"
-  // tab button when closed (via useGlassModalShrinkOnClose — see its own comment for why there's
-  // no matching grow-in on open: this popup appears as a side effect of Save & Back, not a button
-  // click, so it should just already be open). initialMeasureCloseSummaryOrigin is set fresh at
-  // the moment of closing (see the modal's own onClose below), not captured once back when it
-  // opened — the tab button's position can shift while the popup is sitting open (e.g. the page
-  // scrolls), and animating toward a stale rect would visibly miss it.
-  const [initialMeasureCloseSummaryOrigin, setInitialMeasureCloseSummaryOrigin] = useState<GlassModalOrigin>(null);
+  // The sidebar's Initial Measure and Cutlist tab buttons.
   const initialMeasureTabButtonRef = useRef<HTMLButtonElement | null>(null);
-  // Same treatment for the Production Cutlist close-summary popup, shrinking into the Production
-  // sidebar's own "Cutlist" tab button — see the comment above for why origin is re-measured fresh
-  // at close time rather than captured once.
-  const [productionCutlistCloseSummaryOrigin, setProductionCutlistCloseSummaryOrigin] = useState<GlassModalOrigin>(null);
   const cutlistTabButtonRef = useRef<HTMLButtonElement | null>(null);
-  // "+N this session" tracking — a ref (not state) holding the per-partType counts as they stood
-  // at the FIRST close of this cutlist this page-visit, so later closes can diff against a stable
-  // baseline instead of "since the last close." Null until the first close. The state alongside
-  // each ref is what's actually handed to the modal as a prop (null on that first close itself, so
-  // it shows plain totals with no delta yet; the captured snapshot on every close after that).
-  const initialMeasureSessionBaselineRef = useRef<Record<string, number> | null>(null);
-  const [initialMeasureSummaryBaseline, setInitialMeasureSummaryBaseline] = useState<Record<string, number> | null>(null);
-  const productionSessionBaselineRef = useRef<Record<string, number> | null>(null);
-  const [productionSummaryBaseline, setProductionSummaryBaseline] = useState<Record<string, number> | null>(null);
   // A full, field-by-field snapshot (serializeCutlistRowsSnapshot — the same comparison already used
   // to detect real Firestore-vs-local changes elsewhere) taken the moment each cutlist tab becomes
   // active, so Save & Back can tell whether anything ACTUALLY changed before popping open the close
-  // summary — unlike initialMeasure/productionSessionBaselineRef just above (per-partType COUNTS
+  // summary (no longer shown) — unlike per-partType COUNTS
   // only, captured at first SAVE rather than on entry, kept purely for that summary's own "+N this
   // session" delta display), this exists only to gate whether the summary shows at all, and needs to
   // catch in-place edits (a dimension/board/name change with the same row count) too, not just
@@ -10585,6 +10763,57 @@ export default function ProjectDetailsPage() {
     else delete next[key];
     void saveCncInfoOff(next);
   };
+  // Production › Hardware: an item's ID numbers switched off on one line of the order (an item with more than one, like a
+  // left and a right clip — right-click its line), so its copy button and the Copy for cart leave them out. By line
+  // ("hinge:<its id>", "other:<its id>", "drawer:<its group>"), its codes. Saved with the project
+  // (projectSettings.orderCodesOff); while a change is being saved, it's shown straight away (orderCodesOffPending).
+  const orderCodesOffSaved = useMemo<Record<string, string[]>>(() => {
+    const raw = ((project?.projectSettings ?? {}) as Record<string, unknown>).orderCodesOff;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+    const out: Record<string, string[]> = {};
+    for (const [lineKey, codes] of Object.entries(raw as Record<string, unknown>)) {
+      const kept = Array.isArray(codes) ? codes.map((code) => String(code ?? "").trim()).filter(Boolean) : [];
+      if (lineKey && kept.length) out[lineKey] = Array.from(new Set(kept));
+    }
+    return out;
+  }, [project?.projectSettings]);
+  const [orderCodesOffPending, setOrderCodesOffPending] = useState<Record<string, string[]> | null>(null);
+  const orderCodesOffSaveSeqRef = useRef(0);
+  const orderCodesOff = orderCodesOffPending ?? orderCodesOffSaved;
+  const toggleOrderCode = async (lineKey: string, code: string) => {
+    if (!project || !lineKey || !code) return;
+    const now = orderCodesOff[lineKey] ?? [];
+    const nextCodes = now.includes(code) ? now.filter((entry) => entry !== code) : [...now, code];
+    const next = { ...orderCodesOff };
+    if (nextCodes.length) next[lineKey] = nextCodes;
+    else delete next[lineKey];
+    const seq = ++orderCodesOffSaveSeqRef.current;
+    setOrderCodesOffPending(next);
+    const currentSettings = (project.projectSettings ?? {}) as Record<string, unknown>;
+    const nextSettings: Record<string, unknown> = { ...currentSettings, orderCodesOff: next };
+    const ok = await updateProjectPatch(project, { projectSettings: nextSettings, projectSettingsJson: JSON.stringify(nextSettings) });
+    if (ok) settleProjectSettings(currentSettings, nextSettings);
+    // (Only the latest change lets go of what's shown — an earlier one finishing doesn't undo a later one on screen.)
+    if (seq === orderCodesOffSaveSeqRef.current) setOrderCodesOffPending(null);
+  };
+  // A line's item's codes (Company Settings › Hardware), each with its name and whether it's on for that line.
+  const orderLineCodes = (lineKey: string, raw: string) =>
+    parseItemCodes(raw).map((item) => ({ ...item, on: !(orderCodesOff[lineKey] ?? []).includes(item.code) }));
+  // Production › Hardware: the line right-clicked — its menu, where it was clicked (its key: "drawer:…", "hinges:…",
+  // "other:…", "misc:…", "board:…", "tape:…" or "mtape:…").
+  const [orderRowMenu, setOrderRowMenu] = useState<{ x: number; y: number; key: string } | null>(null);
+  // Its Select: ticks on the lines, to copy or take off several at once (its bar at the bottom) — those ticked, and its
+  // Delete tapped once (Confirm next) for these (their keys joined).
+  const [isOrderSelectMode, setIsOrderSelectMode] = useState(false);
+  const [selectedOrderLineKeys, setSelectedOrderLineKeys] = useState<string[]>([]);
+  const [orderBulkDeleteArmedFor, setOrderBulkDeleteArmedFor] = useState("");
+  // What was just copied there (its note at the bottom, a moment).
+  const [orderCopiedNote, setOrderCopiedNote] = useState("");
+  const orderCopiedTimerRef = useRef(0);
+  // What a box on it held as it was clicked into — left, it's saved only if that's changed (Misc's Item and Notes).
+  const orderFieldStartRef = useRef<string | null>(null);
+  // Add hinge / Add other item's list (OrderAddItemMenu): which, and where its add line is across the screen.
+  const [orderAddMenu, setOrderAddMenu] = useState<{ kind: OrderLineKind; left: number; width: number } | null>(null);
   const [nestingSearch, setNestingSearch] = useState("");
   // Still used by the embedded (non-fullscreen) Production-tab Nesting preview's own Sheets/
   // Visibility tab switcher — the FULLSCREEN view below has its own separate
@@ -10672,6 +10901,8 @@ export default function ProjectDetailsPage() {
   const [cutlistRowMenu, setCutlistRowMenu] = useState<{ x: number; y: number; rowId: string } | null>(null);
   // A Cutlist Entry row right-clicked: its menu — Duplicate, Move, Clear and more.
   const [entryRowMenu, setEntryRowMenu] = useState<{ x: number; y: number; draftId: string } | null>(null);
+  // A cabinet's row's bubble right-clicked (under it in the Cutlist Entry, or in its Drawing): its menu.
+  const [cabinetBubbleMenu, setCabinetBubbleMenu] = useState<{ x: number; y: number; rowId: string; inDrawing: boolean } | null>(null);
   // ...and Initial Measure's: a List row's menu and an Entry row's, as Production's.
   const [initialRowMenu, setInitialRowMenu] = useState<{ x: number; y: number; rowId: string } | null>(null);
   const [initialEntryRowMenu, setInitialEntryRowMenu] = useState<{ x: number; y: number; draftId: string } | null>(null);
@@ -10809,6 +11040,12 @@ export default function ProjectDetailsPage() {
   const [isApplyingBoardChange, setIsApplyingBoardChange] = useState(false);
   const boardChangePromptPanelRef = useRef<HTMLDivElement | null>(null);
   const shouldRenderBoardChangePrompt = useGlassModalPopOrigin(isBoardChangePromptOpen, null, boardChangePromptPanelRef);
+  // A cutlist part being put on another sheet (putOnOtherSheet): the latest render's, the new board in it — as undoLatestRef —
+  // and what it gives back puts the part back; the List part whose new size was turned down, with that size in it; and the
+  // Entry's parts that'd fit a smaller sheet as they were last left, each with the box that says so (cutlistSmallerSheets).
+  const ontoOtherSheetRef = useRef<((rowId: string, other: OtherSheetBoard) => (() => void) | undefined) | null>(null);
+  const [smallerSheetBoxes, setSmallerSheetBoxes] = useState<Record<string, string>>({});
+  const listRowTurnedDownRef = useRef<CutlistRow | null>(null);
   const [isApplyingCutlistImport, setIsApplyingCutlistImport] = useState(false);
   const [cutlistImportOrigin, setCutlistImportOrigin] = useState<GlassModalOrigin>(null);
   const cutlistImportPanelRef = useRef<HTMLDivElement | null>(null);
@@ -10824,30 +11061,9 @@ export default function ProjectDetailsPage() {
   const [cutlistDraftRows, setCutlistDraftRows] = useState<CutlistDraftRow[]>([]);
   const [cutlistDraftInitialized, setCutlistDraftInitialized] = useState(false);
   const [cutlistCellWarnings, setCutlistCellWarnings] = useState<Record<string, Record<string, string>>>({});
-  type CutlistBubblePlacement = "above" | "below" | "left" | "right";
-  type CutlistBubbleAnchor = { left: number; top: number; right: number; bottom: number; centerX: number; centerY: number };
-  type CutlistFieldBubble = {
-    id: string;
-    // One bubble a row: its row's key, and the fields it's about (each "rowKey::field", lit red while it's up) with what
-    // each one's warning says (same order).
-    key: string;
-    fieldKeys: string[];
-    messages: string[];
-    // The real cell rect when it was last placed — rendering derives its exact CSS position from this plus `placement`
-    // (cutlistBubbleWrapperStyle); from there it's moved with its cell.
-    anchor: CutlistBubbleAnchor;
-    tailOffset: number;
-    placement: CutlistBubblePlacement;
-    removing: boolean;
-  };
-  const [cutlistFieldBubbles, setCutlistFieldBubbles] = useState<CutlistFieldBubble[]>([]);
-  const cutlistFieldBubblesRef = useRef<CutlistFieldBubble[]>([]);
-  const cutlistFieldBubbleRectsRef = useRef<Record<string, { left: number; top: number; right: number; bottom: number }>>({});
-  const cutlistFieldBubbleElRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const cutlistBubblePlacementMemoryRef = useRef<Record<string, CutlistBubblePlacement>>({});
   const cutlistWarnCellElRefs = useRef<Record<string, HTMLElement | null>>({});
-  const cutlistFieldBubbleTimersRef = useRef<Record<string, number>>({});
-  const [cutlistFlashingCells, setCutlistFlashingCells] = useState<Record<string, boolean>>({});
+  // The boxes lit red for a moment ("rowKey::field"), and what each one's warning says.
+  const [cutlistFlashingCells, setCutlistFlashingCells] = useState<Record<string, string>>({});
   const cutlistFlashTimersRef = useRef<Record<string, number>>({});
   const [cutlistActivityFeed, setCutlistActivityFeed] = useState<CutlistActivityEntry[]>([]);
   const [cutlistActivityEnteringIds, setCutlistActivityEnteringIds] = useState<Record<number, boolean>>({});
@@ -11286,16 +11502,17 @@ export default function ProjectDetailsPage() {
       resizeObserver?.disconnect();
     };
   }, [productionCutlistScrollEl]);
-  const wantProductionCutlistBar = !isProductionCutlistBarInTheWay;
+  // The cutlist list's Select (bulk edit — renderCutlistBulkTools): picking rows on, and the ones picked. Its tools are in
+  // the bar, so it's up while it's on, wherever the screen's scrolled to.
+  const [isCutlistSelectMode, setIsCutlistSelectMode] = useState(false);
+  const [selectedCutlistRowIds, setSelectedCutlistRowIds] = useState<string[]>([]);
+  const wantProductionCutlistBar = isCutlistSelectMode || !isProductionCutlistBarInTheWay;
   const [productionCutlistBarShown, setProductionCutlistBarShown] = useState(wantProductionCutlistBar);
   const [productionCutlistBarLeaving, setProductionCutlistBarLeaving] = useState(false);
   // The Production Cutlist's Needs-attention bubble (renderCutlistAttentionBubble): its list of parts open, and the part
   // it last took you to (its row outlined a moment).
   const [isCutlistAttentionOpen, setIsCutlistAttentionOpen] = useState(false);
   const [cutlistAttentionFocusRowId, setCutlistAttentionFocusRowId] = useState("");
-  // The cutlist list's Select (bulk edit — renderCutlistBulkBar): picking rows on, and the ones picked.
-  const [isCutlistSelectMode, setIsCutlistSelectMode] = useState(false);
-  const [selectedCutlistRowIds, setSelectedCutlistRowIds] = useState<string[]>([]);
   // Its Delete tapped once (Confirm next) — for these picked rows (their ids joined): picking others disarms it.
   const [cutlistBulkDeleteArmedFor, setCutlistBulkDeleteArmedFor] = useState("");
   // The part opened from a label's QR code (scannedPartPortal) once closed — not shown again for the same link.
@@ -11805,6 +12022,13 @@ export default function ProjectDetailsPage() {
   }
   const salesReadOnly = salesAccess.view && !salesAccess.edit;
   const productionReadOnly = productionAccess.view && !productionAccess.edit;
+  // Add Room (rooms are kept with the project's Design data): Design edit access, or the projects.add.room permission
+  // (Company Settings › Roles). In the Design tab either will do; in Production they need Production edit access as well.
+  const hasAddRoomPermission =
+    effectiveRole === "owner" || effectiveRole === "admin" || hasPermissionKey(effectivePermissions, "projects.add.room");
+  const canAddRoomInDesign =
+    salesAccess.edit || (hasAddRoomPermission && salesAccess.view && isUserVerified && !isProjectArchived(project));
+  const canAddRoomInProduction = productionAccess.edit && (salesAccess.edit || hasAddRoomPermission);
   const canEditStatus = generalAccess.edit;
   // An archived project (filed away by hand, or automatically once finished — see Company Settings'
   // archive delay) still opens from the Archive or a link; a yellow note says so, with Restore for
@@ -12446,11 +12670,16 @@ export default function ProjectDetailsPage() {
             cabinetryClashBottom: normalizeCabinetryClashBottomOption(item.cabinetryClashBottom ?? item.CabinetryClashBottom),
             cabinetryClashBottomManual: normalizeCabinetryClashBottomValue(item.cabinetryClashBottomManual ?? item.CabinetryClashBottomManual),
             cabinetryFullTop: normalizeCabinetryClashBottomValue(item.cabinetryFullTop ?? item.CabinetryFullTop),
+            cabinetryFullTopByTall: normalizeCabinetryClashBottomValue(item.cabinetryFullTopByTall),
             hingesUp: normalizeDoorHingeValues(item.hingesUp ?? item.HingesUp ?? item.hingeUp ?? item.HingeUp),
             hingesDown: normalizeDoorHingeValues(item.hingesDown ?? item.HingesDown ?? item.hingeDown ?? item.HingeDown),
             drawerDepths: normalizeDrawerDepths(item.DrawerDepths ?? item.drawerDepths),
             drawerWeights: normalizeDrawerWeights(item.DrawerWeights ?? item.drawerWeights),
             drawerPushToOpen: normalizeDrawerPushToOpen(item.DrawerPushToOpen ?? item.drawerPushToOpen),
+            drawerOrder: normalizeDrawerOrder(item.DrawerOrder ?? item.drawerOrder),
+            existingHardware: (item.ExistingHardware ?? item.existingHardware) === true || undefined,
+            cabinetPlace: normalizeCabinetPlace(item.CabinetPlace ?? item.cabinetPlace),
+            cabinetGaps: normalizeCabinetGaps(item.CabinetGaps ?? item.cabinetGaps),
             // A Custom part type's piece: its shape, as Production's rows keep it (serializeCutlistRowsForStorage's Shape).
             shape: normalizeCutlistShape(item.Shape ?? item.shape),
             edges: normalizeRowEdges(item.Edges ?? item.edges),
@@ -12631,24 +12860,19 @@ export default function ProjectDetailsPage() {
     String(initialMeasureBoardSheetMap[String(value || "").trim().toLowerCase()] || "").trim();
   const boardDisplayLabel = (value: string) => {
     const key = resolveBoardKey(value);
-    return boardMetaByKey[key]?.label ?? String(value || "").trim();
+    // (One that isn't in Board Settings any more — or is being renamed there — by its name, without its " @@ <sheet size>".)
+    return boardMetaByKey[key]?.label ?? String(value || "").split(" @@ ")[0].trim();
   };
-  const showCutlistGrainColumn = useMemo(
-    () =>
-      productionForm.boardTypes.some((row) => Boolean(row.grain)) ||
-      cutlistRows.some((row) => productionBoardAllowsGrainForValue(String(row.board || "").trim()) || String(row.grainValue ?? "").trim().length > 0) ||
-      cutlistDraftRows.some((row) => productionBoardAllowsGrainForValue(String(row.board || "").trim()) || String(row.grainValue ?? "").trim().length > 0) ||
-      productionBoardAllowsGrainForValue(String(cutlistEntry.board || "").trim()) ||
-      String(cutlistEntry.grainValue ?? "").trim().length > 0,
-    [productionForm.boardTypes, cutlistRows, cutlistDraftRows, cutlistEntry, productionBoardAllowsGrainForValue],
-  );
+  // The Grain column, in the Cutlist Entry and the Cutlist List: only with a grained board in Board Settings — Information has
+  // its room otherwise. (Not for a grain still on a part from when its board had one: its switch shows on a grained board only.)
+  const showCutlistGrainColumn = useMemo(() => productionForm.boardTypes.some((row) => Boolean(row.grain)), [productionForm.boardTypes]);
+  // (Initial Measure's: its boards are the project's picked products — and any a part's still on.)
   const showInitialCutlistGrainColumn = useMemo(
     () =>
       salesProductRows.some((row) => row.selected && initialMeasureBoardGrainFor(row.name)) ||
-      initialCutlistRows.some((row) => initialMeasureBoardGrainFor(String(row.board || "").trim()) || String(row.grainValue ?? "").trim().length > 0) ||
-      initialCutlistDraftRows.some((row) => initialMeasureBoardGrainFor(String(row.board || "").trim()) || String(row.grainValue ?? "").trim().length > 0) ||
-      initialMeasureBoardGrainFor(String(initialCutlistEntry.board || "").trim()) ||
-      String(initialCutlistEntry.grainValue ?? "").trim().length > 0,
+      initialCutlistRows.some((row) => initialMeasureBoardGrainFor(String(row.board || "").trim())) ||
+      initialCutlistDraftRows.some((row) => initialMeasureBoardGrainFor(String(row.board || "").trim())) ||
+      initialMeasureBoardGrainFor(String(initialCutlistEntry.board || "").trim()),
     [salesProductRows, initialCutlistRows, initialCutlistDraftRows, initialCutlistEntry, initialMeasureBoardGrainMap],
   );
   const selectedCutlistEntryBoardAllowsGrain = productionBoardAllowsGrainForValue(String(cutlistEntry.board || "").trim());
@@ -13211,9 +13435,14 @@ export default function ProjectDetailsPage() {
 
   const shouldComputeCnc =
     productionNav === "overview" || productionNav === "cnc" || isProductionPrintModalOpen;
-  // (Order too: its boards' sheets are the nesting's sheet count — Board Settings' own "Sheets".)
+  // (Order too: its boards' sheets are the nesting's sheet count — Board Settings' own "Sheets". And the cutlist's Board
+  // Settings drawer: those, and which boards are in use — one that is can't be removed.)
   const shouldComputeNesting =
-    productionNav === "overview" || productionNav === "nesting" || productionNav === "order" || isProductionPrintModalOpen;
+    productionNav === "overview" ||
+    productionNav === "nesting" ||
+    productionNav === "order" ||
+    (productionNav === "cutlist" && isCutlistBoardsOpen) ||
+    isProductionPrintModalOpen;
 
   // Every Production sub-tab (Cutlist List, Nesting, CNC, Order/Hardware) reads the same
   // cutlistRows state, so this only needs to be gated on the Production tab itself being open —
@@ -13482,7 +13711,7 @@ export default function ProjectDetailsPage() {
     cutlist: "Production Cutlist",
     nesting: "Production Nesting",
     cnc: "Production CNC Cutlist",
-    order: "Production Order",
+    order: "Production Hardware",
     labels: "Production Labels",
     drawing: "Planning Drawing",
   };
@@ -13724,6 +13953,7 @@ export default function ProjectDetailsPage() {
         cabinetryClashBottom: normalizeCabinetryClashBottomOption(savedEntry.cabinetryClashBottom),
         cabinetryClashBottomManual: normalizeCabinetryClashBottomValue(savedEntry.cabinetryClashBottomManual),
         cabinetryFullTop: normalizeCabinetryClashBottomValue(savedEntry.cabinetryFullTop),
+        cabinetryFullTopByTall: normalizeCabinetryClashBottomValue(savedEntry.cabinetryFullTopByTall),
         hingesUp: normalizeDoorHingeValues(savedEntry.hingesUp),
         hingesDown: normalizeDoorHingeValues(savedEntry.hingesDown),
         information: String(savedEntry.information ?? ""),
@@ -13799,6 +14029,7 @@ export default function ProjectDetailsPage() {
         cabinetryClashBottom: normalizeCabinetryClashBottomOption(savedEntry.cabinetryClashBottom),
         cabinetryClashBottomManual: normalizeCabinetryClashBottomValue(savedEntry.cabinetryClashBottomManual),
         cabinetryFullTop: normalizeCabinetryClashBottomValue(savedEntry.cabinetryFullTop),
+        cabinetryFullTopByTall: normalizeCabinetryClashBottomValue(savedEntry.cabinetryFullTopByTall),
         information: String(savedEntry.information ?? ""),
         grain: Boolean(savedEntry.grain ?? false),
         grainValue: String(savedEntry.grainValue ?? ""),
@@ -14914,6 +15145,7 @@ export default function ProjectDetailsPage() {
       msg.includes("doesnt fit on sheet")
     );
   };
+  const isSheetSizeWarning = (message: string) => isSheetSizeIssue({ field: "height", message });
   const cutlistFieldLabel = (key: CutlistEditableField) => {
     if (key === "board") return "Board";
     if (key === "name") return "Part Name";
@@ -14950,8 +15182,7 @@ export default function ProjectDetailsPage() {
     partType?: string,
     scope: "production" | "initial" = "production",
   ) => {
-    // Initial Measure errors surface as glass bubbles anchored to the offending cell (see
-    // flashCutlistWarningCells/showCutlistFieldBubbles) instead of the top activity feed.
+    // Initial Measure's show on the box itself (flashCutlistWarningCells), not in the activity feed along the top.
     if (scope === "initial") return;
     const seen = new Set<string>();
     for (const issue of issues) {
@@ -17194,18 +17425,21 @@ export default function ProjectDetailsPage() {
   };
   // A Drawer row's drawers as they're listed (its Depth column, its heights beside them, the Cutlist Entry's depth boxes):
   // lowest height at the top, highest at the bottom — by each height's mm in its room's drawer hardware (or the height
-  // itself, typed in mm); those it doesn't know last, as they come.
-  const drawerKeysInHeightOrder = (row: { room?: unknown; height?: string }): string[] => {
+  // itself, typed in mm); those it doesn't know last, as they come. Dragged into an order of their own on its cabinet's
+  // Drawing (drawerOrder): that — any it doesn't have after it, as above.
+  const drawerKeysInHeightOrder = (row: { room?: unknown; height?: string; drawerOrder?: string[] }): string[] => {
     const keys = drawerDepthKeys(row);
     const mmByLetter = drawerBreakdownForRoom(row.room).letterValueMap;
     const mmOf = (key: string) => {
       const label = drawerDepthLabel(key);
       return toNum(mmByLetter[label.toLowerCase()] ?? label);
     };
-    return keys
+    const sorted = keys
       .map((key, index) => ({ key, index, mm: mmOf(key) }))
       .sort((a, b) => (a.mm > 0 && b.mm > 0 ? a.mm - b.mm : a.mm > 0 ? -1 : b.mm > 0 ? 1 : 0) || a.index - b.index)
       .map((item) => item.key);
+    const own = (row.drawerOrder ?? []).filter((key, index, all) => keys.includes(key) && all.indexOf(key) === index);
+    return own.length ? [...own, ...sorted.filter((key) => !own.includes(key))] : sorted;
   };
   const drawerHeightLetterOptionsForRoom = (room: unknown): string[] => {
     const key = String(room ?? "").trim();
@@ -18300,8 +18534,10 @@ export default function ProjectDetailsPage() {
   // after that only touches the draft, never the saved doc directly, so the debounced-autosave
   // effect further below (keyed off activeComparisonId/comparisonNameDraft/etc.) is what actually
   // writes it back.
+  const saveActiveComparisonRef = useRef<() => void>(() => {});
   const openProductComparison = (comparison: ProductComparison) => {
-    if (comparisonSaveTimeoutRef.current) clearTimeout(comparisonSaveTimeoutRef.current);
+    // (The one that was open: anything just changed in it saved first.)
+    saveActiveComparisonRef.current();
     setActiveComparisonId(comparison.id);
     setComparisonNameDraft(comparison.name);
     setComparisonSelectedRowIds(new Set(comparison.selectedRowIds));
@@ -18329,6 +18565,7 @@ export default function ProjectDetailsPage() {
       setNewComparisonConfirmOrigin(captureGlassModalOrigin(e));
       setIsNewComparisonConfirmOpen(true);
     } else {
+      saveActiveComparisonRef.current();
       startNewProductComparison();
     }
   };
@@ -18583,37 +18820,34 @@ export default function ProjectDetailsPage() {
       // Non-critical — the text is already visible on screen for a manual copy.
     }
   };
-  // Debounced autosave for an ALREADY-saved comparison — mirrors onSpecsSheetChange's own 2000ms
-  // debounce pattern. A brand-new, not-yet-named comparison is only ever written by the explicit
-  // "Save" action below (saveOrCreateProductComparison), since it needs a name and doesn't have an
-  // id to patch yet.
+  // An ALREADY-saved comparison keeps itself saved: its ticks and products a moment after the last of them, its name as
+  // its box is left — and only what's different from the saved one (opening it saves nothing). A brand-new, not-yet-named
+  // comparison is only ever written by the explicit "Save" action below (saveOrCreateProductComparison), since it needs a
+  // name and doesn't have an id to patch yet.
   useEffect(() => {
-    if (!activeComparisonId || !project || !salesAccess.edit) return;
-    if (comparisonSaveTimeoutRef.current) clearTimeout(comparisonSaveTimeoutRef.current);
-    comparisonSaveTimeoutRef.current = setTimeout(() => {
-      void updateProductComparison(project, activeComparisonId, {
+    saveActiveComparisonRef.current = () => {
+      if (comparisonSaveTimeoutRef.current) clearTimeout(comparisonSaveTimeoutRef.current);
+      comparisonSaveTimeoutRef.current = null;
+      const saved = productComparisons.find((c) => c.id === activeComparisonId);
+      if (!saved || !project || !salesAccess.edit) return;
+      const next = {
         name: comparisonNameDraft.trim() || "Untitled comparison",
         selectedRowIds: Array.from(comparisonSelectedRowIds),
         rowProductOverrides: comparisonRowProductOverrides,
-      }).then((ok) => {
-        if (ok) {
-          setProductComparisons((prev) =>
-            prev.map((c) =>
-              c.id === activeComparisonId
-                ? {
-                    ...c,
-                    name: comparisonNameDraft.trim() || "Untitled comparison",
-                    selectedRowIds: Array.from(comparisonSelectedRowIds),
-                    rowProductOverrides: comparisonRowProductOverrides,
-                  }
-                : c,
-            ),
-          );
-        }
+      };
+      const inOrder = (c: Pick<ProductComparison, "name" | "selectedRowIds" | "rowProductOverrides">) =>
+        JSON.stringify([c.name, [...c.selectedRowIds].sort(), Object.entries(c.rowProductOverrides ?? {}).sort(([x], [y]) => (x < y ? -1 : 1))]);
+      if (inOrder(saved) === inOrder(next)) return;
+      void updateProductComparison(project, saved.id, next).then((ok) => {
+        if (ok) setProductComparisons((prev) => prev.map((c) => (c.id === saved.id ? { ...c, ...next } : c)));
       });
-    }, 2000);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeComparisonId, comparisonNameDraft, comparisonSelectedRowIds, comparisonRowProductOverrides]);
+    };
+  });
+  useEffect(() => {
+    if (!activeComparisonId) return;
+    if (comparisonSaveTimeoutRef.current) clearTimeout(comparisonSaveTimeoutRef.current);
+    comparisonSaveTimeoutRef.current = setTimeout(() => saveActiveComparisonRef.current(), 2000);
+  }, [activeComparisonId, comparisonSelectedRowIds, comparisonRowProductOverrides]);
   const saveOrCreateProductComparison = async (): Promise<boolean> => {
     if (!project || !salesAccess.edit || activeComparisonId) return false;
     const trimmedName = comparisonNameDraft.trim();
@@ -20123,6 +20357,10 @@ export default function ProjectDetailsPage() {
       drawerDepths: normalizeDrawerDepths(seed?.drawerDepths),
       drawerWeights: normalizeDrawerWeights(seed?.drawerWeights),
       drawerPushToOpen: normalizeDrawerPushToOpen(seed?.drawerPushToOpen),
+      drawerOrder: normalizeDrawerOrder(seed?.drawerOrder),
+      existingHardware: seed?.existingHardware === true || undefined,
+      cabinetPlace: normalizeCabinetPlace(seed?.cabinetPlace),
+      cabinetGaps: normalizeCabinetGaps(seed?.cabinetGaps),
       // (A Custom piece's shape — kept as it is, or brought back from this device's copy of the Cutlist Entry.)
       shape: normalizeCutlistShape(seed?.shape),
       edges: normalizeRowEdges(seed?.edges),
@@ -20139,6 +20377,7 @@ export default function ProjectDetailsPage() {
         cabinetryClashBottom: normalizeCabinetryClashBottomOption(seed?.cabinetryClashBottom),
         cabinetryClashBottomManual: normalizeCabinetryClashBottomValue(seed?.cabinetryClashBottomManual),
         cabinetryFullTop: normalizeCabinetryClashBottomValue(seed?.cabinetryFullTop),
+        cabinetryFullTopByTall: normalizeCabinetryClashBottomValue(seed?.cabinetryFullTopByTall),
         hingesUp: normalizeDoorHingeValues(seed?.hingesUp),
         hingesDown: normalizeDoorHingeValues(seed?.hingesDown),
         information: String(seed?.information ?? ""),
@@ -21802,6 +22041,11 @@ export default function ProjectDetailsPage() {
     const note = String(projectImageViewerEditingAnnotation.note || "").trim();
     if (!note) return;
     const existing = normalizeProjectImageItemsForViewer(project);
+    // (Left as it was: nothing to save.)
+    if ((existing[selectedProjectImageIndex]?.annotations ?? []).find((annotation) => annotation.id === projectImageViewerEditingAnnotation.id)?.note === note) {
+      setProjectImageViewerEditingAnnotation(null);
+      return;
+    }
     const nextItems = existing.map((item, idx) =>
       idx === selectedProjectImageIndex
         ? {
@@ -21822,6 +22066,11 @@ export default function ProjectDetailsPage() {
     const note = String(projectImageViewerListEditingAnnotation.note || "").trim();
     if (!note) return;
     const existing = normalizeProjectImageItemsForViewer(project);
+    // (Left as it was: nothing to save.)
+    if ((existing[selectedProjectImageIndex]?.annotations ?? []).find((annotation) => annotation.id === projectImageViewerListEditingAnnotation.id)?.note === note) {
+      setProjectImageViewerListEditingAnnotation(null);
+      return;
+    }
     const nextItems = existing.map((item, idx) =>
       idx === selectedProjectImageIndex
         ? {
@@ -22350,12 +22599,17 @@ export default function ProjectDetailsPage() {
             cabinetryClashBottom: normalizeCabinetryClashBottomOption(item.cabinetryClashBottom ?? item["Cabinetry Clash Bottom"]),
             cabinetryClashBottomManual: normalizeCabinetryClashBottomValue(item.cabinetryClashBottomManual ?? item["Cabinetry Clash Bottom Manual"]),
             cabinetryFullTop: normalizeCabinetryClashBottomValue(item.cabinetryFullTop ?? item["Cabinetry Full Top"]),
+            cabinetryFullTopByTall: normalizeCabinetryClashBottomValue(item.cabinetryFullTopByTall),
             hingesUp: normalizeDoorHingeValues(item.hingesUp ?? item.HingesUp ?? item.hingeUp ?? item.HingeUp),
             hingesDown: normalizeDoorHingeValues(item.hingesDown ?? item.HingesDown ?? item.hingeDown ?? item.HingeDown),
             hingeSide: normalizeHingeSideValue(item.hingeSide ?? item.HingeSide),
             drawerDepths: normalizeDrawerDepths(item.DrawerDepths ?? item.drawerDepths),
             drawerWeights: normalizeDrawerWeights(item.DrawerWeights ?? item.drawerWeights),
             drawerPushToOpen: normalizeDrawerPushToOpen(item.DrawerPushToOpen ?? item.drawerPushToOpen),
+            drawerOrder: normalizeDrawerOrder(item.DrawerOrder ?? item.drawerOrder),
+            existingHardware: (item.ExistingHardware ?? item.existingHardware) === true || undefined,
+            cabinetPlace: normalizeCabinetPlace(item.CabinetPlace ?? item.cabinetPlace),
+            cabinetGaps: normalizeCabinetGaps(item.CabinetGaps ?? item.cabinetGaps),
             shape: normalizeCutlistShape(item.Shape ?? item.shape),
             edges: normalizeRowEdges(item.Edges ?? item.edges),
             sums: normalizeRowSums(item.Sums ?? item.sums),
@@ -22435,6 +22689,7 @@ export default function ProjectDetailsPage() {
           cabinetryClashBottom: normalizeCabinetryClashBottomOption(legacy.cabinetryClashBottom ?? legacy["Cabinetry Clash Bottom"]),
           cabinetryClashBottomManual: normalizeCabinetryClashBottomValue(legacy.cabinetryClashBottomManual ?? legacy["Cabinetry Clash Bottom Manual"]),
           cabinetryFullTop: normalizeCabinetryClashBottomValue(legacy.cabinetryFullTop ?? legacy["Cabinetry Full Top"]),
+          cabinetryFullTopByTall: normalizeCabinetryClashBottomValue(legacy.cabinetryFullTopByTall),
           hingesUp: normalizeDoorHingeValues(legacy.hingesUp ?? legacy["Hinges Up"] ?? legacy.hingeUp),
           hingesDown: normalizeDoorHingeValues(legacy.hingesDown ?? legacy["Hinges Down"] ?? legacy.hingeDown),
           hingeSide: normalizeHingeSideValue(legacy.hingeSide ?? legacy["Hinge Side"]),
@@ -22594,6 +22849,7 @@ export default function ProjectDetailsPage() {
             cabinetryClashBottom: normalizeCabinetryClashBottomOption(savedEntry.cabinetryClashBottom),
             cabinetryClashBottomManual: normalizeCabinetryClashBottomValue(savedEntry.cabinetryClashBottomManual),
             cabinetryFullTop: normalizeCabinetryClashBottomValue(savedEntry.cabinetryFullTop),
+            cabinetryFullTopByTall: normalizeCabinetryClashBottomValue(savedEntry.cabinetryFullTopByTall),
             hingesUp: normalizeDoorHingeValues(savedEntry.hingesUp),
             hingesDown: normalizeDoorHingeValues(savedEntry.hingesDown),
             information: String(savedEntry.information ?? ""),
@@ -22683,6 +22939,7 @@ export default function ProjectDetailsPage() {
             cabinetryClashBottom: normalizeCabinetryClashBottomOption(savedEntry.cabinetryClashBottom),
             cabinetryClashBottomManual: normalizeCabinetryClashBottomValue(savedEntry.cabinetryClashBottomManual),
             cabinetryFullTop: normalizeCabinetryClashBottomValue(savedEntry.cabinetryFullTop),
+            cabinetryFullTopByTall: normalizeCabinetryClashBottomValue(savedEntry.cabinetryFullTopByTall),
             information: String(savedEntry.information ?? ""),
             grain: Boolean(savedEntry.grain ?? false),
             grainValue: String(savedEntry.grainValue ?? ""),
@@ -23882,7 +24139,10 @@ export default function ProjectDetailsPage() {
   });
   const clientDetailsFlushRef = useRef<() => void>(() => {});
   useEffect(() => {
-    const flush = () => flushTypedSavesRef.current();
+    const flush = () => {
+      flushTypedSavesRef.current();
+      saveActiveComparisonRef.current();
+    };
     const onHidden = () => {
       if (document.visibilityState === "hidden") flush();
     };
@@ -24016,6 +24276,7 @@ export default function ProjectDetailsPage() {
     if (isCutlistDrawerOut(`${uid}:${keepKey}`)) return;
     if (keepKey !== "notes" && isProductionNotesPanelOpen && !isCutlistDrawerOut(`${uid}:notes`)) void closeProductionNotesPanel();
     if (keepKey !== "cabinetry" && isCutlistCabinetryOpen && !isCutlistDrawerOut(`${uid}:cabinetry`)) closeCutlistCabinetryDrawer();
+    if (keepKey !== "boards" && isCutlistBoardsOpen && !isCutlistDrawerOut(`${uid}:boards`)) closeCutlistBoardsDrawer();
     for (const name of openContractorNames) {
       const key = `contractor:${name}`;
       if (key !== keepKey && !isCutlistDrawerOut(`${uid}:${key}`)) closeContractorNotes(name);
@@ -24034,6 +24295,7 @@ export default function ProjectDetailsPage() {
     for (const key of readCutlistOpenDrawers(cutlistOpenDrawersKey)) {
       if (key === "notes") openProductionNotesPanel();
       else if (key === "cabinetry") openCutlistCabinetryDrawer();
+      else if (key === "boards") openCutlistBoardsDrawer();
       else if (key.startsWith("contractor:")) {
         const name = key.slice("contractor:".length);
         if (contractorTabOptions.includes(name)) openContractorNotes(name, true);
@@ -24203,6 +24465,16 @@ export default function ProjectDetailsPage() {
     setIsCutlistCabinetryOpen(false);
     dropCutlistDrawerFromStack("cabinetry");
   };
+  // Its Board Settings drawer (its bar's Board Settings button, beside Cabinetry): Production's boards, changed here as they
+  // are there (renderBoardSettingsRows — and its pop-ups).
+  const openCutlistBoardsDrawer = () => {
+    setIsCutlistBoardsOpen(true);
+    bringCutlistDrawerToFront("boards");
+  };
+  const closeCutlistBoardsDrawer = () => {
+    setIsCutlistBoardsOpen(false);
+    dropCutlistDrawerFromStack("boards");
+  };
   const cutlistCabinetrySections = () => {
     const unit = activeUnitLabel();
     // Lengths in the company's unit — "-" for one not set.
@@ -24308,6 +24580,8 @@ export default function ProjectDetailsPage() {
     toggleGroup: (groupKey: string) => void;
     bottom: number;
   }) => {
+    // (Not while the cutlist's Select is on: its tools have the bottom of the screen.)
+    const shown = Boolean(config) || !isCutlistSelectMode;
     const setup = config ?? {
       rows: cutlistRows,
       roomFilter: cutlistRoomFilter,
@@ -24332,7 +24606,6 @@ export default function ProjectDetailsPage() {
           .filter((issue) => (seen.has(issue.message) ? false : (seen.add(issue.message), true)));
         return issues.length ? [{ row, label, issues }] : [];
       });
-    if (!parts.length) return null;
     const goToPart = (row: CutlistRow, issue: CutlistValidationIssue) => {
       setIsCutlistAttentionOpen(false);
       // (Out from behind the search or part type picked, and its group opened, first.)
@@ -24358,7 +24631,7 @@ export default function ProjectDetailsPage() {
           transition: `${isCutlistRoomsPanelShown ? "left 180ms ease" : "left 200ms ease 280ms"}, bottom 260ms cubic-bezier(0.22, 1, 0.36, 1)`,
         }}
       >
-        <div ref={cutlistAttentionRef} className="pointer-events-auto flex flex-col items-center gap-2">
+        <BarPop show={shown && parts.length > 0} ref={cutlistAttentionRef} className="pointer-events-auto flex flex-col items-center gap-2">
           {isCutlistAttentionOpen ? (
             <div
               role="dialog"
@@ -24405,7 +24678,7 @@ export default function ProjectDetailsPage() {
             type="button"
             onClick={() => setIsCutlistAttentionOpen((open) => !open)}
             aria-expanded={isCutlistAttentionOpen}
-            className="glass-bar-pop flex h-11 items-center gap-2.5 rounded-full border py-1.5 pl-1.5 pr-3.5 text-[13px] font-semibold text-[#7A4A00] transition hover:brightness-[0.98]"
+            className="flex h-11 items-center gap-2.5 rounded-full border py-1.5 pl-1.5 pr-3.5 text-[13px] font-semibold text-[#7A4A00] transition hover:brightness-[0.98]"
             style={{
               borderColor: "#F1D29B",
               backgroundColor: "rgba(255, 247, 232, 0.94)",
@@ -24424,7 +24697,7 @@ export default function ProjectDetailsPage() {
               style={{ transform: isCutlistAttentionOpen ? "rotate(0deg)" : "rotate(180deg)", transition: "transform 160ms ease" }}
             />
           </button>
-        </div>
+        </BarPop>
       </div>
     );
   };
@@ -24438,80 +24711,130 @@ export default function ProjectDetailsPage() {
       on ? glassShineStyle("var(--brand)") : { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" };
     const tabIndex = measure ? -1 : undefined;
     const anyContractorOpen = openContractorNames.length > 0;
+    // One's place in the bar (BarMorphSlot): away while Select's tools have it (renderCutlistBulkTools). Measured, as it is.
+    const place = (key: string, shown: boolean, content: ReactNode) =>
+      measure ? (
+        shown ? <Fragment key={key}>{content}</Fragment> : null
+      ) : (
+        <BarMorphSlot key={key} visible={shown && !isCutlistSelectMode}>
+          <div className="flex items-center px-[3px]">{content}</div>
+        </BarMorphSlot>
+      );
+    const divider = <span aria-hidden className="mx-0.5 h-5 w-px shrink-0" style={{ backgroundColor: "var(--glass-border)" }} />;
     return (
       <>
-        <button
-          type="button"
-          tabIndex={tabIndex}
-          data-cutlist-bar-button={measure ? undefined : "cabinetry"}
-          onPointerDown={
-            measure
-              ? undefined
-              : (event) => dragOutOfCutlistBarButton(event, "cabinetry", isCutlistCabinetryOpen, openCutlistCabinetryDrawer)
-          }
-          aria-pressed={isCutlistCabinetryOpen}
-          onClick={
-            measure
-              ? undefined
-              : () =>
-                  pressCutlistDrawerButton(
-                    "cabinetry",
-                    isCutlistCabinetryOpen,
-                    () => {
-                      closeOtherCutlistDrawersInTheSide("cabinetry");
-                      openCutlistCabinetryDrawer();
-                    },
-                    closeCutlistCabinetryDrawer,
-                  )
-          }
-          className={buttonClass(isCutlistCabinetryOpen)}
-          style={buttonStyle(isCutlistCabinetryOpen)}
-        >
-          <Ruler size={14} className="shrink-0" />
-          Cabinetry
-        </button>
-        <span aria-hidden className="mx-0.5 h-5 w-px shrink-0" style={{ backgroundColor: "var(--glass-border)" }} />
-        <button
-          type="button"
-          tabIndex={tabIndex}
-          data-cutlist-bar-button={measure ? undefined : "notes"}
-          onPointerDown={
-            measure
-              ? undefined
-              : (event) =>
-                  dragOutOfCutlistBarButton(event, "notes", isProductionNotesPanelOpen, () => {
-                    openProductionNotesPanel();
-                  })
-          }
-          aria-pressed={isProductionNotesPanelOpen}
-          onClick={
-            measure
-              ? undefined
-              : () =>
-                  pressCutlistDrawerButton(
-                    "notes",
-                    isProductionNotesPanelOpen,
-                    () => {
-                      closeOtherCutlistDrawersInTheSide("notes");
+        {place(
+          "cabinetry",
+          true,
+          <button
+            type="button"
+            tabIndex={tabIndex}
+            data-cutlist-bar-button={measure ? undefined : "cabinetry"}
+            onPointerDown={
+              measure
+                ? undefined
+                : (event) => dragOutOfCutlistBarButton(event, "cabinetry", isCutlistCabinetryOpen, openCutlistCabinetryDrawer)
+            }
+            aria-pressed={isCutlistCabinetryOpen}
+            onClick={
+              measure
+                ? undefined
+                : () =>
+                    pressCutlistDrawerButton(
+                      "cabinetry",
+                      isCutlistCabinetryOpen,
+                      () => {
+                        closeOtherCutlistDrawersInTheSide("cabinetry");
+                        openCutlistCabinetryDrawer();
+                      },
+                      closeCutlistCabinetryDrawer,
+                    )
+            }
+            className={buttonClass(isCutlistCabinetryOpen)}
+            style={buttonStyle(isCutlistCabinetryOpen)}
+          >
+            <Ruler size={14} className="shrink-0" />
+            Cabinetry
+          </button>,
+        )}
+        {place(
+          "boards",
+          true,
+          <button
+            type="button"
+            tabIndex={tabIndex}
+            data-cutlist-bar-button={measure ? undefined : "boards"}
+            onPointerDown={measure ? undefined : (event) => dragOutOfCutlistBarButton(event, "boards", isCutlistBoardsOpen, openCutlistBoardsDrawer)}
+            aria-pressed={isCutlistBoardsOpen}
+            onClick={
+              measure
+                ? undefined
+                : () =>
+                    pressCutlistDrawerButton(
+                      "boards",
+                      isCutlistBoardsOpen,
+                      () => {
+                        closeOtherCutlistDrawersInTheSide("boards");
+                        openCutlistBoardsDrawer();
+                      },
+                      closeCutlistBoardsDrawer,
+                    )
+            }
+            className={buttonClass(isCutlistBoardsOpen)}
+            style={buttonStyle(isCutlistBoardsOpen)}
+          >
+            <Layers size={14} className="shrink-0" />
+            Board Settings
+          </button>,
+        )}
+        {place("notes-divider", true, divider)}
+        {place(
+          "notes",
+          true,
+          <button
+            type="button"
+            tabIndex={tabIndex}
+            data-cutlist-bar-button={measure ? undefined : "notes"}
+            onPointerDown={
+              measure
+                ? undefined
+                : (event) =>
+                    dragOutOfCutlistBarButton(event, "notes", isProductionNotesPanelOpen, () => {
                       openProductionNotesPanel();
-                    },
-                    () => void closeProductionNotesPanel(),
-                  )
-          }
-          className={buttonClass(isProductionNotesPanelOpen)}
-          style={buttonStyle(isProductionNotesPanelOpen)}
-        >
-          <NotebookPen size={14} className="shrink-0" />
-          Notes
-        </button>
-        {separate ? (
+                    })
+            }
+            aria-pressed={isProductionNotesPanelOpen}
+            onClick={
+              measure
+                ? undefined
+                : () =>
+                    pressCutlistDrawerButton(
+                      "notes",
+                      isProductionNotesPanelOpen,
+                      () => {
+                        closeOtherCutlistDrawersInTheSide("notes");
+                        openProductionNotesPanel();
+                      },
+                      () => void closeProductionNotesPanel(),
+                    )
+            }
+            className={buttonClass(isProductionNotesPanelOpen)}
+            style={buttonStyle(isProductionNotesPanelOpen)}
+          >
+            <NotebookPen size={14} className="shrink-0" />
+            Notes
+          </button>,
+        )}
+        {/* The contractors: a button each (few enough that they could be — CUTLIST_BAR_MAX_CONTRACTOR_BUTTONS)... */}
+        {contractorOptions.length <= CUTLIST_BAR_MAX_CONTRACTOR_BUTTONS ? (
           <>
-            <span aria-hidden className="mx-0.5 h-5 w-px shrink-0" style={{ backgroundColor: "var(--glass-border)" }} />
+            {place("contractors-divider", separate, divider)}
             {contractorTabOptions.map((name) => {
               const open = openContractorNames.includes(name);
-              return (
+              return place(
+                `contractor:${name}`,
+                separate,
                 <button
-                  key={name}
                   type="button"
                   tabIndex={tabIndex}
                   data-cutlist-bar-button={measure ? undefined : `contractor:${name}`}
@@ -24541,12 +24864,15 @@ export default function ProjectDetailsPage() {
                   {!open && contractorHasNotes(name) ? (
                     <span title="Has notes" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: "var(--brand)" }} />
                   ) : null}
-                </button>
+                </button>,
               );
             })}
           </>
-        ) : (
-          // A menu of the company's contractors, opening above the bar.
+        ) : null}
+        {/* ...or a menu of them, opening above the bar. */}
+        {place(
+          "contractors",
+          !separate,
           <button
             ref={measure ? undefined : contractorsMenuButtonRef}
             type="button"
@@ -24561,7 +24887,7 @@ export default function ProjectDetailsPage() {
             <HardHat size={14} className="shrink-0" />
             Contractors
             <ChevronDown size={14} className={`shrink-0 transition-transform ${contractorsMenuRect ? "rotate-180" : ""}`} />
-          </button>
+          </button>,
         )}
       </>
     );
@@ -24799,7 +25125,7 @@ export default function ProjectDetailsPage() {
   };
 
   const onAddCutlistRoom = async () => {
-    if (!project || isSavingSalesRooms || !salesAccess.edit) {
+    if (!project || isSavingSalesRooms || !(canAddRoomInDesign || canAddRoomInProduction)) {
       return;
     }
     setAddRoomName("");
@@ -24808,7 +25134,7 @@ export default function ProjectDetailsPage() {
   };
 
   const onConfirmAddCutlistRoom = async () => {
-    if (!project || isSavingSalesRooms || !salesAccess.edit) {
+    if (!project || isSavingSalesRooms || !(canAddRoomInDesign || canAddRoomInProduction)) {
       return;
     }
     const existingLower = new Set(salesRoomRows.map((row) => String(row.name || "").trim().toLowerCase()));
@@ -25248,6 +25574,10 @@ export default function ProjectDetailsPage() {
   };
   const persistProductionForm = async (next: ProductionFormState) => {
     if (!project) return false;
+    // (Just as it was read from the project — its boxes left as they were: nothing to save. Against what was read, not
+    // what's stored, so a blank or a default it filled in on reading isn't a change.)
+    const seen = productionFormSeenRef.current;
+    if (seen?.projectId === project.id && JSON.stringify(productionSettingsFields(next)) === JSON.stringify(productionSettingsFields(seen.form))) return true;
     const currentSettings = (project.projectSettings ?? {}) as Record<string, unknown>;
     const nextSettings: Record<string, unknown> = { ...currentSettings, ...productionSettingsFields(next) };
     const ok = await updateProjectPatch(project, {
@@ -25302,17 +25632,17 @@ export default function ProjectDetailsPage() {
           const prevRow = beforeRows[rowKey];
           const nextRow = nextRows[rowKey];
           if (!nextRow || nextRow.deleted) {
-            if (prevRow && !prevRow.deleted) logProjectChange(`Order (${category}) — Removed: ${prevRow.name || rowKey}`);
+            if (prevRow && !prevRow.deleted) logProjectChange(`Hardware (${category}) — Removed: ${prevRow.name || rowKey}`);
             continue;
           }
           if (!prevRow || prevRow.deleted) {
-            logProjectChange(`Order (${category}) — Added: ${nextRow.name || rowKey}${nextRow.qty ? ` x${nextRow.qty}` : ""}`);
+            logProjectChange(`Hardware (${category}) — Added: ${nextRow.name || rowKey}${nextRow.qty ? ` x${nextRow.qty}` : ""}`);
             continue;
           }
           const changed: string[] = [];
           if (String(prevRow.qty || "") !== String(nextRow.qty || "")) changed.push(`Qty: ${prevRow.qty || "-"} → ${nextRow.qty || "-"}`);
           if (String(prevRow.notes || "") !== String(nextRow.notes || "")) changed.push("Notes updated");
-          if (changed.length) logProjectChange(`Order (${category} — ${nextRow.name || rowKey}) — ${changed.join(", ")}`);
+          if (changed.length) logProjectChange(`Hardware (${category} — ${nextRow.name || rowKey}) — ${changed.join(", ")}`);
         }
       }
     }
@@ -25355,9 +25685,9 @@ export default function ProjectDetailsPage() {
         for (const [id, row] of nextById) {
           const prevRow = beforeById.get(id);
           if (!prevRow) {
-            logProjectChange(`Order Hinges (${category}) — Added: ${row.name || id}${row.qty ? ` x${row.qty}` : ""}`);
+            logProjectChange(`Hardware Hinges (${category}) — Added: ${row.name || id}${row.qty ? ` x${row.qty}` : ""}`);
           } else if (String(prevRow.qty || "") !== String(row.qty || "") || String(prevRow.name || "") !== String(row.name || "")) {
-            logProjectChange(`Order Hinges (${category} — ${row.name || prevRow.name || id}) — Qty: ${prevRow.qty || "-"} → ${row.qty || "-"}`);
+            logProjectChange(`Hardware Hinges (${category} — ${row.name || prevRow.name || id}) — Qty: ${prevRow.qty || "-"} → ${row.qty || "-"}`);
           }
           const name = String(row.name || prevRow?.name || "").trim();
           const nameDelta = (Number(row.qty) || 0) - (Number(prevRow?.qty) || 0);
@@ -25370,7 +25700,7 @@ export default function ProjectDetailsPage() {
         }
         for (const [id, prevRow] of beforeById) {
           if (nextById.has(id)) continue;
-          logProjectChange(`Order Hinges (${category}) — Removed: ${prevRow.name || id}`);
+          logProjectChange(`Hardware Hinges (${category}) — Removed: ${prevRow.name || id}`);
           const name = String(prevRow.name || "").trim();
           const removedQty = Number(prevRow.qty) || 0;
           if (name && removedQty) {
@@ -25421,13 +25751,13 @@ export default function ProjectDetailsPage() {
         for (const [id, row] of nextById) {
           const prevRow = beforeById.get(id);
           if (!prevRow) {
-            if (row.name || row.qty) logProjectChange(`Order Other (${category}) — Added: ${row.name || id}${row.qty ? ` x${row.qty}` : ""}`);
+            if (row.name || row.qty) logProjectChange(`Hardware Other (${category}) — Added: ${row.name || id}${row.qty ? ` x${row.qty}` : ""}`);
           } else if (String(prevRow.qty || "") !== String(row.qty || "") || String(prevRow.name || "") !== String(row.name || "")) {
-            logProjectChange(`Order Other (${category} — ${row.name || prevRow.name || id}) — Qty: ${prevRow.qty || "-"} → ${row.qty || "-"}`);
+            logProjectChange(`Hardware Other (${category} — ${row.name || prevRow.name || id}) — Qty: ${prevRow.qty || "-"} → ${row.qty || "-"}`);
           }
         }
         for (const [id, prevRow] of beforeById) {
-          if (!nextById.has(id) && (prevRow.name || prevRow.qty)) logProjectChange(`Order Other (${category}) — Removed: ${prevRow.name || id}`);
+          if (!nextById.has(id) && (prevRow.name || prevRow.qty)) logProjectChange(`Hardware Other (${category}) — Removed: ${prevRow.name || id}`);
         }
       }
     }
@@ -25774,23 +26104,23 @@ export default function ProjectDetailsPage() {
     };
     setProductionForm(next);
     const ok = await persistProductionForm(next);
-    if (ok) offerBoardChangeForCutlist(id, prevRows, next.boardTypes);
+    // (Its colour and edging as they were before they were typed in — the boards here already have what was typed.)
+    const before = prevRows.map((row) =>
+      row.id !== id
+        ? row
+        : {
+            ...row,
+            ...(bumpColour && previousColourRaw !== undefined ? { colour: previousColourRaw } : {}),
+            ...(bumpEdging && previousEdgingRaw !== undefined ? { edging: previousEdgingRaw } : {}),
+          },
+    );
+    if (ok) offerBoardChangeForCutlist(id, before, next.boardTypes);
     if (ok && patch.lacquer !== undefined) {
       const board = next.boardTypes.find((row) => row.id === id);
       if (board) applyBoardLacquerToCutlist(board, Boolean(patch.lacquer));
     }
     if (ok) {
-      // The colour memory: what changed in this board's colour, edging, thickness and finish (its colour and edging as
-      // they were before they were typed in — the boards here already have what was typed).
-      const before = prevRows.map((row) =>
-        row.id !== id
-          ? row
-          : {
-              ...row,
-              ...(bumpColour && previousColourRaw !== undefined ? { colour: previousColourRaw } : {}),
-              ...(bumpEdging && previousEdgingRaw !== undefined ? { edging: previousEdgingRaw } : {}),
-            },
-      );
+      // The colour memory: what changed in this board's colour, edging, thickness and finish.
       await syncBoardColourMemoryDelta(before, next.boardTypes);
     }
   };
@@ -25916,11 +26246,30 @@ export default function ProjectDetailsPage() {
     return partName || fallback;
   };
 
+  // A set-up Doors row's fronts, each its own size: its doors side by side sharing its width, or its drawer fronts stacked
+  // sharing its height (resolveDrawerBankFrontHeights), the other size the row's, or a front's own.
+  const configuredFrontSizes = (row: Partial<CutlistRow>): Array<{ height: number; width: number }> => {
+    const stacked = normalizeDoorModeValue(row.doorMode) === "drawer";
+    const count = Math.max(1, Number.parseInt(normalizeDoorFrontCountValue(row.doorFrontCount), 10) || 1);
+    const heights = normalizeDoorFrontHeights(row.doorFrontHeights, count);
+    const widths = normalizeDoorFrontWidths(row.doorFrontWidths, count);
+    const heightManual = normalizeDoorFrontHeightManual(row.doorFrontHeightManual, count);
+    const widthManual = normalizeDoorFrontWidthManual(row.doorFrontWidthManual, count);
+    const gaps = resolveDrawerBankBetweenGaps(row as CutlistRow, count - 1);
+    const shared = stacked
+      ? resolveDrawerBankFrontHeights(heights, String(row.height ?? ""), String(row.doorTopGap ?? ""), gaps, heightManual).heights
+      : resolveDrawerBankFrontHeights(widths, String(row.width ?? ""), "0", gaps, widthManual).heights;
+    return shared.map((size, index) => {
+      const own = parsePositiveNumber(stacked ? widths[index] : heights[index]) ?? parsePositiveNumber(stacked ? row.width : row.height) ?? 0;
+      return stacked ? { height: size ?? 0, width: own } : { height: own, width: size ?? 0 };
+    });
+  };
   const validateCutlistRowInput = (
     row: Partial<CutlistRow>,
     partType: string,
     rowLabel: string,
-    opts?: { boardSheetText?: string; boardMaxEdge?: number },
+    // (`trySheet`: as if its board's sheet were this size.)
+    opts?: { boardSheetText?: string; boardMaxEdge?: number; trySheet?: string },
   ): CutlistValidationIssue[] => {
     const errors: CutlistValidationIssue[] = [];
     const doorMode = normalizeDoorModeValue(row.doorMode);
@@ -25970,26 +26319,20 @@ export default function ProjectDetailsPage() {
       // downstream.
 
       if (board) {
-        const sheetText = String(opts?.boardSheetText || boardSheetFor(board) || "").trim();
+        const sheetText = String(opts?.trySheet || opts?.boardSheetText || boardSheetFor(board) || "").trim();
         const sizePair = parseSheetSizePair(sheetText);
         if (sizePair) {
           const maxEdge = Math.max(sizePair[0], sizePair[1]);
           const minEdge = Math.min(sizePair[0], sizePair[1]);
-          const overs: string[] = [];
-          if (height != null && height > maxEdge) overs.push("Height");
-          if (width != null && width > maxEdge) overs.push("Width");
-          if (overs.length) {
-            if (height != null && height > maxEdge) errors.push({ field: "height", message: `${rowLabel}: Height exceeds board sheet size (${sheetText}).` });
-            if (width != null && width > maxEdge) errors.push({ field: "width", message: `${rowLabel}: Width exceeds board sheet size (${sheetText}).` });
-          } else {
-            const fitsOrientation =
-              height != null &&
-              width != null &&
-              ((height <= maxEdge && width <= minEdge) || (width <= maxEdge && height <= minEdge));
-            if (height != null && width != null && !fitsOrientation) {
-              errors.push({ field: "height", message: `${rowLabel}: Dimensions do not fit board sheet size (${sheetText}).` });
-              errors.push({ field: "width", message: `${rowLabel}: Dimensions do not fit board sheet size (${sheetText}).` });
-            }
+          // (Each front by its own size: the row's width is all its doors' together, its height all its drawer fronts'.)
+          const fronts = configuredFrontSizes(row);
+          const tooHigh = fronts.some((front) => front.height > maxEdge);
+          const tooWide = fronts.some((front) => front.width > maxEdge);
+          if (tooHigh) errors.push({ field: "height", message: `${rowLabel}: Height exceeds board sheet size (${sheetText}).` });
+          if (tooWide) errors.push({ field: "width", message: `${rowLabel}: Width exceeds board sheet size (${sheetText}).` });
+          if (!tooHigh && !tooWide && fronts.some((front) => Math.min(front.height, front.width) > minEdge)) {
+            errors.push({ field: "height", message: `${rowLabel}: Dimensions do not fit board sheet size (${sheetText}).` });
+            errors.push({ field: "width", message: `${rowLabel}: Dimensions do not fit board sheet size (${sheetText}).` });
           }
         }
       }
@@ -26026,7 +26369,7 @@ export default function ProjectDetailsPage() {
     }
 
     if (board) {
-      const sheetText = String(opts?.boardSheetText || boardSheetFor(board) || "").trim();
+      const sheetText = String(opts?.trySheet || opts?.boardSheetText || boardSheetFor(board) || "").trim();
       const sizePair = parseSheetSizePair(sheetText);
       if (sizePair) {
         const maxEdge = Math.max(sizePair[0], sizePair[1]);
@@ -26039,6 +26382,12 @@ export default function ProjectDetailsPage() {
           if (height != null && height > maxEdge) errors.push({ field: "height", message: `${rowLabel}: Height exceeds board sheet size (${sheetText}).` });
           if (width != null && width > maxEdge) errors.push({ field: "width", message: `${rowLabel}: Width exceeds board sheet size (${sheetText}).` });
           if (depth != null && depth > maxEdge) errors.push({ field: "depth", message: `${rowLabel}: Depth exceeds board sheet size (${sheetText}).` });
+        } else if (!opts?.boardSheetText && !isClassicDrawer && !isCabinetryPartType(partType)) {
+          // A flat part short enough for the sheet, but wider than it whichever way round it goes (as a front's, above).
+          const sides = ([["height", height], ["width", width], ["depth", depth]] as const).filter(([, size]) => size != null);
+          if (sides.length === 2 && sides.every(([, size]) => (size ?? 0) > minEdge)) {
+            for (const [field] of sides) errors.push({ field, message: `${rowLabel}: Dimensions do not fit board sheet size (${sheetText}).` });
+          }
         }
         const grainValue =
           opts?.boardSheetText || productionBoardAllowsGrainForValue(board) ? String(row.grainValue || "").trim() : "";
@@ -26109,6 +26458,76 @@ export default function ProjectDetailsPage() {
     });
   };
 
+  // A part on a sheet of that size: as it is if it fits, or — `turned` — with its grain the way that does; null if neither.
+  const rowFittingSheet = <T extends CutlistRow>(row: T, sheet: string, turned: boolean): T | null => {
+    const fits = (candidate: T) =>
+      !validateCutlistRowInput(candidate, String(candidate.partType || "").trim(), "", { trySheet: sheet }).some((issue) => isSheetSizeIssue(issue));
+    if (fits(row)) return row;
+    if (!turned || !productionBoardAllowsGrainForValue(String(row.board || "").trim())) return null;
+    return (
+      grainDimensionOptionsForRow(row)
+        .map((value) => ({ ...row, grainValue: value, grain: true }))
+        .find(fits) ?? null
+    );
+  };
+  const sheetAreaOf = (size: string) => (parseSheetSizePair(size) ?? [0, 0]).reduce((area, side) => area * side, 1);
+  // The sheet sizes Board Settings has a board in, everything else about it the same — smallest first.
+  const sheetsOfSameBoard = (board: ProductionBoardRow): string[] => {
+    const same = (item: ProductionBoardRow) =>
+      boardBaseLabelFromRow(item) === boardBaseLabelFromRow(board) &&
+      Boolean(item.grain) === Boolean(board.grain) &&
+      Boolean(item.lacquer) === Boolean(board.lacquer) &&
+      (String(item.edging || "").trim() || "Matching") === (String(board.edging || "").trim() || "Matching");
+    return productionForm.boardTypes
+      .filter(same)
+      .map((item) => String(item.sheetSize || "").trim())
+      .filter((size) => sheetAreaOf(size) > 0)
+      .sort((a, b) => sheetAreaOf(a) - sheetAreaOf(b));
+  };
+  const otherSheetOf = (board: ProductionBoardRow, sheet: string): OtherSheetBoard => {
+    const to = boardKeyFromRow({ ...board, sheetSize: sheet });
+    return { from: boardKeyFromRow(board), to, sheet, exists: productionForm.boardTypes.some((item) => boardKeyFromRow(item) === to) };
+  };
+  const boardRowOf = (value: string) => {
+    const key = resolveBoardKey(value);
+    return productionForm.boardTypes.find((item) => key && boardKeyFromRow(item) === key);
+  };
+  // The board for a part too big for its own's sheet: the same one, in the smallest sheet it fits — one that's there already,
+  // or else of the company's sheet sizes. None for a part no size is big enough for, or that fits the sheet it's on with its
+  // grain turned.
+  const biggerBoardFor = (row: CutlistRow): OtherSheetBoard | null => {
+    const board = boardRowOf(String(row.board || ""));
+    const fromSheet = String(board?.sheetSize || "").trim();
+    if (!board || !fromSheet || rowFittingSheet(row, fromSheet, true)) return null;
+    const companySizes = sheetSizeOptions
+      .map((option) => `${option.h} x ${option.w}`)
+      .filter((size) => sheetAreaOf(size) > 0)
+      .sort((a, b) => sheetAreaOf(a) - sheetAreaOf(b));
+    const sizes = [...sheetsOfSameBoard(board), ...companySizes];
+    const sheet = sizes.find((size) => rowFittingSheet(row, size, false)) ?? sizes.find((size) => rowFittingSheet(row, size, true));
+    return sheet ? otherSheetOf(board, sheet) : null;
+  };
+  // The same board in a smaller sheet, if Board Settings has it in one the part fits as it is.
+  const smallerBoardFor = (row: CutlistRow): OtherSheetBoard | null => {
+    const board = boardRowOf(String(row.board || ""));
+    if (!board) return null;
+    const area = sheetAreaOf(String(board.sheetSize || ""));
+    const sheet = sheetsOfSameBoard(board).find((size) => sheetAreaOf(size) < area && rowFittingSheet(row, size, false));
+    return sheet ? otherSheetOf(board, sheet) : null;
+  };
+  // The box to say so on: its longest side's — once it has its sizes.
+  const longestSideOf = (row: CutlistRow): string => {
+    if (isConfiguredDoorRowLike(row)) {
+      const fronts = configuredFrontSizes(row);
+      if (fronts.some((front) => !front.height || !front.width)) return "";
+      return Math.max(...fronts.map((front) => front.height)) >= Math.max(...fronts.map((front) => front.width)) ? "height" : "width";
+    }
+    const fields = isClassicDrawerRowLike(row) ? (["width", "depth"] as const) : (["height", "width", "depth"] as const);
+    const sides = fields.map((field) => [field, parsePositiveNumber(row[field]) ?? 0] as const).filter(([, size]) => size > 0);
+    // (A flat part has two, a cabinet all three.)
+    return sides.length < (isCabinetryPartType(String(row.partType || "")) ? 3 : 2) ? "" : sides.reduce((longest, side) => (side[1] > longest[1] ? side : longest))[0];
+  };
+
   const registerCutlistWarnCellRef = (rowKey: string, field: string) => (el: HTMLElement | null) => {
     const key = `${rowKey}::${field}`;
     if (el) {
@@ -26116,21 +26535,8 @@ export default function ProjectDetailsPage() {
       cutlistCellKeyOfEl.current.set(el, key);
     } else delete cutlistWarnCellElRefs.current[key];
   };
-  const CUTLIST_FIELD_BUBBLE_DURATION_MS = 10000;
-  const CUTLIST_FIELD_BUBBLE_EXIT_MS = 200;
-  const CUTLIST_BUBBLE_WIDTH = 260;
-  const CUTLIST_BUBBLE_HEIGHT_ESTIMATE = 64;
-  const CUTLIST_BUBBLE_GAP = 10;
-  const CUTLIST_BUBBLE_SCREEN_MARGIN = 8;
-  const setCutlistFieldBubblesTracked = (updater: (prev: CutlistFieldBubble[]) => CutlistFieldBubble[]) => {
-    setCutlistFieldBubbles((prev) => {
-      const next = updater(prev);
-      cutlistFieldBubblesRef.current = next;
-      return next;
-    });
-  };
-  // Cell red-highlight lives on the same clock as the bubble it's paired with — clearing one
-  // clears the other, instead of the old separate blinking-flash timer.
+  const CUTLIST_CELL_FLASH_MS = 10000;
+  // A box's moment of red over (clicked into, or fixed).
   const clearCutlistCellFlash = (key: string) => {
     const timer = cutlistFlashTimersRef.current[key];
     if (timer) {
@@ -26144,49 +26550,9 @@ export default function ProjectDetailsPage() {
       return next;
     });
   };
-  const dismissCutlistFieldBubble = (id: string) => {
-    delete cutlistFieldBubbleRectsRef.current[id];
-    const bubble = cutlistFieldBubblesRef.current.find((b) => b.id === id);
-    if (bubble) bubble.fieldKeys.forEach((fieldKey) => clearCutlistCellFlash(fieldKey));
-    setCutlistFieldBubblesTracked((prev) => prev.map((b) => (b.id === id ? { ...b, removing: true } : b)));
-    window.setTimeout(() => {
-      setCutlistFieldBubblesTracked((prev) => prev.filter((b) => b.id !== id));
-    }, CUTLIST_FIELD_BUBBLE_EXIT_MS);
-  };
-  // A row's key: its bubble gone. One of its fields ("rowKey::field" — clicked to fix it): just that field's line off its
-  // row's bubble, the bubble gone with its last.
-  const dismissCutlistFieldBubbleByKey = (key: string) => {
-    const match = cutlistFieldBubblesRef.current.find((b) => !b.removing && (b.key === key || b.fieldKeys.includes(key)));
-    if (!match) return;
-    if (match.key !== key && match.fieldKeys.length > 1) {
-      setCutlistFieldBubblesTracked((prev) =>
-        prev.map((b) => {
-          if (b.id !== match.id) return b;
-          const index = b.fieldKeys.indexOf(key);
-          return { ...b, fieldKeys: b.fieldKeys.filter((_, i) => i !== index), messages: b.messages.filter((_, i) => i !== index) };
-        }),
-      );
-      return;
-    }
-    const timer = cutlistFieldBubbleTimersRef.current[match.key];
-    if (timer) {
-      window.clearTimeout(timer);
-      delete cutlistFieldBubbleTimersRef.current[match.key];
-    }
-    dismissCutlistFieldBubble(match.id);
-  };
-  // A row's warning bubbles/red-highlight normally clear themselves once the field they're
-  // anchored to is fixed — but a force-deleted row (double-click on its own X, bypassing the
-  // warning) skips straight past that, so any bubble still up for it would otherwise be left
-  // dangling with nothing left to point at. Fades it away the same way fixing the field would.
-  // Reads the live bubble list (a ref, not the cutlistCellWarnings state) because the
-  // "clear this row before deleting" guard warnings are shown purely via
-  // flashCutlistWarningCells/showCutlistFieldBubbles — they never touch cutlistCellWarnings at
-  // all, so keying off that state here would silently find nothing to dismiss.
+  // Every box of a row's: one taken out (its X double-clicked) with warnings still on it — nothing left for them to be about.
   const dismissAllWarningsForRow = (rowId: string) => {
-    cutlistFieldBubblesRef.current
-      .filter((bubble) => bubble.key === rowId && !bubble.removing)
-      .forEach((bubble) => dismissCutlistFieldBubbleByKey(bubble.key));
+    for (const key of Object.keys(cutlistFlashingCells)) if (key.startsWith(`${rowId}::`)) clearCutlistCellFlash(key);
     setCutlistCellWarnings((prev) => {
       if (!prev[rowId]) return prev;
       const next = { ...prev };
@@ -26194,369 +26560,59 @@ export default function ProjectDetailsPage() {
       return next;
     });
   };
-  const clampCutlistBubbleTailOffset = (offset: number, boxSize: number) => {
-    const limit = Math.max(0, boxSize / 2 - 20);
-    return Math.max(-limit, Math.min(limit, offset));
-  };
-  const computeCutlistBubbleCandidate = (placement: CutlistBubblePlacement, anchor: CutlistBubbleAnchor) => {
-    const w = CUTLIST_BUBBLE_WIDTH;
-    const h = CUTLIST_BUBBLE_HEIGHT_ESTIMATE;
-    const gap = CUTLIST_BUBBLE_GAP;
-    if (placement === "above") {
-      const boxLeft = anchor.centerX - w / 2;
-      const boxTop = anchor.top - gap - h;
-      return { boxLeft, boxTop, tailOffset: clampCutlistBubbleTailOffset(anchor.centerX - (boxLeft + w / 2), w) };
-    }
-    if (placement === "below") {
-      const boxLeft = anchor.centerX - w / 2;
-      const boxTop = anchor.bottom + gap;
-      return { boxLeft, boxTop, tailOffset: clampCutlistBubbleTailOffset(anchor.centerX - (boxLeft + w / 2), w) };
-    }
-    if (placement === "right") {
-      const boxLeft = anchor.right + gap;
-      const boxTop = anchor.centerY - h / 2;
-      return { boxLeft, boxTop, tailOffset: clampCutlistBubbleTailOffset(anchor.centerY - (boxTop + h / 2), h) };
-    }
-    const boxLeft = anchor.left - gap - w;
-    const boxTop = anchor.centerY - h / 2;
-    return { boxLeft, boxTop, tailOffset: clampCutlistBubbleTailOffset(anchor.centerY - (boxTop + h / 2), h) };
-  };
-  const isCutlistBubbleOnScreen = (boxLeft: number, boxTop: number) =>
-    boxLeft >= CUTLIST_BUBBLE_SCREEN_MARGIN &&
-    boxLeft + CUTLIST_BUBBLE_WIDTH <= window.innerWidth - CUTLIST_BUBBLE_SCREEN_MARGIN &&
-    boxTop >= CUTLIST_BUBBLE_SCREEN_MARGIN &&
-    boxTop + CUTLIST_BUBBLE_HEIGHT_ESTIMATE <= window.innerHeight - CUTLIST_BUBBLE_SCREEN_MARGIN;
-  const cutlistBubbleRectsOverlap = (
-    a: { left: number; top: number; right: number; bottom: number },
-    b: { left: number; top: number; right: number; bottom: number },
-    pad = 6,
-  ) => a.left < b.right + pad && a.right + pad > b.left && a.top < b.bottom + pad && a.bottom + pad > b.top;
-  // A row missing 2 of its 3 dimensions gets the identical "Fill at least 2 dimensions" issue
-  // attached to every empty dimension field — shown as-is that's one bubble per empty field,
-  // stacked on top of each other. Collapse those into a single bubble anchored to Width (the
-  // middle of the three dimension columns) instead of one per field.
-  const CUTLIST_DIMENSION_FIELDS = new Set(["height", "width", "depth"]);
-  const normalizeCutlistWarningsForDisplay = (warnings: Record<string, Record<string, string>>) => {
-    const normalized: Record<string, Record<string, string>> = {};
-    for (const [rowKey, rowWarnings] of Object.entries(warnings)) {
-      const entries = Object.entries(rowWarnings);
-      const dimensionEntries = entries.filter(
-        ([field, msg]) => CUTLIST_DIMENSION_FIELDS.has(field) && msg.toLowerCase().includes("fill at least 2"),
-      );
-      if (dimensionEntries.length > 1) {
-        const dimensionKeys = new Set(dimensionEntries.map(([field]) => field));
-        const rest = Object.fromEntries(entries.filter(([field]) => !dimensionKeys.has(field)));
-        normalized[rowKey] = { ...rest, width: dimensionEntries[0][1] };
-      } else {
-        normalized[rowKey] = rowWarnings;
+  // What a red box's warning says, for the bubble over it (the mouse on it — CellWarningBubble): its own — the one it was just
+  // lit for, else the one it's red till fixed for — by the cell it's in. Without what it starts with to say whose it is
+  // ("Pantry: ...", "Pantry | Hinges: ..."), or which box "(Height/Width/Depth)": the bubble's pointing at it.
+  const inCutlistCellAt = <T,>(box: HTMLElement, find: (key: string) => T | null): T | null => {
+    for (let at: HTMLElement | null = box; at; at = at.parentElement) {
+      for (const key of [cutlistCellKeyOfEl.current.get(at), at.dataset.sumCell]) {
+        const found = key ? find(key) : null;
+        if (found) return found;
       }
-    }
-    return normalized;
-  };
-  // Anchors a small glass speech-bubble to whichever cell/field a validation issue belongs to,
-  // instead of surfacing it in the top activity feed. Reuses the exact warnings map every call
-  // site already builds for flashCutlistWarningCells, so no call sites needed to change. Tries
-  // above/below/right/left in that order and picks the first placement that both stays fully
-  // on-screen and doesn't overlap any other currently-visible bubble.
-  // Validation messages are built as "{row label or name}: ..." (or "{row label} | Field: ..."
-  // for grain) so the top activity feed can say which row they're about — but the bubble is
-  // already anchored right on the offending cell, so that row-identifying lead-in is just noise
-  // there. Strip everything up to the first ":" or "|" separator, keeping only the actual
-  // message (and, for the grain case, the "Field:" part after the "|", which isn't a row label).
-  // The "(Height/Width/Depth)" hint is likewise redundant once the bubble is already pointing at
-  // one specific dimension cell.
-  const stripCutlistBubbleRowLabel = (message: string) =>
-    message.replace(/^[^:|]+[:|]\s*/, "").replace(/\s*\(Height\/Width\/Depth\)/i, "");
-  const CUTLIST_BUBBLE_FIELD_ORDER = ["partType", "room", "board", "name", "height", "width", "depth", "quantity", "clashing", "information", "grain"];
-  const cutlistBubbleFieldRank = (field: string) => {
-    const rank = CUTLIST_BUBBLE_FIELD_ORDER.indexOf(field);
-    return rank < 0 ? CUTLIST_BUBBLE_FIELD_ORDER.length : rank;
-  };
-  // A row bubble's lines: what it's missing on one ("Missing: Board, Part Name, Quantity" — from the "… is required"
-  // kind of warning), then anything else wrong, each its own line.
-  const cutlistBubbleMissingName = (message: string) => {
-    const required = /^(.+?) is required(?: for drawer parts)?\.?$/i.exec(message.trim());
-    if (required) return required[1];
-    if (/^quantity must be greater than 0\.?$/i.test(message.trim())) return "Quantity";
-    if (/^fill at least 2 dimensions\.?$/i.test(message.trim())) return "2 of Height / Width / Depth";
-    return "";
-  };
-  // The cell a bubble points at: the first of its fields that's on the page.
-  const cutlistBubbleCell = (fieldKeys: string[]): HTMLElement | null => {
-    for (const fieldKey of fieldKeys) {
-      const el = cutlistWarnCellElRefs.current[fieldKey];
-      if (!el?.isConnected) continue;
-      const rect = el.getBoundingClientRect();
-      if (rect.width || rect.height) return el;
     }
     return null;
   };
-  const cutlistBubbleAnchorOf = (cell: HTMLElement): CutlistBubbleAnchor => {
-    const rect = cell.getBoundingClientRect();
-    return {
-      left: rect.left,
-      top: rect.top,
-      right: rect.right,
-      bottom: rect.bottom,
-      centerX: rect.left + rect.width / 2,
-      centerY: rect.top + rect.height / 2,
-    };
-  };
-  // Which side of its cell a bubble goes: on screen and clear of the others (`obstacles`) if it can be.
-  const placeCutlistFieldBubble = (
-    key: string,
-    anchor: CutlistBubbleAnchor,
-    obstacles: Array<{ left: number; top: number; right: number; bottom: number }>,
-  ) => {
-    const PLACEMENT_ORDER: CutlistBubblePlacement[] = ["above", "below", "right", "left"];
-    let chosen: { boxLeft: number; boxTop: number; tailOffset: number; placement: CutlistBubblePlacement } | null = null;
-    // If this exact cell already settled on a placement before (e.g. it had to dodge another
-    // bubble last time), keep reusing that spot as long as it's still valid — otherwise the
-    // bubble would hop to a different side every time the same issue re-triggers.
-    const remembered = cutlistBubblePlacementMemoryRef.current[key];
-    if (remembered) {
-      const candidate = computeCutlistBubbleCandidate(remembered, anchor);
-      const box = {
-        left: candidate.boxLeft,
-        top: candidate.boxTop,
-        right: candidate.boxLeft + CUTLIST_BUBBLE_WIDTH,
-        bottom: candidate.boxTop + CUTLIST_BUBBLE_HEIGHT_ESTIMATE,
-      };
-      if (isCutlistBubbleOnScreen(candidate.boxLeft, candidate.boxTop) && !obstacles.some((o) => cutlistBubbleRectsOverlap(o, box))) {
-        chosen = { ...candidate, placement: remembered };
-      }
-    }
-    for (const placement of chosen ? [] : PLACEMENT_ORDER) {
-      const candidate = computeCutlistBubbleCandidate(placement, anchor);
-      if (!isCutlistBubbleOnScreen(candidate.boxLeft, candidate.boxTop)) continue;
-      const box = {
-        left: candidate.boxLeft,
-        top: candidate.boxTop,
-        right: candidate.boxLeft + CUTLIST_BUBBLE_WIDTH,
-        bottom: candidate.boxTop + CUTLIST_BUBBLE_HEIGHT_ESTIMATE,
-      };
-      if (obstacles.some((o) => cutlistBubbleRectsOverlap(o, box))) continue;
-      chosen = { ...candidate, placement };
-      break;
-    }
-    if (!chosen) {
-      // Nothing avoided both overlap and going off-screen — prefer staying on screen even if
-      // that means a slight overlap (only happens when a viewport is crowded with many
-      // simultaneous errors).
-      for (const placement of PLACEMENT_ORDER) {
-        const candidate = computeCutlistBubbleCandidate(placement, anchor);
-        if (isCutlistBubbleOnScreen(candidate.boxLeft, candidate.boxTop)) {
-          chosen = { ...candidate, placement };
-          break;
-        }
-      }
-    }
-    if (!chosen) {
-      // Extremely rare (viewport too small for any placement to fully clear the edges) —
-      // fall back to "above" as-is rather than a raw pixel clamp, which would fight the
-      // anchor+transform rendering below and could detach the tail from the box again.
-      chosen = { ...computeCutlistBubbleCandidate("above", anchor), placement: "above" };
-    }
-    return chosen;
-  };
-  // Where a bubble sits: right on its cell's own edge, then shifted back by its own size (a transform), so its pointer
-  // always touches the cell however tall its message makes it.
-  const cutlistBubbleWrapperStyle = (placement: CutlistBubblePlacement, anchor: CutlistBubbleAnchor) => {
-    const px = (value: number) => `${Math.round(value * 10) / 10}px`;
-    if (placement === "above") return { left: px(anchor.centerX), top: px(anchor.top - CUTLIST_BUBBLE_GAP), transform: "translate(-50%, -100%)" };
-    if (placement === "below") return { left: px(anchor.centerX), top: px(anchor.bottom + CUTLIST_BUBBLE_GAP), transform: "translateX(-50%)" };
-    if (placement === "right") return { left: px(anchor.right + CUTLIST_BUBBLE_GAP), top: px(anchor.centerY), transform: "translateY(-50%)" };
-    return { left: px(anchor.left - CUTLIST_BUBBLE_GAP), top: px(anchor.centerY), transform: "translate(-100%, -50%)" };
-  };
-  // Every bubble follows its row: as the rows move (those that went in the list gone from above it, scrolled along), it goes
-  // with its cell — straight onto the page each frame, no re-render — and, once they're still again, round to whichever side
-  // is clear now. Its cell scrolled out of sight: hidden till it's back; gone altogether: the bubble goes too.
-  const cutlistFieldBubblesUp = cutlistFieldBubbles.length > 0;
-  useEffect(() => {
-    if (!cutlistFieldBubblesUp) return;
-    const SETTLED_FRAMES = 6;
-    const GONE_FRAMES = 20;
-    let frame = 0;
-    let moving = false;
-    let still = 0;
-    const last = new Map<string, string>();
-    const gone = new Map<string, number>();
-    const isInView = (cell: HTMLElement, anchor: CutlistBubbleAnchor) => {
-      for (let at = cell.parentElement; at && at !== document.body; at = at.parentElement) {
-        const { overflowX, overflowY } = window.getComputedStyle(at);
-        if (overflowX === "visible" && overflowY === "visible") continue;
-        const box = at.getBoundingClientRect();
-        if (overflowY !== "visible" && (anchor.centerY < box.top || anchor.centerY > box.bottom)) return false;
-        if (overflowX !== "visible" && (anchor.centerX < box.left || anchor.centerX > box.right)) return false;
-      }
-      return true;
-    };
-    const follow = () => {
-      frame = window.requestAnimationFrame(follow);
-      let moved = false;
-      const anchors = new Map<string, CutlistBubbleAnchor>();
-      for (const bubble of cutlistFieldBubblesRef.current) {
-        const node = cutlistFieldBubbleElRefs.current[bubble.id];
-        if (!node || bubble.removing) continue;
-        const cell = cutlistBubbleCell(bubble.fieldKeys);
-        if (!cell) {
-          const frames = (gone.get(bubble.id) ?? 0) + 1;
-          gone.set(bubble.id, frames);
-          if (frames === GONE_FRAMES) dismissCutlistFieldBubbleByKey(bubble.key);
-          continue;
-        }
-        gone.delete(bubble.id);
-        const anchor = cutlistBubbleAnchorOf(cell);
-        anchors.set(bubble.id, anchor);
-        const at = `${Math.round(anchor.left)},${Math.round(anchor.top)},${Math.round(anchor.right)},${Math.round(anchor.bottom)}`;
-        const before = last.get(bubble.id);
-        if (before !== at) {
-          last.set(bubble.id, at);
-          if (before !== undefined) moved = true;
-        }
-        const style = cutlistBubbleWrapperStyle(bubble.placement, anchor);
-        if (node.style.left !== style.left) node.style.left = style.left;
-        if (node.style.top !== style.top) node.style.top = style.top;
-        // (Looked up only as it moves: it's a walk up the page.)
-        if (before !== at) node.style.visibility = isInView(cell, anchor) ? "visible" : "hidden";
-      }
-      if (moved) {
-        moving = true;
-        still = 0;
-        return;
-      }
-      if (!moving) return;
-      still += 1;
-      if (still < SETTLED_FRAMES) return;
-      moving = false;
-      const obstacles: Array<{ left: number; top: number; right: number; bottom: number }> = [];
-      const placed = new Map<string, { anchor: CutlistBubbleAnchor; tailOffset: number; placement: CutlistBubblePlacement }>();
-      for (const bubble of cutlistFieldBubblesRef.current) {
-        const anchor = anchors.get(bubble.id);
-        if (!anchor || cutlistFieldBubbleElRefs.current[bubble.id]?.style.visibility === "hidden") continue;
-        const chosen = placeCutlistFieldBubble(bubble.key, anchor, obstacles);
-        const box = {
-          left: chosen.boxLeft,
-          top: chosen.boxTop,
-          right: chosen.boxLeft + CUTLIST_BUBBLE_WIDTH,
-          bottom: chosen.boxTop + CUTLIST_BUBBLE_HEIGHT_ESTIMATE,
-        };
-        obstacles.push(box);
-        cutlistFieldBubbleRectsRef.current[bubble.id] = box;
-        cutlistBubblePlacementMemoryRef.current[bubble.key] = chosen.placement;
-        if (chosen.placement !== bubble.placement) placed.set(bubble.id, { anchor, tailOffset: chosen.tailOffset, placement: chosen.placement });
-      }
-      if (placed.size) setCutlistFieldBubblesTracked((prev) => prev.map((bubble) => ({ ...bubble, ...(placed.get(bubble.id) ?? {}) })));
-    };
-    frame = window.requestAnimationFrame(follow);
-    return () => window.cancelAnimationFrame(frame);
-  }, [cutlistFieldBubblesUp]);
-  const showCutlistFieldBubbles = (rawWarnings: Record<string, Record<string, string>>) => {
-    if (typeof window === "undefined") return;
-    const warnings = normalizeCutlistWarningsForDisplay(rawWarnings);
-    // A bubble being re-triggered for the exact same key (nothing changed, user just clicked
-    // again) is about to be replaced by a fresh one at the same spot — its own stale rect must
-    // not count as an obstacle against itself, or the remembered-placement check below would
-    // always see a "collision" with its own old position and needlessly relocate every time.
-    const incomingRowKeys = new Set(Object.keys(warnings));
-    const obstacles: Array<{ left: number; top: number; right: number; bottom: number }> = cutlistFieldBubblesRef.current
-      .filter((b) => !incomingRowKeys.has(b.key))
-      .map((b) => cutlistFieldBubbleRectsRef.current[b.id])
-      .filter((rect): rect is { left: number; top: number; right: number; bottom: number } => Boolean(rect));
-    const additions: CutlistFieldBubble[] = [];
-    for (const [rowKey, rowWarnings] of Object.entries(warnings)) {
-      // One bubble for the row, listing everything it's missing — pointing at the first of its fields with a warning
-      // that's on screen (in the order its fields run), each of them still lit red.
-      const fieldEntries = Object.entries(rowWarnings)
-        .filter(([, message]) => Boolean(message))
-        .sort(([a], [b]) => cutlistBubbleFieldRank(a) - cutlistBubbleFieldRank(b));
-      const fieldKeys = fieldEntries.map(([field]) => `${rowKey}::${field}`);
-      const messages = fieldEntries.map(([, message]) => stripCutlistBubbleRowLabel(message));
-      const cell = cutlistBubbleCell(fieldKeys);
-      if (!cell) continue;
-      const key = rowKey;
-      const anchor = cutlistBubbleAnchorOf(cell);
-      const chosen = placeCutlistFieldBubble(key, anchor, obstacles);
-      cutlistBubblePlacementMemoryRef.current[key] = chosen.placement;
-      obstacles.push({
-        left: chosen.boxLeft,
-        top: chosen.boxTop,
-        right: chosen.boxLeft + CUTLIST_BUBBLE_WIDTH,
-        bottom: chosen.boxTop + CUTLIST_BUBBLE_HEIGHT_ESTIMATE,
-      });
-      additions.push({
-        id: `${key}:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`,
-        key,
-        fieldKeys,
-        messages,
-        anchor,
-        tailOffset: chosen.tailOffset,
-        placement: chosen.placement,
-        removing: false,
-      });
-    }
-    if (!additions.length) return;
-    const keys = new Set(additions.map((b) => b.key));
-    setCutlistFieldBubblesTracked((prev) => {
-      prev.forEach((b) => {
-        if (keys.has(b.key)) delete cutlistFieldBubbleRectsRef.current[b.id];
-      });
-      return [...prev.filter((b) => !keys.has(b.key)), ...additions];
+  // (Red only: one that's been put right keeps its line in cutlistCellWarnings.)
+  const cutlistWarningAt = (box: HTMLElement) =>
+    inCutlistCellAt(box, (key) => {
+      const [rowId, field] = key.split("::");
+      const message = isFlashingCell(rowId, field) ? cutlistFlashingCells[key] || cutlistCellWarnings[rowId]?.[field] || "" : "";
+      return message ? { rowId, message } : null;
     });
-    additions.forEach((bubble) => {
-      // Recompute the same approximate box used during placement — cheap and deterministic —
-      // purely so later calls have something to check new candidates against.
-      const approxBox = computeCutlistBubbleCandidate(bubble.placement, bubble.anchor);
-      cutlistFieldBubbleRectsRef.current[bubble.id] = {
-        left: approxBox.boxLeft,
-        top: approxBox.boxTop,
-        right: approxBox.boxLeft + CUTLIST_BUBBLE_WIDTH,
-        bottom: approxBox.boxTop + CUTLIST_BUBBLE_HEIGHT_ESTIMATE,
-      };
-      const existingTimer = cutlistFieldBubbleTimersRef.current[bubble.key];
-      if (existingTimer) window.clearTimeout(existingTimer);
-      cutlistFieldBubbleTimersRef.current[bubble.key] = window.setTimeout(() => {
-        delete cutlistFieldBubbleTimersRef.current[bubble.key];
-        dismissCutlistFieldBubble(bubble.id);
-      }, CUTLIST_FIELD_BUBBLE_DURATION_MS);
+  const cutlistSmallerSheetAt = (box: HTMLElement) =>
+    inCutlistCellAt(box, (key) => {
+      const board = cutlistSmallerSheets.get(key);
+      return board ? { rowId: key.split("::")[0], board } : null;
     });
-  };
-  // Dismiss-on-click: clicking the cell/field that raised a warning, anywhere in the app, clears
-  // its bubble early. Delegated once at the document level instead of touching every field's own
-  // click handler individually.
+  const cutlistWarningMessageAt = (box: HTMLElement): string =>
+    (cutlistWarningAt(box)?.message ?? "").replace(/^[^:|]+[:|]\s*/, "").replace(/\s*\(Height\/Width\/Depth\)/i, "");
+  // Clicking into a box lit red for a moment puts its red out (one with something still to fix in it stays red). One listener
+  // for them all, not each box's own. Not where there's no mouse: a tap's what brings its message up there.
   useEffect(() => {
-    const onDocumentClickDismissesBubble = (event: MouseEvent) => {
+    const onDocumentClickClearsFlash = (event: MouseEvent) => {
       const target = event.target as Node | null;
-      if (!target) return;
+      if (!target || window.matchMedia("(hover: none)").matches) return;
       for (const key of Object.keys(cutlistWarnCellElRefs.current)) {
         const el = cutlistWarnCellElRefs.current[key];
         if (el && el.contains(target)) {
-          dismissCutlistFieldBubbleByKey(key);
           clearCutlistCellFlash(key);
         }
       }
     };
-    document.addEventListener("click", onDocumentClickDismissesBubble, true);
-    return () => document.removeEventListener("click", onDocumentClickDismissesBubble, true);
+    document.addEventListener("click", onDocumentClickClearsFlash, true);
+    return () => document.removeEventListener("click", onDocumentClickClearsFlash, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Steady (non-blinking) red highlight on the cell, up with its bubble — and, if it's something to fix, on after it's gone
-  // until it is (cutlistUnfixedCells).
-  const flashCutlistWarningCells = (rawWarnings: Record<string, Record<string, string>>) => {
-    showCutlistFieldBubbles(rawWarnings);
-    const warnings = normalizeCutlistWarningsForDisplay(rawWarnings);
-    const flashKeys: string[] = [];
-    for (const [rowKey, rowWarnings] of Object.entries(warnings)) {
-      for (const field of Object.keys(rowWarnings)) {
-        flashKeys.push(`${rowKey}::${field}`);
-      }
-    }
+  // Boxes with something wrong lit red — what's wrong said on pointing at one (CellWarningBubble) — for a moment, and, one
+  // with something to fix, on after that until it is (cutlistUnfixedCells). (A cabinet's sub part, shut, isn't opened for it:
+  // its bubble has how many are in it — cabinetRowErrorCount.)
+  const flashCutlistWarningCells = (warnings: Record<string, Record<string, string>>) => {
+    const flashes = Object.entries(warnings).flatMap(([rowKey, rowWarnings]) =>
+      Object.entries(rowWarnings).map(([field, message]) => [`${rowKey}::${field}`, message || "Check this"] as const),
+    );
+    const flashKeys = flashes.map(([key]) => key);
     if (!flashKeys.length) return;
-    setCutlistFlashingCells((prev) => {
-      const next = { ...prev };
-      flashKeys.forEach((key) => { next[key] = true; });
-      return next;
-    });
+    setCutlistFlashingCells((prev) => ({ ...prev, ...Object.fromEntries(flashes) }));
     flashKeys.forEach((key) => {
       const existing = cutlistFlashTimersRef.current[key];
       if (existing) window.clearTimeout(existing);
@@ -26568,16 +26624,17 @@ export default function ProjectDetailsPage() {
           delete next[key];
           return next;
         });
-      }, CUTLIST_FIELD_BUBBLE_DURATION_MS);
+      }, CUTLIST_CELL_FLASH_MS);
     });
   };
 
   const isFlashingCell = (rowKey: string, field: string) =>
     Boolean(cutlistFlashingCells[`${rowKey}::${field}`]) || cutlistUnfixedCells.has(`${rowKey}::${field}`);
-  // (What's wrong with it, on pointing at it — while it still is.)
+  // (What's wrong with it, for a screen reader — while it still is: the bubble over it says so on pointing at it.)
   const warningForCell = (rowKey: string, field: string) => (isFlashingCell(rowKey, field) ? (cutlistCellWarnings[rowKey]?.[field] ?? "") : "");
+  // (Yellow: nothing wrong — its part would fit a smaller sheet, offered over it as a red one's bigger sheet is.)
   const warningClassForCell = (rowKey: string, field: string) =>
-    isFlashingCell(rowKey, field) ? "cutlist-cell-flash-red" : "";
+    isFlashingCell(rowKey, field) ? "cutlist-cell-flash-red" : cutlistSmallerSheets.has(`${rowKey}::${field}`) ? "cutlist-cell-offer" : "";
   const warningStyleForCell = (
     rowKey: string,
     field: string,
@@ -26593,7 +26650,17 @@ export default function ProjectDetailsPage() {
           // against it, so force black for as long as the warning itself is showing.
           color: "#000000",
         }
-      : base;
+      : cutlistSmallerSheets.has(`${rowKey}::${field}`)
+        ? { ...base, ...CUTLIST_OFFER_STYLE }
+        : base;
+  // A set-up front row's box for one of its fronts: red if it's an empty one — or, with none of them empty, whichever it is.
+  const frontWarningFor = (rowKey: string, field: string, values: unknown[], index: number) => {
+    const blank = (value: unknown) => !String(value ?? "").trim();
+    const red = isFlashingCell(rowKey, field) && (blank(values[index]) || !values.some(blank));
+    const offers = !isFlashingCell(rowKey, field) && cutlistSmallerSheets.has(`${rowKey}::${field}`);
+    const style = <T extends { backgroundColor?: string; borderColor?: string; color?: string }>(base: T): T => (red || offers ? { ...base, ...warningStyleForCell(rowKey, field, {}) } : base);
+    return { red, className: red ? " cutlist-cell-flash-red" : offers ? " cutlist-cell-offer" : "", style };
+  };
   const clearWarningForCell = (rowKey: string, field: string) => {
     setCutlistCellWarnings((prev) => {
       if (!prev[rowKey]?.[field]) return prev;
@@ -26838,7 +26905,7 @@ export default function ProjectDetailsPage() {
       cutlistRowLabelFor(row, "Entry"),
     ));
     if (singleErrors.length) {
-      // Same as Initial Measure: surface this as glass bubbles anchored to the offending cell
+      // Same as Initial Measure: light the offending cell red, its message on pointing at it
       // (flashCutlistWarningCells) only — no separate top-feed entry, so a validation error
       // doesn't also flood the activity feed with a duplicate message.
       const warnings = { single: makeWarningMapForRow(singleErrors) };
@@ -27434,7 +27501,7 @@ export default function ProjectDetailsPage() {
         setOrderOtherRowsByCategory(nextOther);
         setOrderMiscDraftByCategory(nextMisc);
         const lines = order.hinges.length + order.other.length + order.misc.length;
-        logProjectChange(`Order (${orderHardware?.name || orderCategory}) — ${lines} ${lines === 1 ? "line" : "lines"} imported from ${cutlistImport.fileName}`);
+        logProjectChange(`Hardware (${orderHardware?.name || orderCategory}) — ${lines} ${lines === 1 ? "line" : "lines"} imported from ${cutlistImport.fileName}`);
       }
     }
 
@@ -27528,6 +27595,12 @@ export default function ProjectDetailsPage() {
   // (Under a List part open in Edit: an id that's part of that edit's, kept out of the Entry as its is — added to the list
   // when it's saved.)
   const subPartDraftIdUnder = (mainRowId: string, id: string) => (isCutlistListEditDraftId(mainRowId) ? cutlistListEditSubDraftId(mainRowId, id) : id);
+  // Fronts put under a cabinet in the Cutlist Entry: as wide as it has them (any other part, as it is).
+  const withCabinetFrontWidth = (main: CutlistDraftRow, subs: CutlistDraftRow[], row: CutlistDraftRow): CutlistDraftRow => {
+    if (!isCabinetryPartType(main.partType) || !isDoorPartType(String(row.partType || "")) || String(row.width ?? "").trim()) return row;
+    const width = cabinetSubsFollowing(main, main, [...subs, row]).get(row.id)?.width;
+    return width ? { ...row, width } : row;
+  };
   const addSubPartDraftRow = (mainRowId: string, subPartType: string, extra?: Partial<CutlistDraftRow>) => {
     if (subPartDraftRowIds.has(mainRowId)) return; // sub parts can't have their own sub parts
     setCutlistDraftRows((prev) => {
@@ -27584,8 +27657,9 @@ export default function ProjectDetailsPage() {
         nextIds.add(subPart.id);
         return nextIds;
       });
+      openCabinetSubRows([subPart.id]);
       const next = [...prev];
-      next.splice(insertIndex, 0, subPart);
+      next.splice(insertIndex, 0, withCabinetFrontWidth(mainRow, prev.slice(mainIndex + 1, insertIndex), subPart));
       return next;
     });
   };
@@ -27723,8 +27797,9 @@ export default function ProjectDetailsPage() {
         nextIds.add(subPart.id);
         return nextIds;
       });
+      openCabinetSubRows([subPart.id]);
       const next = [...prev];
-      next.splice(insertIndex, 0, subPart);
+      next.splice(insertIndex, 0, withCabinetFrontWidth(mainRow, prev.slice(mainIndex + 1, insertIndex), subPart));
       return next;
     });
   };
@@ -27747,11 +27822,15 @@ export default function ProjectDetailsPage() {
         if (i !== index && !nextManual[i]) nextWidths[i] = nextValue;
       }
     }
-    updateDraftCutlistRow(id, {
-      doorFrontWidths: nextWidths,
-      doorFrontWidthManual: nextManual,
-      width: broadcast ? nextValue : existing.width,
-    });
+    updateDraftCutlistRow(
+      id,
+      {
+        doorFrontWidths: nextWidths,
+        doorFrontWidthManual: nextManual,
+        width: broadcast ? nextValue : existing.width,
+      },
+      true,
+    );
   };
 
   const onDraftFrontWidthLinkToggle = (id: string, index: number, linked: boolean) => {
@@ -27788,11 +27867,15 @@ export default function ProjectDetailsPage() {
         if (i !== index && !nextManual[i]) nextHeights[i] = nextValue;
       }
     }
-    updateDraftCutlistRow(id, {
-      doorFrontHeights: nextHeights,
-      doorFrontHeightManual: nextManual,
-      height: broadcast ? nextValue : existing.height,
-    });
+    updateDraftCutlistRow(
+      id,
+      {
+        doorFrontHeights: nextHeights,
+        doorFrontHeightManual: nextManual,
+        height: broadcast ? nextValue : existing.height,
+      },
+      true,
+    );
   };
 
   const onDraftFrontHeightLinkToggle = (id: string, index: number, linked: boolean) => {
@@ -28112,9 +28195,11 @@ export default function ProjectDetailsPage() {
       fieldLabel, fieldBg, fieldBorder, fieldText, gapKey, compact, grainValue, grainCandidates,
     } = params;
     const rowId = gapKey.split(":")[0];
+    const valuesShown = values.map((value, i) => (manual && !manual[i] && resolvedValues[i] > 0 ? formatDoorFrontHeightValue(resolvedValues[i]) : value));
     return (
       <div className="flex flex-col">
-        {values.map((value, index) => {
+        {values.map((_, index) => {
+          const warning = frontWarningFor(rowId, fieldLabel, valuesShown, index);
           const isGrainMatch = grainAxisSelected(String(grainValue ?? ""), fieldLabel as "height" | "width" | "depth", grainCandidates);
           return (
           <Fragment key={index}>
@@ -28132,13 +28217,13 @@ export default function ProjectDetailsPage() {
               <input
                 disabled={productionReadOnly}
                 inputMode="decimal"
-                title={`Front ${index + 1} ${fieldLabel}`}
+                title={warning.red ? undefined : `Front ${index + 1} ${fieldLabel}`}
                 data-sum-cell={`${rowId}::${fieldLabel === "width" ? "frontWidth" : "frontHeight"}_${index}`}
-                value={manual && !manual[index] && resolvedValues[index] > 0 ? formatDoorFrontHeightValue(resolvedValues[index]) : value}
+                value={valuesShown[index]}
                 onChange={(e) => onValueChange(index, e.target.value)}
                 onBlur={() => onValueBlur(index)}
-                className={`cutlist-field ${compact ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 text-center cs-frontbank-ghost`}
-                style={{ backgroundColor: fieldBg, borderColor: fieldBorder, color: fieldText, ...(isGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
+                className={`cutlist-field ${compact ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 text-center cs-frontbank-ghost${warning.className}`}
+                style={{ ...warning.style({ backgroundColor: fieldBg, borderColor: fieldBorder, color: fieldText }), ...(isGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
               />
             </div>
             {index < values.length - 1 ? (
@@ -28283,7 +28368,9 @@ export default function ProjectDetailsPage() {
   };
 
   const onDraftDoorModeChange = (id: string, mode: "manual" | "door" | "drawer") => {
-    const nextBaseCabHeight = resolvedProductionBaseCabHeight;
+    // (Under a cabinet: the cabinet's height, and — its width not typed by hand — as wide as it has doors, or drawer fronts.)
+    const cabinet = subPartDraftRowIds.has(id) ? draftCabinetOf(id) : null;
+    const nextBaseCabHeight = String(cabinet?.main.height ?? "").trim() || resolvedProductionBaseCabHeight;
     const nextTopGap =
       mode === "door"
         ? productionForm.cabinetry.topScribers
@@ -28297,8 +28384,21 @@ export default function ProjectDetailsPage() {
           ? projectGapAllowancesDraft.baseHorizontalGapWrapOverHandles
           : projectGapAllowancesDraft.baseHorizontalGapNormalHandles;
     const nextSideGap = numericDecimalText(projectGapAllowancesDraft.baseVerticalGapDoorsPanels);
-    const existing = cutlistDraftRows.find((row) => row.id === id);
+    const found = cutlistDraftRows.find((row) => row.id === id);
+    const autoWidth =
+      cabinet && found && !cabinetSizeTyped(found, "width")
+        ? withCabinetFrontWidth(cabinet.main, [], {
+            ...found,
+            width: "",
+            doorMode: mode,
+            doorFrontCount: mode === "manual" ? "" : "1",
+            doorSideLeftGap: found.doorSideLeftGap || nextSideGap,
+            doorSideRightGap: found.doorSideRightGap || nextSideGap,
+          }).width
+        : "";
+    const existing = found && autoWidth ? { ...found, width: autoWidth } : found;
     updateDraftCutlistRow(id, {
+      ...(autoWidth ? { width: autoWidth } : {}),
       doorMode: mode,
       doorFrontCount: mode === "manual" ? "" : "1",
       quantity: mode === "manual" ? String(existing?.quantity ?? "") : String(existing?.quantity ?? "1") || "1",
@@ -28811,6 +28911,8 @@ export default function ProjectDetailsPage() {
   // main row's Height after the sub already exists would never reach these fronts.
   const resolveFrontBankHeightSource = (row: CutlistDraftRow): string => {
     if (!subPartDraftRowIds.has(row.id)) return String(row.height ?? "");
+    // (A bank sharing the cabinet's face with other fronts — a cabinet's Drawing puts one in — its own height.)
+    if (normalizeCabinetPlace(row.cabinetPlace)?.ownHeight) return String(row.height ?? "");
     const idx = cutlistDraftRows.findIndex((r) => r.id === row.id);
     let i = idx - 1;
     while (i >= 0 && subPartDraftRowIds.has(cutlistDraftRows[i].id)) i -= 1;
@@ -28889,7 +28991,7 @@ export default function ProjectDetailsPage() {
     const nextWidth = dimensionMathText(value);
     if (!existing) return;
     if (normalizeDoorModeValue(existing.doorMode) !== "door") {
-      updateDraftCutlistRow(id, { width: nextWidth });
+      updateDraftCutlistRow(id, { width: nextWidth }, true);
       return;
     }
     const count = Number.parseInt(existing.doorFrontCount || "", 10) || 0;
@@ -28901,11 +29003,15 @@ export default function ProjectDetailsPage() {
       String(existing.doorBetweenGap ?? ""),
       normalizeDoorFrontWidthManual(existing.doorFrontWidthManual, count),
     );
-    updateDraftCutlistRow(id, {
-      width: nextWidth,
-      doorFrontWidths: rebalanced.widths,
-      doorFrontWidthManual: rebalanced.manual,
-    });
+    updateDraftCutlistRow(
+      id,
+      {
+        width: nextWidth,
+        doorFrontWidths: rebalanced.widths,
+        doorFrontWidthManual: rebalanced.manual,
+      },
+      true,
+    );
   };
 
   const renderDoorModeConfigurator = ({
@@ -29909,9 +30015,489 @@ export default function ProjectDetailsPage() {
     });
   };
 
+  // ---- A cabinet's sub parts following it.
+  // A bank of drawer fronts made another width: its fronts linked to it as wide, one with a width of its own left at that.
+  const bankWidthPatch = (row: CutlistRow, wide: number): Partial<CutlistRow> => {
+    const count = Number.parseInt(row.doorFrontCount || "", 10) || 0;
+    const manual = normalizeDoorFrontWidthManual(row.doorFrontWidthManual, count);
+    return {
+      width: formatMm(wide),
+      doorFrontWidths: normalizeDoorFrontWidths(row.doorFrontWidths, count).map((value, index) => (value && !manual[index] ? formatMm(wide) : value)),
+    };
+  };
+  // A sub part's height or width typed by hand (CabinetPlace.typed): kept, whatever its cabinet's made.
+  const cabinetSizeTyped = (row: CutlistRow, axis: "height" | "width") => Boolean(normalizeCabinetPlace(row.cabinetPlace)?.typed?.includes(axis));
+  // A cabinet changed — its width, height, depth, board, or Base / Wall / Tall: its sub parts sized to suit it, as they'd
+  // have been put in it now. Its drawers inside it (its board's thickness off), at heights to suit the fronts they're
+  // behind; its doors and drawer fronts filling its face, less their gaps — sharing it with those beside and over them as
+  // they did; its panels their side's size. One changed by hand is left at what it was made: its size isn't the cabinet's,
+  // or (a front sharing the face, which could be any size) it's marked typed, or it's pinned on its row. One with no size
+  // yet gets its own. (`subs`: the Entry's rows under it, or the List's — their patches. `refit`: the cabinet as it is, a
+  // front row's height or width just typed — the fronts it shares its column with, filling what it leaves.)
+  const cabinetSubsFollowing = (
+    wasRow: CutlistRow,
+    nowRow: CutlistRow,
+    subs: CutlistRow[],
+    refit?: { rowId: string; axis: "height" | "width" },
+  ): Map<string, Partial<CutlistRow>> => {
+    const patches = new Map<string, Partial<CutlistRow>>();
+    if (!subs.length || !isCabinetryPartType(wasRow.partType) || !isCabinetryPartType(nowRow.partType)) return patches;
+    const mmOf = (value: unknown) => {
+      const n = frontSizeNumber(value);
+      return Number.isFinite(n) && n > 0 ? n : 0;
+    };
+    const boardNow = customCabinetThicknessForBoard(nowRow.board);
+    const W = { was: mmOf(wasRow.width), now: mmOf(nowRow.width) };
+    const H = { was: mmOf(wasRow.height), now: mmOf(nowRow.height) };
+    const D = { was: mmOf(wasRow.depth), now: mmOf(nowRow.depth) };
+    // (A size only part typed, or cleared: nothing's sized from it — what it was stands till it's a size again.)
+    for (const size of [W, H, D]) if (!(size.now > 2 * boardNow)) size.now = size.was;
+    const was: CutlistRow = { ...wasRow, width: formatMm(W.was), height: formatMm(H.was), depth: formatMm(D.was) };
+    const now: CutlistRow = { ...nowRow, width: formatMm(W.now), height: formatMm(H.now), depth: formatMm(D.now) };
+    const boardChanged = String(was.board || "").trim() !== String(now.board || "").trim();
+    const put = (row: CutlistRow, patch: Partial<CutlistRow>) => {
+      const before = { ...row, ...(patches.get(row.id) ?? {}) };
+      const changed = Object.fromEntries(Object.entries(patch).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key as keyof CutlistRow])));
+      if (Object.keys(changed).length) patches.set(row.id, { ...(patches.get(row.id) ?? {}), ...changed });
+    };
+    const current = (row: CutlistRow): CutlistRow => ({ ...row, ...(patches.get(row.id) ?? {}) });
+    const blank = (value: unknown) => !String(value ?? "").trim();
+    const same = (value: unknown, mm: number) => mm > 0 && !blank(value) && Math.abs(frontSizeNumber(value) - mm) <= 0.05;
+    const laid = (main: CutlistRow, rows: CutlistRow[]) => {
+      const { input } = cabinetDrawingInputFor(main, rows);
+      const layout = layoutCabinetDrawing(input);
+      return { input, layout, face: main.width ? Math.max(1, toNum(main.width) - layout.ends.left - layout.ends.right) : 0 };
+    };
+    const modeOf = (row: CutlistRow) => normalizeDoorModeValue(row.doorMode);
+    const countOf = (row: CutlistRow) => Number.parseInt(row.doorFrontCount || "", 10) || 0;
+
+    // The project's gaps for it as it was and as it is now (a wall or tall one's are its own): a front row's still at the
+    // one, the other. (Doors with their size typed keep the gaps it was typed with — else they'd come out another size.)
+    const gapsWas = cabinetDrawingGapsFor(was);
+    const gapsNow = cabinetDrawingGapsFor(now);
+    const gapFollow = (value: unknown, before: number, after: number) =>
+      Math.abs(before - after) > 0.05 && !blank(value) && Math.abs(toNum(String(value)) - before) < 0.05 ? formatMm(after) : undefined;
+    const columnsStarted = new Set<number>();
+    for (const row of subs) {
+      const mode = modeOf(row);
+      if (!isDoorPartType(String(row.partType || ""))) continue;
+      // (The gap over it: the top one, the first in its column — under others, the one between fronts.)
+      const columnId = normalizeCabinetPlace(row.cabinetPlace)?.column ?? 0;
+      const over = columnsStarted.has(columnId) ? "between" : "top";
+      columnsStarted.add(columnId);
+      if (mode !== "door" && mode !== "drawer") continue;
+      const keeps = (axis: "height" | "width") => mode === "door" && cabinetSizeTyped(row, axis);
+      const top = keeps("height") ? undefined : gapFollow(row.doorTopGap, gapsWas[over], gapsNow[over]);
+      const between =
+        mode === "drawer" ? gapFollow(row.doorBetweenGap, gapsWas.between, gapsNow.between) : keeps("width") ? undefined : gapFollow(row.doorBetweenGap, gapsWas.across, gapsNow.across);
+      put(row, {
+        ...(top ? { doorTopGap: top } : {}),
+        ...(between ? { doorBetweenGap: between } : {}),
+        ...(mode === "drawer" && row.doorBetweenGaps ? { doorBetweenGaps: row.doorBetweenGaps.map((gap) => gapFollow(gap, gapsWas.between, gapsNow.between) ?? gap) } : {}),
+      });
+      if (mode !== "door" || keeps("width")) continue;
+      for (const key of ["doorSideLeftGap", "doorSideRightGap"] as const) {
+        const next = gapFollow(row[key], gapsWas.across, gapsNow.across) ?? gapFollow(row[key], gapsWas.across / 2, gapsNow.across / 2);
+        if (next) put(row, { [key]: next });
+      }
+    }
+
+    const before = laid(was, subs);
+    const face = laid(now, subs.map(current));
+    const doorsWide = (row: CutlistRow, overall: number): Partial<CutlistRow> => {
+      const count = countOf(row);
+      const shared = rebalanceDoorFrontWidths(
+        normalizeDoorFrontWidths(row.doorFrontWidths, count),
+        formatMm(overall),
+        String(row.doorSideLeftGap ?? ""),
+        String(row.doorSideRightGap ?? ""),
+        String(row.doorBetweenGap ?? ""),
+        normalizeDoorFrontWidthManual(row.doorFrontWidthManual, count),
+      );
+      return { width: formatMm(overall), doorFrontWidths: shared.widths, doorFrontWidthManual: shared.manual };
+    };
+    // (Its board's thickness off — once, or each side — at the thickness it was worked out with.)
+    const thicknesses = Array.from(new Set([boardThicknessFor(String(was.board || "").trim()), customCabinetThicknessForBoard(was.board)]));
+    const inside = (value: unknown, size: { was: number; now: number }, times: number): string | undefined => {
+      if (blank(value)) return size.now > times * boardNow ? formatMm(size.now - times * boardNow) : undefined;
+      const thickness = thicknesses.find((mm) => size.was > 0 && same(value, size.was - times * mm));
+      return thickness === undefined ? undefined : formatMm(size.now - times * (boardChanged ? boardNow : thickness)) || undefined;
+    };
+    for (const row of subs) {
+      const partType = String(row.partType || "").trim();
+      const place = normalizeCabinetPlace(row.cabinetPlace);
+      if (isDrawerPartType(partType)) {
+        const wide = inside(row.width, W, 2);
+        const deep = inside(row.depth, D, 1);
+        put(row, { ...(wide ? { width: wide } : {}), ...(deep ? { depth: deep } : {}) });
+        // (Those of its drawers with a depth of their own that's the cabinet's less its back too.)
+        const own = Object.entries(row.drawerDepths ?? {});
+        if (own.length) put(row, { drawerDepths: Object.fromEntries(own.map(([key, value]) => [key, (!blank(value) && inside(value, D, 1)) || value])) });
+        continue;
+      }
+      if (isDoorPartType(partType)) {
+        if (row.bankGroupId) continue;
+        const mode = modeOf(row);
+        // (As high as the cabinet: its gap over it is in that, or taken off it. A bank with the face to itself always is.)
+        if (H.now > 0 && (blank(row.height) || (mode === "drawer" ? !place?.ownHeight : same(row.height, H.was)))) put(row, doorRowHeightPatch(row, formatMm(H.now)));
+        if (!(W.now > 0)) continue;
+        if (mode === "door") {
+          if (blank(row.width) || same(row.width, W.was)) put(row, doorsWide(current(row), W.now));
+        } else if (blank(row.width)) {
+          const cabinets = Math.max(1, Number.parseInt(String(now.quantity || "1"), 10) || 1);
+          const quantity = Math.max(1, Number.parseInt(String(row.quantity || "1"), 10) || 1);
+          const stacked = mode === "drawer" || (place?.stacked ?? /drawer/i.test(String(row.name || "")));
+          const across = stacked ? 1 : cabinets > 1 && quantity % cabinets === 0 ? quantity / cabinets : quantity;
+          const wide = (face.face - gapsNow.across * (across - 1)) / across;
+          if (wide > 0) put(row, { width: formatMm(wide) });
+        }
+        continue;
+      }
+      if (!isCabinetDrawingPanelRow(row)) continue;
+      const side = cabinetPanelSideOf(row);
+      const sizeWas = planNewPanel(before.input.cabinet, side, before.face || undefined);
+      const sizeNow = planNewPanel(face.input.cabinet, side, face.face || undefined);
+      for (const axis of ["height", "width"] as const) {
+        if (same(row[axis], sizeWas[axis]) || (blank(row[axis]) && place?.side)) put(row, { [axis]: formatMm(sizeNow[axis]) });
+      }
+    }
+
+    // Its fronts over one another, where they filled the face: what it's grown or shrunk by shared between them, each as
+    // much of it as it had — all but those typed, or pinned on their row. (Not filling it, for one typed: the rest fill
+    // what that leaves.)
+    const rowById = new Map(subs.map((row) => [row.id, row] as const));
+    const after = laid(now, subs.map(current));
+    const groupOf = new Map(after.input.fronts.map((group) => [group.key, group] as const));
+    // (A bank with the face to itself — the cabinet's whole height — shares it, once there's a front over it typed.)
+    const refitting = (axis: "height" | "width") => refit?.axis === axis;
+    const heightMoves = (row: CutlistRow | undefined, front: { heightSet?: boolean }) =>
+      Boolean(row) &&
+      !cabinetSizeTyped(row!, "height") &&
+      !front.heightSet &&
+      (refitting("height") || !(modeOf(row!) === "drawer" && !row!.bankGroupId && !normalizeCabinetPlace(row!.cabinetPlace)?.ownHeight));
+    const inColumn = (column: LaidColumn) => column.slots.some((slot) => slot.fronts.some((front) => front.rowId === refit?.rowId));
+    const gapsChanged = (["top", "between", "across"] as const).some((gap) => Math.abs(gapsWas[gap] - gapsNow[gap]) > 0.05);
+    if (H.was > 0 && (H.was !== H.now || gapsChanged || refitting("height"))) {
+      before.layout.columns.forEach((column, c) => {
+        const columnNow = after.layout.columns[c];
+        const filled = !refitting("height") && Math.abs(column.bottom) <= 5;
+        const typedThere = column.slots.some((slot) => slot.fronts.some((front) => front.heightSet || (rowById.has(front.rowId) && cabinetSizeTyped(rowById.get(front.rowId)!, "height"))));
+        if (!columnNow || (refitting("height") ? !inColumn(column) : !(filled || typedThere))) return;
+        const more = columnNow.bottom - (filled ? column.bottom : 0);
+        const heightOf = (slot: LaidSlot) => slot.z1 - slot.z0;
+        const moving = columnNow.slots.filter((slot) => slot.fronts.length > 0 && heightMoves(rowById.get(slot.fronts[0].rowId), slot.fronts[0]));
+        const shared = moving.reduce((sum, slot) => sum + heightOf(slot), 0);
+        if (Math.abs(more) < 0.05 || !(shared > 0) || shared + more < 20 * moving.length) return;
+        const nextOf = new Map(moving.map((slot) => [slot, floorToTenth((heightOf(slot) * (shared + more)) / shared)] as const));
+        // (What rounding each down leaves over: on the last whose row can have it to itself.)
+        const left = shared + more - Array.from(nextOf.values()).reduce((sum, value) => sum + value, 0);
+        const rowSlots = (rowId: string) => columnNow.slots.filter((slot) => slot.fronts[0]?.rowId === rowId);
+        const takes = moving.filter((slot) => groupOf.get(slot.group)?.own || rowSlots(slot.fronts[0].rowId).length === 1).pop();
+        if (takes) nextOf.set(takes, (nextOf.get(takes) ?? 0) + left);
+        for (const rowId of Array.from(new Set(moving.map((slot) => slot.fronts[0].rowId)))) {
+          const row = current(rowById.get(rowId)!);
+          const slots = rowSlots(rowId);
+          const own = groupOf.get(slots[0].group)?.own;
+          const high = (slot: LaidSlot) => nextOf.get(slot) ?? heightOf(slot);
+          if (own?.mode === "drawer") {
+            const count = countOf(row);
+            const total = slots.reduce((sum, slot) => sum + high(slot), 0) + own.topGap + own.betweenGaps.slice(0, Math.max(0, slots.length - 1)).reduce((sum, gap) => sum + gap, 0);
+            put(row, {
+              height: formatMm(total),
+              ...(Math.abs(total - H.now) > 0.05 && !normalizeCabinetPlace(row.cabinetPlace)?.ownHeight
+                ? { cabinetPlace: normalizeCabinetPlace({ ...(normalizeCabinetPlace(row.cabinetPlace) ?? {}), ownHeight: true }) }
+                : {}),
+              doorFrontHeights: rebalanceDrawerBankFrontHeights(
+                normalizeDoorFrontHeights(row.doorFrontHeights, count),
+                formatMm(total),
+                String(own.topGap),
+                own.betweenGaps.map(String),
+                normalizeDoorFrontHeightManual(row.doorFrontHeightManual, count),
+              ).heights,
+            });
+          } else if (own) put(row, doorRowHeightPatch(row, formatMm(high(slots[0]) + own.topGap)));
+          else put(row, { height: formatMm(high(slots[0])) });
+        }
+      });
+    }
+
+    // ...and across it: each row as wide as its column was, as wide as that is now — one column, the face; more, what it's
+    // grown or shrunk by shared between those with nothing typed in them.
+    if (W.was > 0 && (W.was !== W.now || gapsChanged || refitting("width"))) {
+      const columns = before.layout.columns;
+      const wideOf = (column: LaidColumn) => column.x1 - column.x0;
+      const rowIdsIn = (column: LaidColumn) => Array.from(new Set(column.slots.flatMap((slot) => slot.fronts.map((front) => front.rowId))));
+      const widthTyped = (rowId: string) => {
+        const row = rowById.get(rowId);
+        return Boolean(row) && cabinetSizeTyped(row!, "width");
+      };
+      const change = new Map<number, number>();
+      if (columns.length === 1) change.set(0, face.face - before.face);
+      else if (columns.length > 1 && (!refitting("width") || columns.some(inColumn))) {
+        const filled = !refitting("width") && Math.abs(before.layout.widthLeft) <= 5;
+        const moving = columns.filter((column) => !rowIdsIn(column).some(widthTyped));
+        const shared = filled || moving.length < columns.length ? moving.reduce((sum, column) => sum + wideOf(column), 0) : 0;
+        const more = after.layout.widthLeft - (filled ? before.layout.widthLeft : 0);
+        if (shared > 0 && shared + more >= 20 * moving.length) {
+          let left = more;
+          moving.forEach((column, index) => {
+            const own = index === moving.length - 1 ? left : floorToTenth((wideOf(column) * (shared + more)) / shared) - wideOf(column);
+            left -= own;
+            change.set(column.index, own);
+          });
+        }
+      }
+      for (const column of columns) {
+        const more = change.get(column.index) ?? 0;
+        if (Math.abs(more) < 0.05) continue;
+        const full = columns.length === 1 ? before.face : wideOf(column);
+        for (const rowId of rowIdsIn(column)) {
+          const original = rowById.get(rowId);
+          const slot = column.slots.find((item) => item.fronts.some((front) => front.rowId === rowId));
+          if (!original || !slot || blank(original.width) || "width" in (patches.get(rowId) ?? {}) || widthTyped(rowId)) continue;
+          if (Math.abs(slot.x1 - slot.x0 - full) > (columns.length === 1 ? 5 : 1)) continue;
+          const row = current(original);
+          const own = groupOf.get(slot.group)?.own;
+          const beside = slot.fronts.filter((front) => front.rowId === rowId).length;
+          const next = own?.mode === "drawer" && columns.length === 1 ? face.face : frontSizeNumber(original.width) + more / (own ? 1 : Math.max(1, beside));
+          if (next < 20) continue;
+          put(row, own?.mode === "door" ? doorsWide(row, next) : own ? bankWidthPatch(row, next) : { width: formatMm(next) });
+        }
+      }
+    }
+
+    // Its drawers as high as suits the fronts they're behind now — those its Drawing picked the heights of, or that were
+    // what it would have (planNewDrawers). Any picked by hand stay.
+    const heights = cabinetDrawerHeightsFor(now);
+    if (heights.length && subs.some((row) => isDrawerPartType(String(row.partType || "")))) {
+      const final = laid(now, subs.map(current));
+      const planFor = (input: CabinetDrawingInput, rowId: string) => {
+        const without = { ...input, drawers: input.drawers.filter((group) => group.rowId !== rowId) };
+        return planNewDrawers(layoutCabinetDrawing(without), without, heights).filter(Boolean);
+      };
+      for (const original of subs) {
+        if (!isDrawerPartType(String(original.partType || "")) || cabinetSizeTyped(original, "height")) continue;
+        const tokens = parseDrawerHeightTokens(String(original.height ?? ""));
+        const alike = (letters: string[]) => letters.length === tokens.length && letters.every((letter, index) => letter.toUpperCase() === tokens[index].toUpperCase());
+        if (!tokens.length || !(normalizeCabinetPlace(original.cabinetPlace)?.autoHeights || alike(planFor(before.input, original.id)))) continue;
+        const letters = planFor(final.input, original.id);
+        if (letters.length !== tokens.length || alike(letters)) continue;
+        // (Each drawer's own depth, weight, push to open and place in the order kept with it: they're kept by its height.)
+        const row = current(original);
+        const keysWas = drawerDepthKeys(row);
+        const height = formatDrawerHeightTokens(letters);
+        const keysNow = drawerDepthKeys({ height });
+        const keyed = (key: string) => keysNow[keysWas.indexOf(key)] ?? "";
+        const rekeyed = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).flatMap(([key, value]) => (keyed(key) ? [[keyed(key), value]] : [])));
+        put(row, {
+          height,
+          ...(row.drawerDepths ? { drawerDepths: rekeyed(row.drawerDepths) } : {}),
+          ...(row.drawerWeights ? { drawerWeights: rekeyed(row.drawerWeights) } : {}),
+          ...(row.drawerPushToOpen ? { drawerPushToOpen: row.drawerPushToOpen.map(keyed).filter(Boolean) } : {}),
+          ...(row.drawerOrder ? { drawerOrder: row.drawerOrder.map(keyed).filter(Boolean) } : {}),
+        });
+      }
+    }
+    return patches;
+  };
+  // A sub part with those sizes on it: its grain the way it ran, its edges on the sides they were picked on.
+  const cabinetSubFollowed = <T extends CutlistRow>(row: T, patch: Partial<CutlistRow>): T => {
+    const next: T = { ...row, ...patch };
+    Object.assign(next, edgesPatchForSizeChange(row, next));
+    const axis = String(row.grainValue ?? "").match(/^([HWD])\s*:/i)?.[1]?.toUpperCase();
+    const size = String((axis === "H" ? next.height : axis === "W" ? next.width : axis === "D" ? next.depth : "") ?? "").trim();
+    if (axis && size) next.grainValue = `${axis}:${size}`;
+    return autoSelectGrainValueForRow(next);
+  };
+  // A cabinet's draft and the sub part draft rows under it, by its id or one of theirs — none: it isn't one.
+  const draftCabinetOf = (id: string): { main: CutlistDraftRow; subs: CutlistDraftRow[] } | null => {
+    let at = cutlistDraftRows.findIndex((row) => row.id === id);
+    while (at > 0 && subPartDraftRowIds.has(cutlistDraftRows[at].id)) at -= 1;
+    const main = cutlistDraftRows[at];
+    if (!main || subPartDraftRowIds.has(main.id) || !isCabinetryPartType(main.partType)) return null;
+    const subs: CutlistDraftRow[] = [];
+    for (let i = at + 1; i < cutlistDraftRows.length && subPartDraftRowIds.has(cutlistDraftRows[i].id); i += 1) subs.push(cutlistDraftRows[i]);
+    return { main, subs };
+  };
+  // A cabinet's draft changed (the Entry, its Edit piece, its Drawing): its sub parts' patches. Worked out from how it and
+  // they were before it started changing — kept here by its id while nothing else on them has — not from what was there a
+  // key press ago: "600" typed goes by "6" and "60", and back through them its parts' sizes would come out a hair off.
+  const cabinetFollowFromRef = useRef(new Map<string, { main: CutlistDraftRow; subs: CutlistDraftRow[]; state: string }>());
+  const draftCabinetFollowing = (id: string, patch: Partial<CutlistDraftRow>): Map<string, Partial<CutlistDraftRow>> => {
+    const patches = new Map<string, Partial<CutlistDraftRow>>();
+    if (!["board", "width", "height", "depth", "cabinetryKind"].some((key) => key in patch) || subPartDraftRowIds.has(id)) return patches;
+    const found = draftCabinetOf(id);
+    if (!found?.subs.length) return patches;
+    const { main, subs } = found;
+    const stateOf = (cabinet: CutlistDraftRow, rows: CutlistDraftRow[]) =>
+      JSON.stringify([
+        [cabinet.board, cabinet.width, cabinet.height, cabinet.depth, cabinet.cabinetryKind, cabinet.cabinetGaps, cabinet.quantity, cabinet.room],
+        rows.map((row) =>
+          Object.entries(row)
+            .filter(([, value]) => value !== undefined)
+            .sort(([a], [b]) => (a < b ? -1 : 1)),
+        ),
+      ]);
+    const kept = cabinetFollowFromRef.current.get(id);
+    const from = kept && kept.state === stateOf(main, subs) ? kept : { main, subs };
+    const now: CutlistDraftRow = { ...main, ...patch };
+    const following = cabinetSubsFollowing(from.main, now, from.subs);
+    const next = from.subs.map((row) => {
+      const follow = following.get(row.id);
+      return follow ? cabinetSubFollowed(row, follow) : row;
+    });
+    cabinetFollowFromRef.current.set(id, { main: from.main, subs: from.subs, state: stateOf(now, next) });
+    next.forEach((row, index) => {
+      const shown = subs[index];
+      const keys = Array.from(new Set([...Object.keys(row), ...Object.keys(shown)])) as Array<keyof CutlistDraftRow>;
+      const changed = keys.filter((key) => JSON.stringify(row[key]) !== JSON.stringify(shown[key]));
+      if (changed.length) patches.set(row.id, Object.fromEntries(changed.map((key) => [key, row[key]])) as Partial<CutlistDraftRow>);
+    });
+    return patches;
+  };
+  // A front row's height or width typed into its own boxes, under a cabinet: the fronts it shares its column with, that
+  // haven't been typed, filling what it leaves (as its Drawing's own boxes share it) — worked out from how they were before
+  // it started being typed, as a cabinet's own size is (draftCabinetFollowing). Their patches.
+  const draftFrontsRefit = (id: string, patch: Partial<CutlistDraftRow>): Map<string, Partial<CutlistDraftRow>> => {
+    const patches = new Map<string, Partial<CutlistDraftRow>>();
+    const axis = "height" in patch ? "height" : "width" in patch ? "width" : null;
+    if (!axis || !subPartDraftRowIds.has(id)) return patches;
+    const found = draftCabinetOf(id);
+    const row = found?.subs.find((item) => item.id === id);
+    if (!found || !row || !isDoorPartType(String(row.partType || "")) || row.bankGroupId) return patches;
+    const others = found.subs.filter((item) => item.id !== id);
+    if (!others.some((item) => isDoorPartType(String(item.partType || "")))) return patches;
+    const stateOf = (rows: CutlistDraftRow[]) =>
+      JSON.stringify([
+        [found.main.board, found.main.width, found.main.height, found.main.depth, found.main.cabinetryKind, found.main.cabinetGaps],
+        rows.map((item) =>
+          Object.entries(item)
+            .filter(([, value]) => value !== undefined)
+            .sort(([a], [b]) => (a < b ? -1 : 1)),
+        ),
+      ]);
+    const key = `refit|${id}|${axis}`;
+    const kept = cabinetFollowFromRef.current.get(key);
+    const from = kept && kept.state === stateOf(others) ? kept.subs : others;
+    const typedRow: CutlistDraftRow = { ...row, ...patch };
+    const rows = found.subs.map((item) => (item.id === id ? typedRow : (from.find((other) => other.id === item.id) ?? item)));
+    // (Its box cleared: the others back as they were before it was typed — it's filled in again when the cabinet next changes.)
+    const cleared = !String(typedRow[axis] ?? "").trim() || !frontSizeNumber(typedRow[axis]);
+    const following = cleared ? new Map<string, Partial<CutlistRow>>() : cabinetSubsFollowing(found.main, found.main, rows, { rowId: id, axis });
+    const next = from.map((item) => {
+      const follow = following.get(item.id);
+      return follow ? cabinetSubFollowed(item, follow) : item;
+    });
+    cabinetFollowFromRef.current.set(key, { main: found.main, subs: from, state: stateOf(next) });
+    // (Its height cleared: as high as the others leave it — not the project's Base Cab Height, as a front on its own gets.)
+    if (cleared && axis === "height" && normalizeDoorModeValue(row.doorMode) !== "drawer") {
+      const probe: CutlistDraftRow = { ...row, ...doorRowHeightPatch(row, "100") };
+      const laidRows = found.subs.map((item) => (item.id === id ? probe : (from.find((other) => other.id === item.id) ?? item)));
+      const layout = layoutCabinetDrawing(cabinetDrawingInputFor(found.main, laidRows).input);
+      const column = layout.columns.find((item) => item.slots.some((slot) => slot.fronts.some((front) => front.rowId === id)));
+      const fill = 100 + (column?.bottom ?? 0);
+      if (column && fill >= 20) patches.set(id, { ...patch, ...doorRowHeightPatch(row, formatMm(fill)) });
+    }
+    next.forEach((item) => {
+      const shown = others.find((other) => other.id === item.id);
+      if (!shown) return;
+      const keys = Array.from(new Set([...Object.keys(item), ...Object.keys(shown)])) as Array<keyof CutlistDraftRow>;
+      const changed = keys.filter((field) => JSON.stringify(item[field]) !== JSON.stringify(shown[field]));
+      if (changed.length) patches.set(item.id, Object.fromEntries(changed.map((field) => [field, item[field]])) as Partial<CutlistDraftRow>);
+    });
+    return patches;
+  };
+  // A sub part's height or width typed into one of its boxes: marked as typed — cleared, the cabinet's to size again.
+  const withTypedCabinetSizes = (id: string, patch: Partial<CutlistDraftRow>): Partial<CutlistDraftRow> => {
+    const row = subPartDraftRowIds.has(id) ? cutlistDraftRows.find((item) => item.id === id) : undefined;
+    if (!row || !draftCabinetOf(id)) return patch;
+    const place = normalizeCabinetPlace("cabinetPlace" in patch ? patch.cabinetPlace : row.cabinetPlace) ?? {};
+    const typed = new Set(place.typed ?? []);
+    for (const axis of ["height", "width"] as const) {
+      if (!(axis in patch) || String(patch[axis] ?? "") === String(row[axis] ?? "")) continue;
+      if (String(patch[axis] ?? "").trim()) typed.add(axis);
+      else typed.delete(axis);
+    }
+    return { ...patch, cabinetPlace: normalizeCabinetPlace({ ...place, typed: Array.from(typed) }) };
+  };
+  // A cabinet's doors' board's thickness (the thickest of its front rows' — none, none), its sub parts as they are, or with
+  // one of them on another board.
+  const cabinetDoorThickness = (rows: CutlistDraftRow[], mainId: string, changed?: { id: string; board: string }) => {
+    const at = rows.findIndex((row) => row.id === mainId);
+    let thickest = 0;
+    for (let i = at + 1; at >= 0 && i < rows.length && subPartDraftRowIds.has(rows[i].id); i += 1) {
+      const row = rows[i];
+      if (!isDoorPartType(String(row.partType || ""))) continue;
+      thickest = Math.max(thickest, customCabinetThicknessForBoard(changed && row.id === changed.id ? changed.board : row.board));
+    }
+    return thickest;
+  };
+  // What a cabinet's panels and toekicks start at over its own sizes (Company Settings › Production › Cabinet).
+  const cabinetOversize = cabinetOversizeFrom((companyDoc as Record<string, unknown> | null)?.cabinetOversizeSettings);
+  // Its end panels still at the size they start at (endPanelSize) for doors this thick, as they'd start for doors that
+  // thick — any changed from it by hand left as they are.
+  const endPanelsFollowingDoors = (rows: CutlistDraftRow[], mainId: string, from: number, to: number) => {
+    const patches = new Map<string, Partial<CutlistDraftRow>>();
+    const at = rows.findIndex((row) => row.id === mainId);
+    const main = rows[at];
+    if (!main || !isCabinetryPartType(main.partType) || Math.abs(from - to) < 0.01) return patches;
+    const cabinet = {
+      height: toNum(main.height),
+      depth: toNum(main.depth),
+      wall: normalizeCabinetryKindValue(main.cabinetryKind) === "wall",
+      kickHeight: toNum(productionForm.cabinetry.footHeight) || 150,
+      oversize: cabinetOversize,
+    };
+    const was = endPanelSize({ ...cabinet, doorThickness: from });
+    const now = endPanelSize({ ...cabinet, doorThickness: to });
+    for (let i = at + 1; i < rows.length && subPartDraftRowIds.has(rows[i].id); i += 1) {
+      const row = rows[i];
+      if (!isCabinetDrawingPanelRow(row)) continue;
+      const side = cabinetPanelSideOf(row);
+      if ((side === "left" || side === "right") && Math.abs(toNum(row.width) - was.width) < 0.05) patches.set(row.id, { width: formatMm(now.width) });
+    }
+    return patches;
+  };
+  // A cabinet made base, wall or tall — a base or tall one at the project's Base / Tall Cab Height (none set: as high as
+  // it is) — or a wall one's height typed (its Drawing): its own patch. (Its sub parts follow it: cabinetSubsFollowing.)
+  const cabinetShapePatch = (main: CutlistRow, change: { kind?: "base" | "wall" | "tall"; height?: number }): Partial<CutlistRow> => {
+    const wasKind = normalizeCabinetryKindValue(main.cabinetryKind) || "base";
+    const kind = change.kind ?? wasKind;
+    const H = toNum(main.height);
+    const setting = change.kind === "base" ? toNum(resolvedProductionBaseCabHeight) : change.kind === "tall" ? toNum(productionForm.cabinetry.tallCabHeight) : 0;
+    const nextH = change.height && change.height > 0 ? change.height : setting > 0 ? setting : H;
+    return {
+      ...(change.kind && change.kind !== wasKind ? cabinetryKindChangePatch(main, change.kind) : {}),
+      // (Made tall: a full top, not rails — marked as Tall's doing, so it's off again when it's made base or wall. One
+      // already on, or switched by hand since, is left as it is.)
+      ...(change.kind === "tall" && wasKind !== "tall" && !main.cabinetryFullTop ? { cabinetryFullTop: true, cabinetryFullTopByTall: true } : {}),
+      ...(wasKind === "tall" && kind !== "tall" && main.cabinetryFullTopByTall ? { cabinetryFullTop: false, cabinetryFullTopByTall: false } : {}),
+      ...(Math.abs(nextH - H) > 0.05 ? { height: formatMm(nextH) } : {}),
+    };
+  };
+  const setCabinetDrawingShape = (mainId: string, change: { kind?: "base" | "wall" | "tall"; height?: number }) => {
+    const main = cutlistDraftRows.find((row) => row.id === mainId);
+    const patch = main ? cabinetShapePatch(main, change) : {};
+    if (Object.keys(patch).length) updateDraftCutlistRow(mainId, patch);
+  };
   const onDraftBoardChange = (id: string, board: string) => {
-    setCutlistDraftRows((prev) =>
-      prev.map((row) => {
+    // (A cabinet's: its sub parts sized for its thickness.)
+    const cabinetFollowing = draftCabinetFollowing(id, { board });
+    setCutlistDraftRows((prev) => {
+      const changing = prev.find((row) => row.id === id);
+      const following = new Map(cabinetFollowing);
+      // (A cabinet's doors on another board: its end panels out past them as they'd start, too.)
+      if (changing && subPartDraftRowIds.has(changing.id) && isDoorPartType(String(changing.partType || ""))) {
+        let at = prev.findIndex((row) => row.id === changing.id) - 1;
+        while (at >= 0 && subPartDraftRowIds.has(prev[at].id)) at -= 1;
+        const mainId = prev[at]?.id;
+        if (mainId) {
+          for (const [rowId, patch] of endPanelsFollowingDoors(prev, mainId, cabinetDoorThickness(prev, mainId), cabinetDoorThickness(prev, mainId, { id, board }))) following.set(rowId, patch);
+        }
+      }
+      return prev.map((row) => {
+        const follow = following.get(row.id);
+        if (follow) return { ...row, ...follow };
         if (row.id !== id) return row;
         const defaults = defaultClashingForPartType(row.partType, board);
         const currentLeft = String(row.clashLeft ?? "").trim().toUpperCase();
@@ -29929,13 +30515,20 @@ export default function ProjectDetailsPage() {
           clashRight,
           clashing: joinClashing(clashLeft, clashRight),
         });
-      }),
-    );
+      });
+    });
   };
 
-  const updateDraftCutlistRow = (id: string, patch: Partial<CutlistDraftRow>) => {
+  // (`typed`: a size in it typed into its box by hand — a cabinet's sub part keeps it, whatever the cabinet's made.)
+  const updateDraftCutlistRow = (id: string, change: Partial<CutlistDraftRow>, typed = false) => {
+      const patch = typed ? withTypedCabinetSizes(id, change) : change;
+      // (A cabinet's size, or Base / Wall / Tall: its sub parts to suit, with it. A front's size typed: those over or beside
+      // it, to suit it.)
+      const following = typed && subPartDraftRowIds.has(id) ? draftFrontsRefit(id, patch) : draftCabinetFollowing(id, patch);
       setCutlistDraftRows((prev) =>
         prev.map((row) => {
+          const follow = following.get(row.id);
+          if (follow) return { ...row, ...follow };
           if (row.id !== id) return row;
           const next = { ...row, ...patch };
           // (Its Clashing whole kept with its two parts — set from its drawing or its dropdowns — so the drawing, and anything
@@ -30002,11 +30595,14 @@ export default function ProjectDetailsPage() {
 
   const updateDraftDrawerHeightTokens = (id: string, tokens: string[]) => {
     const formatted = formatDrawerHeightTokens(tokens);
+    // (Picked by hand: a cabinet's stay as they are, whatever its height.)
+    const typed = withTypedCabinetSizes(id, { height: formatted });
     setCutlistDraftRows((prev) =>
       prev.map((row) =>
         row.id === id
           ? {
               ...row,
+              ...typed,
               height: formatted,
               quantity: parseDrawerHeightTokens(formatted).length ? String(parseDrawerHeightTokens(formatted).length) : "",
             }
@@ -30259,6 +30855,15 @@ export default function ProjectDetailsPage() {
         }),
         bankGroupId,
         bankFrontIndexes: [index + 1],
+        // (A cabinet's front pinned at a height or width of its own: typed, on its row now.)
+        ...(subPartDraftRowIds.has(row.id)
+          ? {
+              cabinetPlace: normalizeCabinetPlace({
+                ...(row.cabinetPlace ?? {}),
+                typed: [...(heightManual[index] ? ["height"] : []), ...(widthManual[index] || cabinetSizeTyped(row, "width") ? ["width"] : [])],
+              }),
+            }
+          : {}),
       };
     });
     // Two fronts that resolved to identical values (same board, name, height, width, etc — only
@@ -30342,6 +30947,8 @@ export default function ProjectDetailsPage() {
             cabinetryClashBottom: isCabinetry ? normalizeCabinetryClashBottomOption(row.cabinetryClashBottom) : "",
             cabinetryClashBottomManual: isCabinetry ? normalizeCabinetryClashBottomValue(row.cabinetryClashBottomManual) : false,
             cabinetryFullTop: isCabinetry ? normalizeCabinetryClashBottomValue(row.cabinetryFullTop) : false,
+            cabinetryFullTopByTall: isCabinetry ? normalizeCabinetryClashBottomValue(row.cabinetryFullTopByTall) : false,
+            existingHardware: isDrawerPartType(partType) && row.existingHardware === true ? true : undefined,
             hingesUp: isDoorPartType(partType) ? normalizeDoorHingeValues(row.hingesUp) : [],
             hingesDown: isDoorPartType(partType) ? normalizeDoorHingeValues(row.hingesDown) : [],
             includeInNesting: row.includeInNesting !== false,
@@ -30523,6 +31130,25 @@ export default function ProjectDetailsPage() {
     );
   };
   // ...an Entry row's: changed there, its draft.
+  // A Drawer row's New Hardware: on (as it starts), its drawers are ordered in Hardware; off, the client's own runners are
+  // used again — its board pieces still cut, but nothing to order for them (CutlistRow.existingHardware).
+  const renderNewHardwareSwitch = (draft: CutlistDraftRow, textColor: string, className = "") => (
+    <label
+      className={`inline-flex w-max items-center gap-1.5 ${className}`}
+      title={draft.existingHardware ? "Using the client's existing hardware: its drawers aren't ordered in Hardware" : "New runners for its drawers, ordered in Hardware"}
+    >
+      <GlassSwitch
+        size="sm"
+        checked={!draft.existingHardware}
+        disabled={productionReadOnly}
+        ariaLabel="New Hardware"
+        onChange={(on) => updateDraftCutlistRow(draft.id, { existingHardware: on ? undefined : true })}
+      />
+      <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: textColor }}>
+        New Hardware
+      </span>
+    </label>
+  );
   const renderDraftPieceEdges = (draft: CutlistDraftRow, scope: "production" | "initial", size = 24) =>
     renderPieceEdges(draft, {
       size,
@@ -30831,9 +31457,12 @@ export default function ProjectDetailsPage() {
   };
   // (`closedWidth`: the column's own width (desktop) — its drawers' short forms staying that width, centred, while its top
   // one widens it; those under it opening out from it to it and DRAWER_BOX_OPEN_EXTRA more.)
-  const renderDrawerDepthBoxes = (draft: CutlistDraftRow, keys: string[], className: string, style: React.CSSProperties, closedWidth?: number) => (
+  // (inDrawing: the rows in a cabinet's Drawing pop-up — the Entry's own, behind it, are the same rows: a box opened there
+  // opens only in the Drawing's, not in both — the one behind would take the cursor, and the one in front close.)
+  const renderDrawerDepthBoxes = (draft: CutlistDraftRow, keys: string[], className: string, style: React.CSSProperties, closedWidth?: number, inDrawing = false) => (
     <div className="flex w-full flex-col gap-1">
       {keys.map((key, keyIndex) => {
+        const behindDrawing = !inDrawing && !!cabinetDrawingEntryId;
         const depth = drawerDepthFor(draft, key);
         const issue = drawerDepthHardwareIssue(draft.room, depth);
         const boxStyle: React.CSSProperties = issue
@@ -30841,8 +31470,8 @@ export default function ProjectDetailsPage() {
           : style;
         const weight = drawerWeightOf(draft, key);
         const ownWeight = drawerWeightIsOwn(draft, key);
-        const isOpen = openDrawerDepthBox?.rowId === draft.id && openDrawerDepthBox.key === key;
-        const isClosing = !isOpen && closingDrawerDepthBox?.rowId === draft.id && closingDrawerDepthBox.key === key;
+        const isOpen = !behindDrawing && openDrawerDepthBox?.rowId === draft.id && openDrawerDepthBox.key === key;
+        const isClosing = !behindDrawing && !isOpen && closingDrawerDepthBox?.rowId === draft.id && closingDrawerDepthBox.key === key;
         // (In short, its weight's number in a bubble as its letter's — DrawerWeightBubble.)
         const weightBubble = <DrawerWeightBubble weight={weight} own={ownWeight} />;
         const shortForm = (
@@ -30918,6 +31547,11 @@ export default function ProjectDetailsPage() {
     const initialRow = initialCutlistRows.find((r) => r.id === rowId);
     return initialRow ? { row: initialRow, initial: true } : null;
   };
+  // A list's rows with a cabinet's sub parts made to suit it, as it was and as it's now.
+  const withCabinetSubsFollowing = (rows: CutlistRow[], was: CutlistRow, now: CutlistRow): CutlistRow[] => {
+    const following = cabinetSubsFollowing(was, now, rows.filter((row) => row.parentRowId === now.id));
+    return following.size ? rows.map((row) => (following.has(row.id) ? cabinetSubFollowed(row, following.get(row.id)!) : row)) : rows;
+  };
   const saveListRowPatch = async (initial: boolean, rowId: string, patch: Partial<CutlistRow>) => {
     const rows = initial ? initialCutlistRows : cutlistRows;
     const nextRows = rows.map((r) => (r.id === rowId ? { ...r, ...patch } : r));
@@ -30943,12 +31577,26 @@ export default function ProjectDetailsPage() {
   };
   // (A custom cabinet's Base / Wall and Full Top: kept on its row as a Cabinetry row's, and on its shape — what its parts,
   // rails or top, are worked out from: lib/cutlist-cabinet-shape.ts.)
-  const setCutlistRowCabinetryKind = async (rowId: string, kind: "base" | "wall") => {
+  const setCutlistRowCabinetryKind = async (rowId: string, kind: "base" | "wall" | "tall") => {
     const found = findListRow(rowId);
     if (!found || (found.initial ? salesReadOnly : productionReadOnly)) return;
     const customCabinet = customCabinetOf(found.row);
-    const patch = customCabinet ? { cabinetryKind: kind, shape: withCabinetSettings(customCabinet.shape, { kind }) } : cabinetryKindChangePatch(found.row, kind);
-    await saveListRowPatch(found.initial, rowId, patch);
+    if (customCabinet) {
+      const shapeKind = kind === "wall" ? "wall" : "base";
+      await saveListRowPatch(found.initial, rowId, { cabinetryKind: shapeKind, shape: withCabinetSettings(customCabinet.shape, { kind: shapeKind }) });
+      return;
+    }
+    // (As the Entry's switch: its height, its Full Top and its sub parts following.)
+    const rows = found.initial ? initialCutlistRows : cutlistRows;
+    const changed: CutlistRow = { ...found.row, ...cabinetShapePatch(found.row, { kind }) };
+    const nextRows = withCabinetSubsFollowing(rows.map((row) => (row.id === rowId ? changed : row)), found.row, changed);
+    if (found.initial) {
+      setInitialCutlistRows(nextRows);
+      await persistInitialCutlistRows(nextRows);
+    } else {
+      setCutlistRows(nextRows);
+      await persistCutlistRows(nextRows);
+    }
   };
   const setCutlistRowClashBottom = async (rowId: string, selected: string) => {
     if (productionReadOnly) return;
@@ -30958,13 +31606,25 @@ export default function ProjectDetailsPage() {
     setCutlistRows(nextRows);
     await persistCutlistRows(nextRows);
   };
+  // A Drawer row's New Hardware, from the List's drop-down (CutlistRow.existingHardware): off, its drawers aren't ordered
+  // in Hardware — its board pieces still cut.
+  const setCutlistRowNewHardware = async (rowId: string, on: boolean) => {
+    const found = findListRow(rowId);
+    if (!found || (found.initial ? salesReadOnly : productionReadOnly)) return;
+    if (!found.row.existingHardware === on) return;
+    await saveListRowPatch(found.initial, rowId, { existingHardware: on ? undefined : true });
+    if (!found.initial) {
+      const label = String(found.row.name || found.row.partType || "Row").trim();
+      logProjectChange(`Cutlist (${label}) — New Hardware: ${on ? "Off → On" : "On → Off"}`, on ? "Its drawers are ordered in Hardware" : "Uses the client's existing hardware");
+    }
+  };
   // Forces a Base cabinet back to a full Top instead of the default 2 Rails — see
   // buildCabinetryDerivedPieces. No effect on Wall (always a full Top regardless).
   const setCutlistRowFullTop = async (rowId: string, selected: boolean) => {
     const found = findListRow(rowId);
     if (!found || (found.initial ? salesReadOnly : productionReadOnly)) return;
     const customCabinet = customCabinetOf(found.row);
-    await saveListRowPatch(found.initial, rowId, customCabinet ? { cabinetryFullTop: selected, shape: withCabinetSettings(customCabinet.shape, { fullTop: selected }) } : { cabinetryFullTop: selected });
+    await saveListRowPatch(found.initial, rowId, customCabinet ? { cabinetryFullTop: selected, shape: withCabinetSettings(customCabinet.shape, { fullTop: selected }) } : { cabinetryFullTop: selected, cabinetryFullTopByTall: false });
   };
   // "value" (the quantity textbox) and "drilling" (its pill dropdown) are independent double-click
   // targets — opening one must never also reveal/open the other, so each field tracks its own
@@ -31038,23 +31698,90 @@ export default function ProjectDetailsPage() {
   // A Cabinetry row's second-row fields in the List (desktop): Base / Wall, Full Top (a Base's), Fixed Shelf and Adj
   // Shelf with their drilling — each double-clicked to change. (A custom cabinet's: customCabinetFieldsRow — saved to its
   // shape, setCutlistRowCabinetryKind / setCutlistRowFullTop / commitShelfFieldEdit.)
-  const renderCabinetryRowFields = (row: CutlistRow, opts: { readOnly: boolean; textColor: string; divider: string }) => (
+  // A cabinet's Drawing button (left of its Base / Wall): the cabinet in 3D, its sub parts put in it and sized there.
+  const renderCabinetDrawingButton = (onClick: () => void, compact: boolean) => (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`glass-shine glass-shine-neutral mr-1 inline-flex ${compact ? "h-6" : "h-8"} shrink-0 items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold text-[var(--text-main)] transition hover:brightness-[0.97]`}
+      title="The cabinet in 3D: put its fronts, drawers and panels in it, and size them"
+    >
+      <Box size={13} />
+      Drawing
+    </button>
+  );
+  // A Cutlist Entry cabinet's Drawing — or, its Edit piece's draft, that turned into its Drawing.
+  // A cabinet's Drawing opened: its front rows with no width yet (the Cutlist Entry's Doors and Drawers start one under a
+  // cabinet without) given the cabinet's — a plain one's fronts a share of it between the ends' gaps — and a set-up one's
+  // sides the ends' gaps there: the whole gap between doors / panels beside a panel against that end, half with none
+  // (where they're still as it starts them).
+  const fillCabinetDrawingSubSizes = (mainId: string) => {
+    if (productionReadOnly) return;
+    const at = cutlistDraftRows.findIndex((row) => row.id === mainId);
+    const main = cutlistDraftRows[at];
+    if (!main || !isCabinetryPartType(main.partType)) return;
+    const subs: CutlistDraftRow[] = [];
+    for (let i = at + 1; i < cutlistDraftRows.length && subPartDraftRowIds.has(cutlistDraftRows[i].id); i += 1) subs.push(cutlistDraftRows[i]);
+    const W = toNum(main.width);
+    const gaps = cabinetDrawingGapsFor(main);
+    const overrides = normalizeCabinetGaps(main.cabinetGaps) ?? {};
+    const panelSides = new Set(subs.filter(isCabinetDrawingPanelRow).map(cabinetPanelSideOf));
+    const endGap = (side: "left" | "right") => (side in overrides ? toNum(overrides[side]) : panelSides.has(side) ? gaps.across : gaps.across / 2);
+    const cabinetQuantity = Math.max(1, Number.parseInt(String(main.quantity || "1"), 10) || 1);
+    for (const row of subs) {
+      if (!isDoorPartType(String(row.partType || "")) || row.bankGroupId) continue;
+      const mode = normalizeDoorModeValue(row.doorMode);
+      const patch: Partial<CutlistDraftRow> = {};
+      if (mode === "drawer") {
+        if (!String(row.width ?? "").trim() && W > 0) patch.width = formatMm(Math.max(1, W - endGap("left") - endGap("right")));
+      } else if (mode === "door") {
+        if (!String(row.width ?? "").trim() && W > 0) patch.width = formatMm(W);
+        for (const side of ["left", "right"] as const) {
+          const typed = Number.parseFloat(String((side === "left" ? row.doorSideLeftGap : row.doorSideRightGap) ?? ""));
+          const startsAs = toNum(String(projectGapAllowancesDraft.baseVerticalGapDoorsPanels ?? ""));
+          if (Number.isFinite(typed) && Math.abs(typed - startsAs) > 0.05) continue;
+          const gap = endGap(side);
+          if (Number.isFinite(typed) && Math.abs(typed - gap) < 0.05) continue;
+          const sidePatch = side === "left" ? { doorSideLeft: panelSides.has(side) ? "panel" : "front", doorSideLeftGap: formatMm(gap) } : { doorSideRight: panelSides.has(side) ? "panel" : "front", doorSideRightGap: formatMm(gap) };
+          Object.assign(patch, sidePatch);
+        }
+      } else if (!String(row.width ?? "").trim() && W > 0) {
+        const quantity = Math.max(1, Number.parseInt(String(row.quantity || "1"), 10) || 1);
+        const count = cabinetQuantity > 1 && quantity % cabinetQuantity === 0 ? quantity / cabinetQuantity : quantity;
+        const stacked = normalizeCabinetPlace(row.cabinetPlace)?.stacked ?? /drawer/i.test(String(row.name || ""));
+        const face = W - endGap("left") - endGap("right");
+        patch.width = formatMm(Math.max(1, stacked ? face : (face - gaps.across * (count - 1)) / count));
+      }
+      if (Object.keys(patch).length) updateDraftCutlistRow(row.id, patch);
+    }
+  };
+  const openCabinetDrawingForDraft = (draftId: string) => {
+    setCabinetDrawingRowId(null);
+    fillCabinetDrawingSubSizes(draftId);
+    if (isCutlistListEditDraftId(draftId)) setCutlistListEdit((prev) => (prev && prev.draftId === draftId ? { ...prev, drawing: true } : prev));
+    else setCabinetDrawingEntryId(draftId);
+  };
+  const renderCabinetryRowFields = (row: CutlistRow, opts: { readOnly: boolean; textColor: string; divider: string; onDrawing?: () => void }) => (
       <div className="inline-flex w-max max-w-none items-center gap-1">
-        <CabinetryKindToggle
-          value={row.cabinetryKind || "base"}
-          disabled={opts.readOnly}
-          size="compact"
-          onChange={(next) => void setCutlistRowCabinetryKind(row.id, next)}
-        />
-        {(row.cabinetryKind || "base") === "base" ? (
-          <label className="ml-1 inline-flex items-center gap-1" title="Force a full Top instead of Rails on this Base cabinet">
-            <input
-              type="checkbox"
-              disabled={opts.readOnly}
-              checked={Boolean(row.cabinetryFullTop)}
-              onChange={(e) => void setCutlistRowFullTop(row.id, e.target.checked)}
-              className="h-3.5 w-3.5"
-            />
+        {opts.onDrawing ? renderCabinetDrawingButton(opts.onDrawing, true) : null}
+        {customCabinetOf(row) ? (
+          <CabinetryKindToggle
+            value={row.cabinetryKind || "base"}
+            disabled={opts.readOnly}
+            size="compact"
+            onChange={(next) => void setCutlistRowCabinetryKind(row.id, next)}
+          />
+        ) : (
+          <CabinetryKindTripleToggle
+            value={normalizeCabinetryKindValue(row.cabinetryKind) || "base"}
+            disabled={opts.readOnly}
+            size="compact"
+            onChange={(next) => void setCutlistRowCabinetryKind(row.id, next)}
+          />
+        )}
+        {(row.cabinetryKind || "base") !== "wall" ? (
+          <label className="ml-1 inline-flex items-center gap-1 gap-1.5" title="Force a full Top instead of Rails on this Base cabinet">
+            <GlassSwitch size="sm" checked={Boolean(row.cabinetryFullTop)} disabled={opts.readOnly} ariaLabel="Full Top" onChange={(on) => void setCutlistRowFullTop(row.id, on)} />
             <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: opts.textColor }}>Full Top</span>
           </label>
         ) : null}
@@ -31498,6 +32225,7 @@ export default function ProjectDetailsPage() {
       cabinetryClashBottom: isCabinetry ? normalizeCabinetryClashBottomOption(initialCutlistEntry.cabinetryClashBottom) : "",
       cabinetryClashBottomManual: isCabinetry ? normalizeCabinetryClashBottomValue(initialCutlistEntry.cabinetryClashBottomManual) : false,
       cabinetryFullTop: isCabinetry ? normalizeCabinetryClashBottomValue(initialCutlistEntry.cabinetryFullTop) : false,
+      cabinetryFullTopByTall: isCabinetry ? normalizeCabinetryClashBottomValue(initialCutlistEntry.cabinetryFullTopByTall) : false,
       includeInNesting: false,
     };
     const singleErrors = validateCutlistRowInput(
@@ -31794,6 +32522,7 @@ export default function ProjectDetailsPage() {
           cabinetryClashBottom: isCabinetry ? normalizeCabinetryClashBottomOption(row.cabinetryClashBottom) : "",
           cabinetryClashBottomManual: isCabinetry ? normalizeCabinetryClashBottomValue(row.cabinetryClashBottomManual) : false,
           cabinetryFullTop: isCabinetry ? normalizeCabinetryClashBottomValue(row.cabinetryFullTop) : false,
+          cabinetryFullTopByTall: isCabinetry ? normalizeCabinetryClashBottomValue(row.cabinetryFullTopByTall) : false,
           includeInNesting: false,
         } satisfies CutlistRow;
         const rowErrors = validateCutlistRowInput(
@@ -31810,9 +32539,77 @@ export default function ProjectDetailsPage() {
     return { normalizedRow, blockingRowErrors, sheetRowIssues };
   };
 
+  // The Cutlist Entry's parts too big for their board's sheet: red as soon as the box is left — or, changed without typing in
+  // one (its board picked, a size from the Cabinet Drawing), there and then — and till they fit (cutlistUnfixedCells). And
+  // those that'd fit a smaller sheet there is, once all their sizes are in: yellow, the same way. (One that fits now, or has
+  // its size taken out, isn't too big any more: what said so goes.)
+  const flagDraftsOffTheirSheet = () => {
+    const found: Record<string, Record<string, string>> = {};
+    const smaller: Record<string, string> = {};
+    for (const draft of cutlistDraftRows) {
+      const { normalizedRow, rowErrors } = checkProductionDraftForCutlist(draft, 0);
+      const tooBig = rowErrors.filter(isSheetSizeIssue);
+      const sizes = tooBig.filter((issue) => issue.field !== "grain");
+      if (tooBig.length) found[draft.id] = makeWarningMapForRow(sizes.length ? sizes : tooBig);
+      else if (smallerBoardFor(normalizedRow as CutlistRow)) {
+        const side = longestSideOf(normalizedRow as CutlistRow);
+        if (side) smaller[draft.id] = side;
+      }
+    }
+    setSmallerSheetBoxes((prev) => (JSON.stringify(prev) === JSON.stringify(smaller) ? prev : smaller));
+    const isOver = (rowId: string, field: string, message: string) => isSheetSizeWarning(message) && !found[rowId]?.[field];
+    const isNew = Object.entries(found).some(([rowId, fields]) => Object.entries(fields).some(([field, message]) => cutlistCellWarnings[rowId]?.[field] !== message));
+    const isDone = cutlistDraftRows.some((draft) => Object.entries(cutlistCellWarnings[draft.id] ?? {}).some(([field, message]) => isOver(draft.id, field, message)));
+    if (!isNew && !isDone) return;
+    const draftIds = cutlistDraftRows.map((draft) => draft.id);
+    setCutlistCellWarnings((prev) => {
+      const next = { ...prev };
+      for (const rowId of draftIds) {
+        const kept = Object.fromEntries(Object.entries(prev[rowId] ?? {}).filter(([field, message]) => !isOver(rowId, field, message)));
+        const fields = { ...kept, ...(found[rowId] ?? {}) };
+        if (Object.keys(fields).length) next[rowId] = fields;
+        else delete next[rowId];
+      }
+      return next;
+    });
+  };
+  const flagDraftsOffTheirSheetRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    flagDraftsOffTheirSheetRef.current = flagDraftsOffTheirSheet;
+  });
+  useEffect(() => {
+    const onLeft = (event: FocusEvent) => {
+      // (After what leaving it does itself: a sum worked out, its linked fronts.)
+      if (event.target instanceof HTMLInputElement) window.setTimeout(() => flagDraftsOffTheirSheetRef.current?.(), 0);
+    };
+    document.addEventListener("focusout", onLeft);
+    return () => document.removeEventListener("focusout", onLeft);
+  }, []);
+  useEffect(() => {
+    const typingIn = document.activeElement;
+    if (typingIn instanceof HTMLInputElement && sumTargetOf(typingIn)) return;
+    flagDraftsOffTheirSheetRef.current?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cutlistDraftRows, boardMetaByKey]);
+
+  // The boxes lit yellow, with the smaller sheet each one's part would fit — gone while it's typed past it, or a size of it
+  // is taken out.
+  const cutlistSmallerSheets = (() => {
+    const boxes = new Map<string, OtherSheetBoard>();
+    if (productionReadOnly) return boxes;
+    for (const [rowId, side] of Object.entries(smallerSheetBoxes)) {
+      const draft = cutlistDraftRows.find((row) => row.id === rowId);
+      const part = draft ? (checkProductionDraftForCutlist(draft, 0).normalizedRow as CutlistRow) : null;
+      const board = part && longestSideOf(part) ? smallerBoardFor(part) : null;
+      if (board) boxes.set(`${rowId}::${side}`, board);
+    }
+    return boxes;
+  })();
+
   // The boxes a warning's been put on that still have what it's about wrong with them — red until they're fixed, however long
   // that takes, though the warning itself goes: each flagged row checked again as it is now, as Add to cutlist (or the list)
-  // checks it.
+  // checks it. (Still wrong in the same way: too big for its sheet isn't still so with the size taken out, though there's one
+  // to fill in.)
   const cutlistUnfixedCells = (() => {
     const unfixed = new Set<string>();
     for (const [rowId, flagged] of Object.entries(cutlistCellWarnings)) {
@@ -31834,12 +32631,14 @@ export default function ProjectDetailsPage() {
           found.initial ? { boardSheetText: initialMeasureBoardSheetFor(board), boardMaxEdge: initialMeasureBoardMaxEdgeFor(board) } : undefined,
         );
       };
-      const wrong = rowId === "single" ? new Set(fields) : new Set<string>(issuesNow().map((issue) => issue.field));
+      const issues = rowId === "single" ? null : issuesNow();
+      const isStillWrong = (field: string) =>
+        !issues || issues.some((issue) => issue.field === field && isSheetSizeIssue(issue) === isSheetSizeWarning(flagged[field]));
       for (const field of fields) {
         // (A list cell that wouldn't take what's typed in it: still open on it.)
         const stillOpen =
           (editingCell?.rowId === rowId && editingCell.key === field) || (initialEditingCell?.rowId === rowId && initialEditingCell.key === field);
-        if (wrong.has(field) || stillOpen) unfixed.add(`${rowId}::${field}`);
+        if (isStillWrong(field) || stillOpen) unfixed.add(`${rowId}::${field}`);
       }
     }
     return unfixed;
@@ -31849,7 +32648,6 @@ export default function ProjectDetailsPage() {
   useEffect(() => {
     for (const key of lastUnfixedCellsRef.current) {
       if (cutlistUnfixedCells.has(key)) continue;
-      dismissCutlistFieldBubbleByKey(key);
       clearCutlistCellFlash(key);
     }
     lastUnfixedCellsRef.current = cutlistUnfixedCells;
@@ -31904,7 +32702,10 @@ export default function ProjectDetailsPage() {
     const isSub = subPartDraftRowIds.has(id);
     let insertAt = index + 1;
     if (!isSub) while (insertAt < cutlistDraftRows.length && subPartDraftRowIds.has(cutlistDraftRows[insertAt].id)) insertAt += 1;
-    const copy: CutlistDraftRow = { ...source, id: `draft_${Date.now()}_${Math.random().toString(36).slice(2, 7)}` };
+    let mainIndex = index;
+    while (mainIndex > 0 && subPartDraftRowIds.has(cutlistDraftRows[mainIndex].id)) mainIndex -= 1;
+    const newId = `draft_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const copy: CutlistDraftRow = { ...source, id: isSub ? subPartDraftIdUnder(cutlistDraftRows[mainIndex].id, newId) : newId };
     setCutlistDraftRows((prev) => {
       const at = prev.findIndex((row) => row.id === id);
       if (at < 0) return prev;
@@ -31912,7 +32713,11 @@ export default function ProjectDetailsPage() {
       if (!isSub) while (to < prev.length && subPartDraftRowIds.has(prev[to].id)) to += 1;
       return [...prev.slice(0, to), copy, ...prev.slice(to)];
     });
-    if (isSub) setSubPartDraftRowIds((prev) => new Set(prev).add(copy.id));
+    if (isSub) {
+      setSubPartDraftRowIds((prev) => new Set(prev).add(copy.id));
+      openCabinetSubRows([copy.id]);
+    }
+    return copy.id;
   };
   const duplicateInitialDraftCutlistRow = (id: string) => {
     if (salesReadOnly) return;
@@ -32069,8 +32874,23 @@ export default function ProjectDetailsPage() {
             : isDoorPartType(row.partType) && normalizeDoorModeValue(row.doorMode) !== "manual"
               ? buildConfiguredDoorListSubrows(row).map((piece) => ({ key: piece.key, name: piece.partName, height: piece.height, width: piece.width, depth: piece.depth, quantity: piece.quantity }))
               : [];
+    // (A Drawer row's New Hardware switch, at the top — the computer's List has it under its part type.)
+    const showNewHardware = scope === "production" && !cabinet && isDrawerPartType(row.partType) && !isDoorPartType(row.partType);
     return (
       <div className="space-y-1">
+        {showNewHardware ? (
+          <label className="flex items-center gap-2 py-1">
+            <GlassSwitch
+              size="sm"
+              checked={!row.existingHardware}
+              disabled={productionReadOnly}
+              ariaLabel="New Hardware"
+              onChange={(on) => void setCutlistRowNewHardware(row.id, on)}
+            />
+            <span className="font-medium">New Hardware</span>
+            {row.existingHardware ? <span className="ml-auto text-[11px] opacity-70">Client&apos;s existing</span> : null}
+          </label>
+        ) : null}
         {shape ? (
           <div className="flex justify-center py-1">
             <CutlistShapeDrawing shape={shape} width={300} height={170} fontSize={10} />
@@ -32083,7 +32903,7 @@ export default function ProjectDetailsPage() {
             <span className="w-9 shrink-0 text-right font-semibold">×{piece.quantity || "0"}</span>
           </div>
         ))}
-        {!shape && !pieces.length ? <p className="py-1 opacity-70">Nothing more to show.</p> : null}
+        {!shape && !pieces.length && !showNewHardware ? <p className="py-1 opacity-70">Nothing more to show.</p> : null}
       </div>
     );
   };
@@ -32145,7 +32965,18 @@ export default function ProjectDetailsPage() {
     draftId: string;
     open: boolean;
     subRowIds?: Record<string, string>;
+    // Opened as the cabinet's Drawing (its Drawing button), not Edit piece: the same draft, saved the same way.
+    drawing?: boolean;
   } | null>(null);
+  // The cabinet Drawing pop-up (a Cabinetry row's Drawing button — components/cabinet-drawing.tsx): a Cutlist Entry
+  // cabinet's, its draft's id (one from the Cutlist List or its Edit piece: cutlistListEdit's, drawing). And the sub part
+  // picked — on the drawing, or its row under it.
+  const [cabinetDrawingEntryId, setCabinetDrawingEntryId] = useState("");
+  // The cabinet Drawing's rows open under it (their bubbles picked — as many as wanted); the last, the one picked.
+  const [cabinetDrawingRowIds, setCabinetDrawingRowIds] = useState<string[]>([]);
+  const cabinetDrawingRowId = cabinetDrawingRowIds[cabinetDrawingRowIds.length - 1] ?? null;
+  // (A part picked on the drawing, or one put in: only its row open.)
+  const setCabinetDrawingRowId = (rowId: string | null) => setCabinetDrawingRowIds(rowId ? [rowId] : []);
   const [cutlistListEditDeleteArmed, setCutlistListEditDeleteArmed] = useState(false);
   // A part as that draft has it — its Clashing in its two halves (one kept just whole, split) — and whether a draft's still
   // just as its part is.
@@ -32155,7 +32986,7 @@ export default function ProjectDetailsPage() {
   };
   const cutlistListEditUnchanged = (draft: CutlistDraftRow, row: CutlistRow) =>
     JSON.stringify({ ...draft, id: "" }) === JSON.stringify(cutlistListEditDraftFor(row, ""));
-  const openCutlistListEdit = (scope: "production" | "initial", rowId: string) => {
+  const openCutlistListEdit = (scope: "production" | "initial", rowId: string, opts: { drawing?: boolean } = {}) => {
     const row = (scope === "production" ? cutlistRows : initialCutlistRows).find((item) => item.id === rowId);
     if (!row) return;
     const draftId = `${CUTLIST_LIST_EDIT_PREFIX}${row.id}_${Date.now().toString(36)}`;
@@ -32176,7 +33007,8 @@ export default function ProjectDetailsPage() {
       setSubPartDraftRowIds((prev) => new Set([...Array.from(prev).filter((id) => !isCutlistListEditDraftId(id)), ...subs.map((item) => item.id)]));
     } else setInitialCutlistDraftRows((prev) => [...prev.filter((item) => !isCutlistListEditDraftId(item.id)), draft]);
     setCutlistListEditDeleteArmed(false);
-    setCutlistListEdit({ scope, rowId, draftId, open: true, subRowIds });
+    setCutlistListEdit({ scope, rowId, draftId, open: true, subRowIds, ...(opts.drawing && scope === "production" ? { drawing: true } : {}) });
+    setCabinetDrawingRowId(null);
   };
   // A part's part type changed in its Edit sheet: as a List cell's own change makes it (commitCellEdit) — its shape let go
   // (all but a Custom part type), a cabinet's shelves kept and its clashing cleared or the other way round, a drawer's
@@ -32298,7 +33130,10 @@ export default function ProjectDetailsPage() {
       const takenOutIds = new Set(Object.values(edit.subRowIds ?? {}).filter((id) => !keptIds.has(id)));
       const takenOut = cutlistRows.filter((row) => takenOutIds.has(row.id));
       const changed = parts.filter(({ draft, saved }) => !saved || !cutlistListEditUnchanged(draft, saved));
-      if (!changed.length && !takenOut.length) {
+      // (Its sub parts in another order than they were — its fronts moved about on its Drawing.)
+      const subIds = parts.slice(1).flatMap(({ saved }) => (saved ? [saved.id] : []));
+      const reordered = cutlistRows.filter((row) => subIds.includes(row.id)).map((row) => row.id).join("|") !== subIds.join("|");
+      if (!changed.length && !takenOut.length && !reordered) {
         closeCutlistListEdit();
         return;
       }
@@ -32310,15 +33145,20 @@ export default function ProjectDetailsPage() {
         return;
       }
       let next = cutlistRows.filter((row) => !takenOutIds.has(row.id));
-      for (const { saved, normalizedRow } of checked) {
+      // (Where each sub part's rows go among them: as they're listed in it.)
+      const placeOf = new Map(parts.flatMap(({ saved }, index) => (saved && index > 0 ? [[saved.id, index] as const] : [])));
+      for (const { draft, saved, normalizedRow } of checked) {
+        const place = parts.findIndex((part) => part.draft.id === draft.id);
         // (A door set up as drawers is split into its fronts, as Add to cutlist does — the first keeping the part's id.)
         const made = expandAcceptedRowForCutlist(normalizedRow);
         if (!saved) {
           next = [...next, ...made.map((row) => ({ ...row, parentRowId: edit.rowId }))];
+          for (const row of made) placeOf.set(row.id, place);
           logCutlistActivity(`${normalizedRow.name || "Part"} added to ${normalizedRow.room || "Project Cutlist"}`, { partType: normalizedRow.partType });
           continue;
         }
         const replacement = made.map((row, index) => (index === 0 ? { ...row, id: saved.id } : row));
+        if (place > 0) for (const row of replacement) placeOf.set(row.id, place);
         const at = next.findIndex((row) => row.id === saved.id);
         next = [...next.slice(0, at), ...replacement, ...next.slice(at + 1)];
         // (A bank's front: its grain turned, or its part type changed, goes for its whole bank.)
@@ -32329,7 +33169,16 @@ export default function ProjectDetailsPage() {
           String(saved.partType || ""),
         );
         logCutlistListEditChanges(saved, replacement[0], "production");
+        // (A cabinet edited on its own — a phone's Edit piece, its sub parts not in it: they suit it all the same.)
+        if (place === 0 && !Object.keys(edit.subRowIds ?? {}).length && replacement[0]) next = withCabinetSubsFollowing(next, saved, replacement[0]);
       }
+      const inOrder = next
+        .filter((row) => placeOf.has(row.id))
+        .map((row, index) => ({ row, index, place: placeOf.get(row.id) ?? 0 }))
+        .sort((a, b) => a.place - b.place || a.index - b.index)
+        .map(({ row }) => row);
+      let placed = 0;
+      next = next.map((row) => (placeOf.has(row.id) ? inOrder[placed++] : row));
       for (const row of takenOut) logCutlistActivity(`${row.name || "Part"} removed`, { partType: row.partType });
       if (takenOut.length) offerCutlistRowsUndo("production", takenOutOf(cutlistRows, (row) => takenOutIds.has(row.id)));
       setCutlistRows(next);
@@ -32571,7 +33420,7 @@ export default function ProjectDetailsPage() {
             disabled={disabled}
             value={value}
             inputMode="decimal"
-            title={offDoor ? `Can't exceed ${maxValue}` : undefined}
+            title={offDoor && !isFlashingCell(rowKey, fieldKey) ? `Can't exceed ${maxValue}` : undefined}
             onChange={(e) => {
               clearWarningForCell(rowKey, fieldKey);
               onChange(direction, index, dimensionMathText(e.target.value));
@@ -33060,6 +33909,10 @@ export default function ProjectDetailsPage() {
       drawerDepths: normalizeDrawerDepths(source.drawerDepths),
       drawerWeights: normalizeDrawerWeights(source.drawerWeights),
       drawerPushToOpen: normalizeDrawerPushToOpen(source.drawerPushToOpen),
+      drawerOrder: normalizeDrawerOrder(source.drawerOrder),
+      existingHardware: isDrawerPartType(partType) && source.existingHardware === true ? true : undefined,
+      cabinetPlace: normalizeCabinetPlace(source.cabinetPlace),
+      cabinetGaps: normalizeCabinetGaps(source.cabinetGaps),
       ...(source.shape ? { shape: source.shape } : {}),
       quantity: isClassicDrawerMode
         ? String(Math.max(1, drawerTokens.length))
@@ -33077,6 +33930,7 @@ export default function ProjectDetailsPage() {
       cabinetryClashBottom: isCabinetry ? normalizeCabinetryClashBottomOption(source.cabinetryClashBottom) : "",
       cabinetryClashBottomManual: isCabinetry ? normalizeCabinetryClashBottomValue(source.cabinetryClashBottomManual) : false,
       cabinetryFullTop: isCabinetry ? normalizeCabinetryClashBottomValue(source.cabinetryFullTop) : false,
+      cabinetryFullTopByTall: isCabinetry ? normalizeCabinetryClashBottomValue(source.cabinetryFullTopByTall) : false,
       hingesUp: isDoor ? normalizeDoorHingeValues(source.hingesUp) : [],
       hingesDown: isDoor ? normalizeDoorHingeValues(source.hingesDown) : [],
       doorMode,
@@ -33679,7 +34533,7 @@ export default function ProjectDetailsPage() {
     if (roomFilter !== "Project Cutlist" || search.trim()) return null;
     // (No rooms at all yet: Add Room — the Rooms' own, its room's cutlist opened once it's made.)
     if (!rooms.length) {
-      return salesAccess.edit ? (
+      return (initial ? canAddRoomInDesign : canAddRoomInProduction) ? (
         <div className="mt-1 flex justify-center px-3 pb-4">
           <button
             type="button"
@@ -36023,23 +36877,6 @@ export default function ProjectDetailsPage() {
     }
     return out;
   }, [productionForm.boardTypes, requiredSheetCountByBoardKey, resolveBoardKey]);
-  // Sheet counts for the Production close-summary popup, sourced from the exact same numbers as
-  // Board Settings' own "Sheets" column (requiredSheetCountByBoardRowId, driven by the real
-  // Nesting sheet-layout simulation) — not a separate approximation — so the popup always agrees
-  // with what staff already see in Board Settings.
-  const productionBoardSheetCounts = useMemo(() => {
-    const rows: { productName: string; sheetSize: string; sheetCount: number }[] = [];
-    for (const boardRow of productionForm.boardTypes) {
-      const sheetCount = requiredSheetCountByBoardRowId[boardRow.id] ?? 0;
-      if (sheetCount <= 0) continue;
-      rows.push({
-        productName: boardBaseLabelFromRow(boardRow) || "Board",
-        sheetSize: String(boardRow.sheetSize || "").trim(),
-        sheetCount,
-      });
-    }
-    return rows.sort((a, b) => a.productName.localeCompare(b.productName) || a.sheetSize.localeCompare(b.sheetSize));
-  }, [productionForm.boardTypes, requiredSheetCountByBoardRowId, boardBaseLabelFromRow]);
   const effectiveProjectGapAllowances = useMemo(() => {
     const projectSettings = ((project?.projectSettings ?? {}) as Record<string, unknown>) || {};
     return normalizeGapAllowancesSettings(
@@ -36681,7 +37518,10 @@ export default function ProjectDetailsPage() {
       const running = frames.get(rowId);
       if (running) cancelAnimationFrame(running);
       frames.delete(rowId);
-      const el = document.querySelector<HTMLElement>(`[data-cutlist-entry-row="${CSS.escape(rowId)}"]`);
+      // (A cabinet's Drawing pop-up open: its copy of the row — the Entry's, behind it, is the same row.)
+      const el =
+        document.querySelector<HTMLElement>(`[data-cabinet-drawing-rows] [data-cutlist-entry-row="${CSS.escape(rowId)}"]`) ??
+        document.querySelector<HTMLElement>(`[data-cutlist-entry-row="${CSS.escape(rowId)}"]`);
       if (!el || reduceMotion) return;
       const startedAt = performance.now();
       const step = (now: number) => {
@@ -36904,14 +37744,8 @@ export default function ProjectDetailsPage() {
           onChange={(next) => setCabinet({ kind: next }, { cabinetryKind: next })}
         />
         {settings.kind === "base" ? (
-          <label className="ml-1 inline-flex items-center gap-1" title="Force a full Top instead of Rails on this Base cabinet">
-            <input
-              type="checkbox"
-              disabled={opts.readOnly}
-              checked={settings.fullTop}
-              onChange={(e) => setCabinet({ fullTop: e.target.checked }, { cabinetryFullTop: e.target.checked })}
-              className="h-3.5 w-3.5"
-            />
+          <label className="ml-1 inline-flex items-center gap-1 gap-1.5" title="Force a full Top instead of Rails on this Base cabinet">
+            <GlassSwitch size="sm" checked={settings.fullTop} disabled={opts.readOnly} ariaLabel="Full Top" onChange={(on) => setCabinet({ fullTop: on }, { cabinetryFullTop: on })} />
             <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: opts.textColor }}>Full Top</span>
           </label>
         ) : null}
@@ -37188,9 +38022,13 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           }));
           flashCutlistWarningCells(warnings);
           logCutlistValidationIssues([targetIssue], updatedRow.partType, "initial");
+          listRowTurnedDownRef.current = updatedRow;
           return;
         }
         clearWarningForCell(target.rowId, target.key);
+        // (Put on a board it's too big for: its sizes red.)
+        const tooBig = target.key === "board" ? issues.filter((issue) => issue.field !== "grain" && isSheetSizeIssue(issue)) : [];
+        if (tooBig.length) setCutlistCellWarnings((prev) => ({ ...prev, [target.rowId]: { ...(prev[target.rowId] ?? {}), ...makeWarningMapForRow(tooBig) } }));
       }
     }
     const updatedRow = next.find((row) => row.id === target.rowId) ?? null;
@@ -37219,6 +38057,21 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     }
     // (A bank's front: its whole bank to the new part type with it.)
     if (previousRow && target.key === "partType") next = withBankFollowingPartType(next, { ...previousRow, partType: value }, String(previousRow.partType || ""));
+    // (A cabinet's size or board: its sub parts to suit, with it — as the Entry's are. A sub part's own height or width:
+    // marked as typed, so it stays.)
+    if (previousRow && updatedRow && (target.key === "width" || target.key === "height" || target.key === "depth" || target.key === "board")) {
+      if (isCabinetryPartType(updatedRow.partType)) next = withCabinetSubsFollowing(next, previousRow, updatedRow);
+      else if ((target.key === "height" || target.key === "width") && previousRow[target.key] !== updatedRow[target.key]) {
+        const axis = target.key;
+        const cabinet = updatedRow.parentRowId ? next.find((row) => row.id === updatedRow.parentRowId) : undefined;
+        if (cabinet && isCabinetryPartType(cabinet.partType)) {
+          const place = normalizeCabinetPlace(updatedRow.cabinetPlace) ?? {};
+          const others = (place.typed ?? []).filter((item) => item !== axis);
+          const cabinetPlace = normalizeCabinetPlace({ ...place, typed: String(updatedRow[axis] ?? "").trim() ? [...others, axis] : others });
+          next = next.map((row) => (row.id === updatedRow.id ? { ...row, cabinetPlace } : row));
+        }
+      }
+    }
     setCutlistRows(next);
     setEditingCell(null);
     editingCellValueRef.current = "";
@@ -37625,7 +38478,10 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     setCutlistRows(next);
     await persistCutlistRows(next);
   };
-  // The menus' Move: its rooms (the Cutlist Entry's Room choices) beside it, the one it's in ticked.
+  // The rooms a Move can put a piece in: the real ones only. (Project Cutlist is every room's pieces together, not a room of
+  // its own: moved there, a piece was in no room.)
+  const cutlistMoveRooms = cutlistAddedRoomTabs.map((tab) => tab.filter);
+  // The menus' Move: its rooms beside it, the one it's in ticked.
   const pieceMoveMenuItem = (pieceRowId: string): PieceMenuItem => {
     const row = cutlistRows.find((r) => r.id === cutlistRowIdForPiece(pieceRowId));
     const current = String(row?.room || "").trim();
@@ -37637,7 +38493,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       submenu: {
         title: "Move to room",
         empty: "No rooms yet",
-        choices: cutlistEntryRoomOptions.map((room) => ({
+        choices: cutlistMoveRooms.map((room) => ({
           key: room,
           label: room,
           checked: room === current,
@@ -37806,7 +38662,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       },
       { key: "copy", icon: <Copy size={14} />, label: size ? `Copy size (${size})` : "Copy size", disabled: !size, run: () => copyPieceSize(size) },
       "divider",
-      { key: "delete", icon: <Trash2 size={14} />, label: "Delete", danger: true, disabled: salesReadOnly, run: () => void removeInitialCutlistRowNow(row.id) },
+      { key: "delete", icon: <Trash2 size={14} />, label: "Delete", danger: true, confirm: true, disabled: salesReadOnly, run: () => void removeInitialCutlistRowNow(row.id) },
     ];
     return (
       <PieceContextMenu
@@ -37857,6 +38713,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         key: "clear",
         icon: <Eraser size={14} />,
         label: "Clear row",
+        confirm: true,
         disabled: salesReadOnly,
         run: () => {
           const fresh = createDraftCutlistRow(String(draft.partType || ""), String(draft.room || ""));
@@ -37868,7 +38725,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         },
       },
       "divider",
-      { key: "delete", icon: <Trash2 size={14} />, label: "Delete row", danger: true, disabled: salesReadOnly, run: () => removeInitialDraftCutlistRow(draft.id) },
+      { key: "delete", icon: <Trash2 size={14} />, label: "Delete row", danger: true, confirm: true, disabled: salesReadOnly, run: () => removeInitialDraftCutlistRow(draft.id) },
     ];
     return (
       <PieceContextMenu
@@ -37942,7 +38799,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       },
       { key: "copy", icon: <Copy size={14} />, label: size ? `Copy size (${size})` : "Copy size", disabled: !size, run: () => copyPieceSize(size) },
       "divider",
-      { key: "delete", icon: <Trash2 size={14} />, label: "Delete", danger: true, disabled: productionReadOnly, run: () => void removeCutlistRow(row.id, true) },
+      { key: "delete", icon: <Trash2 size={14} />, label: "Delete", danger: true, confirm: true, disabled: productionReadOnly, run: () => void removeCutlistRow(row.id, true) },
     ];
     return (
       <PieceContextMenu
@@ -37974,7 +38831,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         submenu: {
           title: "Move to room",
           empty: "No rooms yet",
-          choices: cutlistEntryRoomOptions.map((room) => ({
+          choices: cutlistMoveRooms.map((room) => ({
             key: room,
             label: room,
             checked: room === current,
@@ -37985,9 +38842,9 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         },
       },
       { key: "copy", icon: <Copy size={14} />, label: size ? `Copy size (${size})` : "Copy size", disabled: !size, run: () => copyPieceSize(size) },
-      { key: "clear", icon: <Eraser size={14} />, label: "Clear row", disabled: productionReadOnly, run: () => clearDraftCutlistRow(draft.id) },
+      { key: "clear", icon: <Eraser size={14} />, label: "Clear row", confirm: true, disabled: productionReadOnly, run: () => clearDraftCutlistRow(draft.id) },
       "divider",
-      { key: "delete", icon: <Trash2 size={14} />, label: "Delete row", danger: true, disabled: productionReadOnly, run: () => removeDraftCutlistRow(draft.id, true) },
+      { key: "delete", icon: <Trash2 size={14} />, label: "Delete row", danger: true, confirm: true, disabled: productionReadOnly, run: () => removeDraftCutlistRow(draft.id, true) },
     ];
     return (
       <PieceContextMenu
@@ -38790,138 +39647,104 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           document.body,
         )
       : null;
-  const cutlistFieldWarningBubblesPortal =
-    cutlistFieldBubbles.length && typeof document !== "undefined"
-      ? createPortal(
-          <>
-            {cutlistFieldBubbles.map((bubble) => {
-              const transformOriginByPlacement: Record<CutlistBubblePlacement, string> = {
-                above: "bottom center",
-                below: "top center",
-                right: "left center",
-                left: "right center",
-              };
-              // Its pointer: a small square turned on its corner, half out of the card toward the cell — the card's own fill,
-              // with its border on just its two outer sides, so the card's edge runs on round the point.
-              const TAIL_SIZE = 11;
-              const tailBorder = "1px solid var(--danger-border)";
-              const tailStyleByPlacement: Record<CutlistBubblePlacement, React.CSSProperties> = {
-                above: {
-                  left: `calc(50% + ${bubble.tailOffset}px)`,
-                  bottom: -TAIL_SIZE / 2,
-                  transform: "translateX(-50%) rotate(45deg)",
-                  borderRight: tailBorder,
-                  borderBottom: tailBorder,
-                },
-                below: {
-                  left: `calc(50% + ${bubble.tailOffset}px)`,
-                  top: -TAIL_SIZE / 2,
-                  transform: "translateX(-50%) rotate(45deg)",
-                  borderLeft: tailBorder,
-                  borderTop: tailBorder,
-                },
-                right: {
-                  top: `calc(50% + ${bubble.tailOffset}px)`,
-                  left: -TAIL_SIZE / 2,
-                  transform: "translateY(-50%) rotate(45deg)",
-                  borderLeft: tailBorder,
-                  borderBottom: tailBorder,
-                },
-                left: {
-                  top: `calc(50% + ${bubble.tailOffset}px)`,
-                  right: -TAIL_SIZE / 2,
-                  transform: "translateY(-50%) rotate(45deg)",
-                  borderRight: tailBorder,
-                  borderTop: tailBorder,
-                },
-              };
-              return (
-                <div
-                  key={bubble.id}
-                  ref={(el) => {
-                    if (el) cutlistFieldBubbleElRefs.current[bubble.id] = el;
-                    else delete cutlistFieldBubbleElRefs.current[bubble.id];
-                  }}
-                  style={{
-                    position: "fixed",
-                    ...cutlistBubbleWrapperStyle(bubble.placement, bubble.anchor),
-                    zIndex: 2147483647,
-                    pointerEvents: "none",
-                  }}
-                >
-                  {/* A soft red card (solid, so nothing muddies it), a warning mark and the message beside it, its pointer at
-                      the cell. Clicked: gone. */}
-                  <div
-                    onClick={() => dismissCutlistFieldBubble(bubble.id)}
-                    className={`${bubble.removing ? "cutlist-warning-bubble-out" : "glass-bubble-pop"} flex items-start gap-2`}
-                    role="alert"
-                    style={{
-                      position: "relative",
-                      width: "max-content",
-                      maxWidth: CUTLIST_BUBBLE_WIDTH,
-                      padding: "8px 12px 8px 8px",
-                      borderRadius: 14,
-                      border: "1px solid var(--danger-border)",
-                      background: "var(--danger-soft)",
-                      boxShadow: "0 10px 28px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.08)",
-                      color: "var(--danger-strong)",
-                      fontSize: 12.5,
-                      fontWeight: 500,
-                      lineHeight: 1.35,
-                      textAlign: "left",
-                      transformOrigin: transformOriginByPlacement[bubble.placement],
-                      pointerEvents: "auto",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <span
-                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
-                      style={{ backgroundColor: "var(--danger-tint)", color: "var(--danger)" }}
-                    >
-                      <AlertTriangle size={12} strokeWidth={2.4} aria-hidden="true" />
-                    </span>
-                    {(() => {
-                      const unique = Array.from(new Set(bubble.messages));
-                      const missing = unique.map(cutlistBubbleMissingName).filter(Boolean);
-                      const others = unique.filter((message) => !cutlistBubbleMissingName(message));
-                      return (
-                        <span className="min-w-0 space-y-0.5 pt-px">
-                          {missing.length ? (
-                            <span className="block">
-                              <span className="font-semibold">Missing:</span> {missing.join(", ")}
-                            </span>
-                          ) : null}
-                          {others.map((message) => (
-                            <span key={message} className="block">
-                              {message}
-                            </span>
-                          ))}
-                        </span>
-                      );
-                    })()}
-                    <div
-                      aria-hidden="true"
-                      style={{
-                        position: "absolute",
-                        width: TAIL_SIZE,
-                        height: TAIL_SIZE,
-                        background: "var(--danger-soft)",
-                        ...tailStyleByPlacement[bubble.placement],
-                      }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </>,
-          document.body,
-        )
-      : null;
+  // A part put on the same board in another sheet size (biggerBoardFor / smallerBoardFor): made in Board Settings if it isn't
+  // there — under the one it's on, everything else the same. The part's on it, and its box right, straight away; both put back
+  // if the board won't save.
+  const putOnOtherSheet = async (rowId: string, other: OtherSheetBoard) => {
+    if (productionReadOnly) return;
+    const prevBoards = productionForm.boardTypes;
+    const at = prevBoards.findIndex((board) => boardKeyFromRow(board) === other.from);
+    if (other.exists || at < 0) {
+      ontoOtherSheetRef.current?.(rowId, other);
+      return;
+    }
+    const made: ProductionBoardRow = { ...prevBoards[at], id: newBoardRow().id, sheetSize: other.sheet, sheets: "", edgetape: "" };
+    const boardTypes = [...prevBoards.slice(0, at + 1), made, ...prevBoards.slice(at + 1)];
+    const next = { ...productionForm, boardTypes };
+    // (Drawn straight away, so ontoOtherSheetRef's has the new board.)
+    flushSync(() => setProductionForm(next));
+    const putBack = ontoOtherSheetRef.current?.(rowId, other);
+    if (await persistProductionForm(next)) {
+      logCutlistActivity(`${boardBaseLabelFromRow(made)} created in ${other.sheet}`);
+      void syncBoardColourMemoryDelta(prevBoards, boardTypes);
+      return;
+    }
+    putBack?.();
+    setProductionForm((prev) => ({ ...prev, boardTypes: prev.boardTypes.filter((board) => board.id !== made.id) }));
+    setLockMessage("Could not add the board.");
+  };
+  // The part a red box is in, as that box has it: the Entry's (as Add to cutlist would take it), or the List's — with the size
+  // just typed in it, if that's what was turned down.
+  const cutlistPartAsTyped = (rowId: string): CutlistRow | null => {
+    const draft = cutlistDraftRows.find((row) => row.id === rowId);
+    if (draft) return checkProductionDraftForCutlist(draft, 0).normalizedRow as CutlistRow;
+    const turnedDown = listRowTurnedDownRef.current;
+    if (turnedDown?.id === rowId && editingCell?.rowId === rowId) return turnedDown;
+    return cutlistRows.find((row) => row.id === rowId) ?? null;
+  };
+  useEffect(() => {
+    ontoOtherSheetRef.current = (rowId, other) => {
+      const moved = <T extends CutlistRow>(row: T): T => {
+        const onto = (board: string) => (resolveBoardKey(String(board || "")) === other.from ? other.to : board);
+        const next: T = { ...row, board: other.to, ...(Array.isArray(row.doorFrontBoards) ? { doorFrontBoards: row.doorFrontBoards.map(onto) } : {}) };
+        return rowFittingSheet(next, other.sheet, true) ?? next;
+      };
+      for (const field of ["height", "width", "depth", "grain"]) {
+        clearWarningForCell(rowId, field);
+        clearCutlistCellFlash(`${rowId}::${field}`);
+      }
+      const draft = cutlistDraftRows.find((row) => row.id === rowId);
+      if (draft) {
+        setCutlistDraftRows((prev) => prev.map((row) => (row.id === rowId ? moved(row) : row)));
+        const { board, doorFrontBoards, grain, grainValue } = draft;
+        return () => setCutlistDraftRows((prev) => prev.map((row) => (row.id === rowId ? { ...row, board, doorFrontBoards, grain, grainValue } : row)));
+      }
+      const before = cutlistRows.find((row) => row.id === rowId);
+      const typed = cutlistPartAsTyped(rowId);
+      if (!before || !typed) return undefined;
+      const after = moved(typed);
+      const next = cutlistRows.map((row) => (row.id === rowId ? after : row));
+      logCutlistListEditChanges(before, after, "production");
+      listRowTurnedDownRef.current = null;
+      setCutlistRows(next);
+      if (editingCell?.rowId === rowId) cancelCellEdit();
+      void persistCutlistRows(next);
+      return () => {
+        const back = cutlistRowsRef.current.map((row) => (row.id === rowId ? before : row));
+        setCutlistRows(back);
+        void persistCutlistRows(back);
+      };
+    };
+  });
+  // (What's wrong with a red box, over it while the mouse is on it — or clicked into, with something to do about it: a part too
+  // big for its board's sheet has the bigger board. And a yellow one's: its part would fit a smaller sheet there is.)
+  const cutlistCellActionAt = (box: HTMLElement) => {
+    if (productionReadOnly) return null;
+    const warning = cutlistWarningAt(box);
+    const smaller = warning ? null : cutlistSmallerSheetAt(box);
+    const isTooBig = Boolean(warning) && isSheetSizeWarning(warning?.message ?? "");
+    const row = warning && isTooBig ? cutlistPartAsTyped(warning.rowId) : null;
+    const other = row ? biggerBoardFor(row) : smaller?.board;
+    const rowId = warning?.rowId ?? smaller?.rowId;
+    if (!other || !rowId) return null;
+    return {
+      title: boardMetaByKey[other.from]?.label || "Same board",
+      note: `Sheet size ${other.sheet}`,
+      label: smaller ? "Use Small Sheet" : other.exists ? "Use Large Sheet" : "Create Board Row",
+      adds: !other.exists,
+      run: () => void putOnOtherSheet(rowId, other),
+    };
+  };
+  const cutlistWarningBubble = (
+    <CellWarningBubble messageOf={(box) => cutlistWarningMessageAt(box) || (cutlistSmallerSheetAt(box) ? "This fits on a smaller sheet." : "")} actionOf={cutlistCellActionAt} />
+  );
   // ---- The Cutlist Entry's headings, rows and pickers: the Entry's own, and what Edit piece (renderCutlistPieceEditPopup)
   // draws its part with — the same ones, so it has all the same options there as it does in the Entry. ----
   // (`edit`: in Edit. Its X takes the part out of the list; no + on a part that's a sub part itself.)
   type EntryRowEdit = { onRemove: (force: boolean) => void; canAddSubParts: boolean };
-  const renderProductionEntryHeader = () => (
+  // (flush: over rows drawn one by one with no box round them — a cabinet's in its Drawing, its sub parts' rows each on its
+  // own: just their 6px / 12px in, not the box's 12px and 1px edge too.)
+  const renderProductionEntryHeader = (flush = false) => (
     <div
       className="grid gap-2 text-[11px] font-medium"
       style={{
@@ -38930,8 +39753,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         // (Over the rows' fields, wherever they are: the rows' inset beside the Rooms column — 12px clear
         // of the side, their 1px edge, then 6px in at the X's end, 12px at the other; the bar's own 4px
         // already there.)
-        marginLeft: isCutlistRoomsPanelShown ? 15 : 0,
-        marginRight: isCutlistRoomsPanelShown ? 21 : 0,
+        marginLeft: isCutlistRoomsPanelShown ? (flush ? 2 : 15) : 0,
+        marginRight: isCutlistRoomsPanelShown ? (flush ? 8 : 21) : 0,
         transition: cutlistRoomsShapeTransition(["margin"]),
       }}
     >
@@ -38947,11 +39770,97 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       ))}
     </div>
   );
-  // A row of the Production Cutlist's Entry — one with sub parts in a box round them all.
-  const renderProductionEntryRowGroup = (rowGroup: { main: CutlistDraftRow; subs: CutlistDraftRow[] }, edit?: EntryRowEdit) => {
-    const groupRows = rowGroup.subs.length > 0 ? [rowGroup.main, ...rowGroup.subs] : [rowGroup.main];
+  // A cabinet's rows as bubbles (its Drawing's, and under it in the Cutlist Entry), by part type — a sub part with a name:
+  // "<part type> | <its name>", less the cabinet's name in front of it ("Pantry - Doors": "Doors"). Without, or only called
+  // its part type: its part type — numbered, where there's more than one like that.
+  const cabinetRowBubbles = (main: CutlistDraftRow, rows: CutlistDraftRow[]): Array<{ row: CutlistDraftRow; label: string }> => {
+    const typeCounts = new Map<string, number>();
+    const mainPrefix = String(main.name || "").trim().toLowerCase();
+    const shortName = (name: string) => {
+      const rest = mainPrefix && name.toLowerCase().startsWith(mainPrefix) ? name.slice(mainPrefix.length).match(/^\s*[-–—]\s*(.+)$/) : null;
+      return rest ? rest[1] : name;
+    };
+    return rows
+      .map((row) => {
+        const type = String(row.partType || "").trim() || "Part";
+        const own = row.id === main.id ? "" : shortName(String(row.name || "").trim());
+        const name = own.toLowerCase() === type.toLowerCase() ? "" : own;
+        const nth = name ? 0 : (typeCounts.get(type) ?? 0) + 1;
+        if (!name) typeCounts.set(type, nth);
+        return { row, type, name, nth };
+      })
+      .map(({ row, type, name, nth }) => ({
+        row,
+        label: row.id === main.id ? `${type} (the cabinet)` : name ? `${type} | ${name}` : `${type}${(typeCounts.get(type) ?? 0) > 1 ? ` ${nth}` : ""}`,
+      }));
+  };
+  // How many things are wrong in a row — each once, however many boxes it's on ("Fill at least 2 dimensions" is on all three
+  // of its sizes), and only what's to be fixed: not a box lit red for a moment ("clear it before deleting").
+  const cabinetRowErrorCount = (rowId: string) =>
+    new Set(
+      Array.from(cutlistUnfixedCells)
+        .filter((key) => key.startsWith(`${rowId}::`))
+        .map((key) => cutlistCellWarnings[rowId]?.[key.split("::")[1]] || key),
+    ).size;
+  // (In the Cutlist Entry: smaller, as its sub parts' rows are. Something wrong in its row, open or shut: how many, in red.)
+  const renderCabinetRowBubble = (bubble: { row: CutlistDraftRow; label: string }, open: boolean, onToggle: () => void, inDrawing: boolean) => {
+    const { row, label } = bubble;
+    const errors = cabinetRowErrorCount(row.id);
+    const toFix = errors ? ` — ${errors} ${errors === 1 ? "error" : "errors"}` : "";
+    const color = partTypeColors[row.partType] ?? "#CBD5E1";
+    return (
+      <button
+        key={row.id}
+        type="button"
+        aria-pressed={open}
+        aria-expanded={open}
+        onClick={onToggle}
+        data-context-lift="true"
+        onContextMenu={(e) => {
+          const at = rowMenuPoint(e);
+          if (at) setCabinetBubbleMenu({ ...at, rowId: row.id, inDrawing });
+        }}
+        title={`${String(row.name || "").trim() || String(row.partType || "").trim() || "Part"}${toFix}${open ? " — click to close its row" : " — click to open its row"}`}
+        // (Open: filled in its colour, its border a dark one of it — not the shine's light edge — and its arrow turned up.
+        // Shut: plain white, its colour only in its dot.)
+        className={`${open ? "glass-shine " : ""}inline-flex ${inDrawing ? "h-8" : "h-7"} items-center gap-1.5 rounded-full border text-[12px] font-medium transition hover:brightness-[0.97]`}
+        style={
+          open
+            ? {
+                ...glassShineStyle(color),
+                color: contrastTextForFill(color),
+                border: `2px solid color-mix(in srgb, ${color} 45%, #0F172A)`,
+                boxShadow: `0 2px 6px color-mix(in srgb, ${color} 30%, transparent)`,
+                padding: "0 7px 0 11px",
+              }
+            : { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)", padding: "0 8px 0 12px" }
+        }
+      >
+        <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full border" style={{ backgroundColor: open ? "currentColor" : color, borderColor: open ? "transparent" : "rgba(0,0,0,0.15)" }} />
+        {label}
+        {errors ? (
+          <span
+            className="glass-bubble-pop inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-[5px] text-[11px] font-semibold leading-none text-white"
+            style={{ backgroundColor: "var(--danger)", boxShadow: open ? "0 0 0 1.5px #fff" : undefined }}
+          >
+            {errors}
+          </span>
+        ) : null}
+        <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" className={`transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+      </button>
+    );
+  };
+  // A row of the Production Cutlist's Entry — one with sub parts in a box round them all (a cabinet's: bubbles in it, each
+  // opening its row under them).
+  // (inDrawing: in a cabinet's Drawing pop-up — renderCabinetDrawingPopup.)
+  // (only: one of the group's rows on its own — in its cabinet's Drawing, drawn as a row of its own, not inside the
+  // cabinet's.)
+  const renderProductionEntryRowGroup = (rowGroup: { main: CutlistDraftRow; subs: CutlistDraftRow[] }, edit?: EntryRowEdit, inDrawing = false, only?: string) => {
+    const allRows = rowGroup.subs.length > 0 ? [rowGroup.main, ...rowGroup.subs] : [rowGroup.main];
+    const groupRows = only ? allRows.filter((row) => row.id === only) : allRows;
     const groupInner = groupRows.map((draft) => {
-    const isSubPartDraft = subPartDraftRowIds.has(draft.id);
+    const isSubRow = subPartDraftRowIds.has(draft.id);
+    const isSubPartDraft = isSubRow && !only;
     // Beside the Rooms column: each row round-ended, 12px clear of both sides — its X as near its end
     // as it is to its top and bottom (level with the round, on a row one field high), its fields 12px
     // in from the other end; a row with sub-parts as one, in its own rounded box (it's the box that's
@@ -38979,7 +39888,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     // real Height live, not a one-time copy taken when the sub was created, so
     // editing the main row's Height later still reflows the sub's fronts.
     // (Only a cabinet's: a Drawer row's Height is its drawers' letters.)
-    const frontBankHeightSource = isSubPartDraft && isCabinetryPartType(rowGroup.main.partType) ? rowGroup.main.height : draft.height;
+    const frontBankHeightSource =
+      isSubRow && isCabinetryPartType(rowGroup.main.partType) && !normalizeCabinetPlace(draft.cabinetPlace)?.ownHeight ? rowGroup.main.height : draft.height;
     // Height's own cell has no wrapping div (cutlistEntryCellStyle is spread
     // straight onto the <input>), so the grid's align-items already centers it
     // correctly. Every OTHER field has a wrapping <div style={cutlistEntryCellStyle(...)}>
@@ -39036,6 +39946,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       <div
         key={draft.id}
         data-context-lift="true"
+        data-entry-row-id={draft.id}
         onContextMenu={(e) => openEntryRowMenu(e, draft.id)}
         className="relative overflow-visible border-y px-3 py-3"
         style={{ backgroundColor: draftPalette.rowBg, color: draftTextColor, borderColor: draftPalette.border, ...roundedRowStyle }}
@@ -39073,6 +39984,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       <div
         key={draft.id}
         data-context-lift="true"
+        data-entry-row-id={draft.id}
         onContextMenu={(e) => openEntryRowMenu(e, draft.id)}
         className="relative overflow-visible border-y px-3 py-3"
         style={{ backgroundColor: draftPalette.rowBg, color: draftTextColor, borderColor: draftPalette.border, ...roundedRowStyle }}
@@ -39106,7 +40018,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   value={draft.board}
                   options={cutlistBoardOptions}
                   disabled={productionReadOnly}
-                  title={boardWarn || undefined}
                   className={warningClassForCell(draft.id, "board")}
                   bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
                   border={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
@@ -39122,7 +40033,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 <p className="text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Part Name</p>
                 <PartNameSuggestionInput
                   disabled={productionReadOnly}
-                  title={nameWarn || undefined}
                   value={draft.name}
                   options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
                             matchPartType={draft.partType}
@@ -39146,15 +40056,15 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             <div className="grid grid-cols-5 gap-2">
               <div className="space-y-1">
                 <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Height</p>
-                <input disabled={productionReadOnly} inputMode="decimal" title={heightWarn || undefined} value={draft.height} onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+                <input disabled={productionReadOnly} inputMode="decimal" aria-description={heightWarn || undefined} value={draft.height} onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) }, true)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
               </div>
               <div className="space-y-1">
                 <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Width</p>
-                <input disabled={productionReadOnly} inputMode="decimal" title={widthWarn || undefined} value={draft.width} onChange={(e) => onDraftDoorOverallWidthChange(draft.id, e.target.value)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+                <input disabled={productionReadOnly} inputMode="decimal" aria-description={widthWarn || undefined} value={draft.width} onChange={(e) => onDraftDoorOverallWidthChange(draft.id, e.target.value)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
               </div>
               <div className="space-y-1">
                 <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Quantity</p>
-                <input disabled={productionReadOnly || (isDrawerPartType(draft.partType) && !draftIsDoor)} inputMode="numeric" pattern="[0-9]*" title={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`} style={{ ...warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }) }} />
+                <input disabled={productionReadOnly || (isDrawerPartType(draft.partType) && !draftIsDoor)} inputMode="numeric" pattern="[0-9]*" aria-description={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`} style={{ ...warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }) }} />
               </div>
               <div className="space-y-1 col-span-2">
                 <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Clashing</p>
@@ -39289,6 +40199,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         data-cutlist-entry-row={draft.id}
         // (Right-clicked: its menu — Duplicate, Move, Clear and more — lifting as it opens.)
         data-context-lift="true"
+        data-entry-row-id={draft.id}
         onContextMenu={(e) => openEntryRowMenu(e, draft.id)}
         className={`relative grid gap-2 overflow-visible ${draftIsDoor || draftIsCabinetry || isDrawerPartType(draft.partType) ? "items-start" : "items-center"} ${isSubPartDraft ? "pl-[2px] pr-[8px] rounded-[16px] border" : "py-1 px-1 border-y"}`}
         style={{
@@ -39314,8 +40225,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         <button
           type="button"
           disabled={productionReadOnly}
-          onClick={() => (edit && !isSubPartDraft ? edit.onRemove(false) : removeDraftCutlistRow(draft.id))}
-          onDoubleClick={() => (edit && !isSubPartDraft ? edit.onRemove(true) : removeDraftCutlistRow(draft.id, true))}
+          onClick={() => (edit && !isSubRow ? edit.onRemove(false) : removeDraftCutlistRow(draft.id))}
+          onDoubleClick={() => (edit && !isSubRow ? edit.onRemove(true) : removeDraftCutlistRow(draft.id, true))}
           title="Delete row (double-click to force delete a filled-in row)"
           // (Round, with the glass shine — red; the rows' + buttons green.)
           className={`glass-shine rounded-full border font-semibold text-white hover:brightness-95 disabled:opacity-55 ${isSubPartDraft ? "h-6 w-6 text-[9px]" : "h-8 w-8 text-[11px]"}`}
@@ -39323,7 +40234,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         >
           <X size={isSubPartDraft ? 11 : 15} className="mx-auto" strokeWidth={2.8} />
         </button>
-        {!isSubPartDraft && (!edit || edit.canAddSubParts) && (isCabinetryPartType(draft.partType) || isDrawerPartType(draft.partType)) && (
+        {!isSubRow && (!edit || edit.canAddSubParts) && (isCabinetryPartType(draft.partType) || isDrawerPartType(draft.partType)) && (
           <button
             type="button"
             disabled={productionReadOnly}
@@ -39346,6 +40257,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         {isFrontBankRow ? (() => {
           const boardManualArr = normalizeDoorFrontBoardManual(draft.doorFrontBoardManual, frontBankCount);
           const boardValuesArr = normalizeDoorFrontBoards(draft.doorFrontBoards, frontBankCount);
+          const boardsShown = boardValuesArr.map((value, i) => (boardManualArr[i] ? value : value || draft.board));
           return renderFrontFieldStack(
             frontBankCount,
             boardManualArr,
@@ -39353,14 +40265,14 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             (index, linked) => onDraftFrontBoardLinkToggle(draft.id, index, linked),
             (index) => (
               <BoardPillDropdown
-                value={boardManualArr[index] ? boardValuesArr[index] : boardValuesArr[index] || draft.board}
+                value={boardsShown[index]}
                 options={cutlistBoardOptions}
                 disabled={productionReadOnly}
-                bg={draftFieldBg}
-                border={draftFieldBorder}
-                text={draftTextColor}
+                bg={frontWarningFor(draft.id, "board", boardsShown, index).style({ backgroundColor: draftFieldBg }).backgroundColor}
+                border={frontWarningFor(draft.id, "board", boardsShown, index).style({ borderColor: draftFieldBorder }).borderColor}
+                text={frontWarningFor(draft.id, "board", boardsShown, index).style({ color: draftTextColor }).color}
                 size="compact"
-                className={isSubPartDraft ? "!h-6 !text-[10px]" : "!h-8 !text-[11px]"}
+                className={`${isSubPartDraft ? "!h-6 !text-[10px]" : "!h-8 !text-[11px]"}${frontWarningFor(draft.id, "board", boardsShown, index).className}`}
                 reserveRightIcon
                 getSize={boardSizeFor}
                 getLabel={boardDisplayLabel}
@@ -39375,7 +40287,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             value={draft.board}
             options={cutlistBoardOptions}
             disabled={productionReadOnly}
-            title={boardWarn || undefined}
             size={isSubPartDraft ? "compact" : "default"}
             className={warningClassForCell(draft.id, "board")}
             bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
@@ -39386,23 +40297,29 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             onChange={(next) => onDraftBoardChange(draft.id, next)}
           />
         )}
+        {isDrawerPartType(draft.partType) && !draftIsDoor ? renderNewHardwareSwitch(draft, draftTextColor, "mt-1") : null}
         {draftIsCabinetry ? (
           <div className="mt-1 inline-flex w-max max-w-none items-center gap-1">
-            <CabinetryKindToggle
-              value={draft.cabinetryKind || "base"}
-              disabled={productionReadOnly}
-              size={isSubPartDraft ? "compact" : "default"}
-              onChange={(next) => updateDraftCutlistRow(draft.id, cabinetryKindChangePatch(draft, next))}
-            />
-            {(draft.cabinetryKind || "base") === "base" ? (
-              <label className="ml-1 inline-flex items-center gap-1" title="Force a full Top instead of Rails on this Base cabinet">
-                <input
-                  type="checkbox"
-                  disabled={productionReadOnly}
-                  checked={Boolean(draft.cabinetryFullTop)}
-                  onChange={(e) => updateDraftCutlistRow(draft.id, { cabinetryFullTop: e.target.checked })}
-                  className="h-3.5 w-3.5"
-                />
+            {!isSubRow && !isCompactProjectViewport && draft.id !== cabinetDrawingOpenKey ? renderCabinetDrawingButton(() => openCabinetDrawingForDraft(draft.id), false) : null}
+            {!isSubRow ? (
+              // (The Entry's and the Drawing's the same: Base / Wall / Tall, each taking its height as the Drawing's does.)
+              <CabinetryKindTripleToggle
+                value={draft.cabinetryKind || "base"}
+                disabled={productionReadOnly}
+                size={isSubPartDraft ? "compact" : "default"}
+                onChange={(next) => setCabinetDrawingShape(draft.id, { kind: next })}
+              />
+            ) : (
+              <CabinetryKindToggle
+                value={draft.cabinetryKind || "base"}
+                disabled={productionReadOnly}
+                size={isSubPartDraft ? "compact" : "default"}
+                onChange={(next) => updateDraftCutlistRow(draft.id, cabinetryKindChangePatch(draft, next))}
+              />
+            )}
+            {(draft.cabinetryKind || "base") !== "wall" ? (
+              <label className="ml-1 inline-flex items-center gap-1 gap-1.5" title="Force a full Top instead of Rails on this Base cabinet">
+                <GlassSwitch size="sm" checked={Boolean(draft.cabinetryFullTop)} disabled={productionReadOnly} ariaLabel="Full Top" onChange={(on) => updateDraftCutlistRow(draft.id, { cabinetryFullTop: on, cabinetryFullTopByTall: false })} />
                 <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Full Top</span>
               </label>
             ) : null}
@@ -39485,6 +40402,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         {isFrontBankRow ? (() => {
           const nameManualArr = normalizeDoorFrontManualArray(draft.doorFrontNameManual, frontBankCount);
           const nameValuesArr = normalizeDoorFrontTextArray(draft.doorFrontNames, frontBankCount);
+          const namesShown = nameValuesArr.map((value, i) => (nameManualArr[i] ? value : value || draft.name));
           return renderFrontFieldStack(
             frontBankCount,
             nameManualArr,
@@ -39493,13 +40411,13 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             (index) => (
               <PartNameSuggestionInput
                 disabled={productionReadOnly}
-                value={nameManualArr[index] ? nameValuesArr[index] : nameValuesArr[index] || draft.name}
+                value={namesShown[index]}
                 placeholder={nameManualArr[index] ? draft.name : undefined}
                 options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
                             matchPartType={draft.partType}
                 onChange={(next) => onDraftFrontNameChange(draft.id, index, next)}
-                className={`${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} rounded-[6px] border bg-transparent px-1 pr-5 cs-frontbank-ghost`}
-                style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+                className={`${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} rounded-[6px] border bg-transparent px-1 pr-5 cs-frontbank-ghost${frontWarningFor(draft.id, "name", namesShown, index).className}`}
+                style={frontWarningFor(draft.id, "name", namesShown, index).style({ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
               />
             ),
             undefined,
@@ -39508,7 +40426,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         })() : (
           <PartNameSuggestionInput
             disabled={productionReadOnly}
-            title={nameWarn || undefined}
             value={draft.name}
             options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
                             matchPartType={draft.partType}
@@ -39616,7 +40533,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           options={drawerHeightLetterOptionsForRoom(draft.room)}
           optionValues={drawerBreakdownForRoom(draft.room).letterValueMap}
           disabled={productionReadOnly}
-          title={heightWarn || undefined}
           compact={isSubPartDraft}
           className={warningClassForCell(draft.id, "height")}
           bg={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
@@ -39624,6 +40540,16 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           text={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).color ?? draftTextColor}
           onAdd={(token) => addDraftDrawerHeightToken(draft.id, token)}
           onRemove={(token) => removeDraftDrawerHeightToken(draft.id, token)}
+          onOpenChange={
+            inDrawing
+              ? (isOpen) => {
+                  // (In a cabinet's Drawing: its rows area held at its height while this is open — the row growing as
+                  // drawers are added scrolls inside it, rather than pushing the area, and this with it, up the pop-up.)
+                  const area = document.querySelector<HTMLElement>('[data-cabinet-drawing-rows="true"]');
+                  if (area) area.style.height = isOpen ? `${area.offsetHeight}px` : "";
+                }
+              : undefined
+          }
         />
         </div>
       ) : isFrontBankRow && draftDoorMode === "drawer" ? (
@@ -39672,6 +40598,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         (() => {
           const heightManualArr = normalizeDoorFrontHeightManual(draft.doorFrontHeightManual, frontBankCount);
           const heightValuesArr = normalizeDoorFrontHeights(draft.doorFrontHeights, frontBankCount);
+          const heightsShown = heightValuesArr.map((value, i) => (heightManualArr[i] ? value : value || draft.height));
           return (
             <div ref={registerCutlistWarnCellRef(draft.id, "height")} style={cutlistEntryCellStyle("height")}>
               {renderFrontFieldStack(
@@ -39680,17 +40607,35 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 "Linked height — untick to give this front its own height",
                 (index, linked) => onDraftFrontHeightLinkToggle(draft.id, index, linked),
                 (index) => {
-                  const frontHeightValue = heightManualArr[index] ? heightValuesArr[index] : heightValuesArr[index] || draft.height;
+                  const frontHeightValue = heightsShown[index];
+                  const frontHeightClass = `cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost${frontWarningFor(draft.id, "height", heightsShown, index).className}`;
+                  const frontHeightStyle = { ...frontWarningFor(draft.id, "height", heightsShown, index).style({ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(grainAxisSelected(String(draft.grainValue ?? ""), "height", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) };
+                  // (In a cabinet's Drawing: the doors' real height, as they're drawn and cut — not with the gap over them.)
+                  const gapOver = inDrawing ? Math.max(0, toNum(String(draft.doorTopGap ?? ""))) : 0;
+                  if (gapOver > 0) {
+                    return (
+                      <DoorRealHeightInput
+                        disabled={productionReadOnly}
+                        title={frontWarningFor(draft.id, "height", heightsShown, index).red ? undefined : `Front ${index + 1} height`}
+                        stored={frontHeightValue}
+                        topGap={gapOver}
+                        placeholder={heightManualArr[index] ? draft.height : undefined}
+                        onStored={(value) => onDraftFrontHeightChange(draft.id, index, value)}
+                        className={frontHeightClass}
+                        style={frontHeightStyle}
+                      />
+                    );
+                  }
                   return (
                   <input
                     disabled={productionReadOnly}
                     inputMode="decimal"
-                    title={`Front ${index + 1} height`} data-sum-cell={`${draft.id}::frontHeight_${index}`}
+                    title={frontWarningFor(draft.id, "height", heightsShown, index).red ? undefined : `Front ${index + 1} height`} data-sum-cell={`${draft.id}::frontHeight_${index}`}
                     value={frontHeightValue}
                     placeholder={heightManualArr[index] ? draft.height : undefined}
                     onChange={(e) => onDraftFrontHeightChange(draft.id, index, e.target.value)}
-                    className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost`}
-                    style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor, ...(grainAxisSelected(String(draft.grainValue ?? ""), "height", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
+                    className={frontHeightClass}
+                    style={frontHeightStyle}
                   />
                   );
                 },
@@ -39701,7 +40646,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           );
         })()
       ) : (
-        <input ref={registerCutlistWarnCellRef(draft.id, "height")} disabled={productionReadOnly} inputMode="decimal" title={heightWarn || undefined} value={draft.height} onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("height"), marginLeft: isSubPartDraft ? -4 : undefined }} />
+        <input ref={registerCutlistWarnCellRef(draft.id, "height")} disabled={productionReadOnly} inputMode="decimal" aria-description={heightWarn || undefined} value={draft.height} onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) }, true)} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("height"), marginLeft: isSubPartDraft ? -4 : undefined }} />
       )}
       <div ref={registerCutlistWarnCellRef(draft.id, "width")} style={{ ...cutlistEntryCellStyle("width"), ...subCellCenterStyle }}>
         {draftShape ? (
@@ -39711,10 +40656,12 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           const frontWidthManual = normalizeDoorFrontWidthManual(draft.doorFrontWidthManual, frontBankCount);
           const seamCount = Math.max(0, frontBankCount - 1);
           const frontBetweenGaps = resolveDrawerBankBetweenGaps(draft, seamCount);
+          // (In a cabinet's Drawing: the linked doors' real widths, as they're drawn and cut — their sides' gaps off them.)
+          const sideGaps = inDrawing ? configuredFrontRowSideGaps(draft) : { left: 0, right: 0 };
           const resolvedFrontWidths = resolveDrawerBankFrontHeights(
             frontWidths,
             String(draft.width ?? ""),
-            "0",
+            String(sideGaps.left + sideGaps.right),
             frontBetweenGaps,
             frontWidthManual,
           ).heights;
@@ -39745,23 +40692,24 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         })() : isFrontBankRow ? (() => {
           const widthManualArr = normalizeDoorFrontWidthManual(draft.doorFrontWidthManual, frontBankCount);
           const widthValuesArr = normalizeDoorFrontWidths(draft.doorFrontWidths, frontBankCount);
+          const widthsShown = widthValuesArr.map((value, i) => (widthManualArr[i] ? value : value || draft.width));
           return renderFrontFieldStack(
             frontBankCount,
             widthManualArr,
             "Linked width — untick to give this front its own width",
             (index, linked) => onDraftFrontWidthLinkToggle(draft.id, index, linked),
             (index) => {
-              const frontWidthValue = widthManualArr[index] ? widthValuesArr[index] : widthValuesArr[index] || draft.width;
+              const frontWidthValue = widthsShown[index];
               return (
               <input
                 disabled={productionReadOnly}
                 inputMode="decimal"
-                title={`Front ${index + 1} width`} data-sum-cell={`${draft.id}::frontWidth_${index}`}
+                title={frontWarningFor(draft.id, "width", widthsShown, index).red ? undefined : `Front ${index + 1} width`} data-sum-cell={`${draft.id}::frontWidth_${index}`}
                 value={frontWidthValue}
                 placeholder={widthManualArr[index] ? draft.width : undefined}
                 onChange={(e) => onDraftFrontWidthChange(draft.id, index, e.target.value)}
-                className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost`}
-                style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor, ...(grainAxisSelected(String(draft.grainValue ?? ""), "width", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
+                className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost${frontWarningFor(draft.id, "width", widthsShown, index).className}`}
+                style={{ ...frontWarningFor(draft.id, "width", widthsShown, index).style({ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(grainAxisSelected(String(draft.grainValue ?? ""), "width", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
               />
               );
             },
@@ -39769,7 +40717,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             isSubPartDraft,
           );
         })() : (
-          <input disabled={productionReadOnly} inputMode="decimal" title={widthWarn || undefined} value={draft.width} onChange={(e) => onDraftDoorOverallWidthChange(draft.id, e.target.value)} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+          <input disabled={productionReadOnly} inputMode="decimal" aria-description={widthWarn || undefined} value={draft.width} onChange={(e) => onDraftDoorOverallWidthChange(draft.id, e.target.value)} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
         )}
       </div>
       <div ref={registerCutlistWarnCellRef(draft.id, "depth")} style={{ ...cutlistEntryCellStyle("depth"), ...subCellCenterStyle }}>
@@ -39795,15 +40743,17 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             { ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) },
             // (Its column's own width — cutlistEntryGridTemplateFor.)
             70,
+            inDrawing,
           )
         ) : (
-          <input disabled={productionReadOnly} inputMode="decimal" title={depthWarn || undefined} value={draft.depth} onChange={(e) => updateDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "depth")}`} style={{ ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+          <input disabled={productionReadOnly} inputMode="decimal" aria-description={depthWarn || undefined} value={draft.depth} onChange={(e) => updateDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center ${warningClassForCell(draft.id, "depth")}`} style={{ ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
         )}
       </div>
       <div ref={registerCutlistWarnCellRef(draft.id, "quantity")} style={{ ...cutlistEntryCellStyle("quantity"), ...subCellCenterStyle }}>
         {isFrontBankRow ? (() => {
           const quantityManualArr = normalizeDoorFrontManualArray(draft.doorFrontQuantityManual, frontBankCount);
           const quantityValuesArr = normalizeDoorFrontTextArray(draft.doorFrontQuantities, frontBankCount);
+          const quantitiesShown = quantityValuesArr.map((value, i) => (quantityManualArr[i] ? value : value || draft.quantity));
           return renderFrontFieldStack(
             frontBankCount,
             quantityManualArr,
@@ -39814,19 +40764,19 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 disabled={productionReadOnly}
                 inputMode="numeric"
                 pattern="[0-9]*"
-                title={`Front ${index + 1} quantity`} data-sum-cell={`${draft.id}::frontQuantity_${index}`}
-                value={quantityManualArr[index] ? quantityValuesArr[index] : quantityValuesArr[index] || draft.quantity}
+                title={frontWarningFor(draft.id, "quantity", quantitiesShown, index).red ? undefined : `Front ${index + 1} quantity`} data-sum-cell={`${draft.id}::frontQuantity_${index}`}
+                value={quantitiesShown[index]}
                 placeholder={quantityManualArr[index] ? draft.quantity : undefined}
                 onChange={(e) => onDraftFrontQuantityChange(draft.id, index, e.target.value)}
-                className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost`}
-                style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+                className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[11px]"} w-full rounded-[8px] border bg-transparent px-1 pr-5 text-center cs-frontbank-ghost${frontWarningFor(draft.id, "quantity", quantitiesShown, index).className}`}
+                style={frontWarningFor(draft.id, "quantity", quantitiesShown, index).style({ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
               />
             ),
             undefined,
             isSubPartDraft,
           );
         })() : (
-          <input disabled={productionReadOnly || (isDrawerPartType(draft.partType) && !draftIsDoor)} inputMode="numeric" pattern="[0-9]*" title={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`} style={warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })} />
+          <input disabled={productionReadOnly || (isDrawerPartType(draft.partType) && !draftIsDoor)} inputMode="numeric" pattern="[0-9]*" aria-description={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field ${isSubPartDraft ? "h-6 text-[10px]" : "h-8 text-[12px]"} w-full rounded-[8px] border bg-transparent px-2 text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`} style={warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })} />
         )}
       </div>
       {draftShape ? (
@@ -39949,10 +40899,12 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     </Fragment>
   );
     });
-    if (rowGroup.subs.length === 0) {
+    if (rowGroup.subs.length === 0 || groupRows.length <= 1) {
       return <Fragment key={rowGroup.main.id}>{groupInner}</Fragment>;
     }
     const mainColor = partTypeColors[rowGroup.main.partType] ?? "#CBD5E1";
+    // (A cabinet in the Cutlist Entry — not one opened from the List to edit, its rows all shown.)
+    const asBubbles = !edit && isCabinetryPartType(rowGroup.main.partType);
     return (
       <div
         key={rowGroup.main.id}
@@ -39971,6 +40923,25 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         }}
       >
         {groupInner[0]}
+        {asBubbles ? (
+          // (From under its Board: past its X's column.)
+          <div className="flex flex-wrap items-center gap-2 py-[6px]" style={{ paddingLeft: isCutlistRoomsPanelShown ? 42 : 40, paddingRight: 13, transition: cutlistRoomsShapeTransition(["padding"]) }}>
+            {cabinetRowBubbles(rowGroup.main, rowGroup.subs).map((bubble) => {
+              const open = openCabinetSubRowIds.has(bubble.row.id);
+              return renderCabinetRowBubble(
+                bubble,
+                open,
+                () =>
+                  setOpenCabinetSubRowIds((prev) => {
+                    const next = new Set(prev);
+                    if (!next.delete(bubble.row.id)) next.add(bubble.row.id);
+                    return next;
+                  }),
+                false,
+              );
+            })}
+          </div>
+        ) : null}
         {/* Left padding is 5px here (matching the right side) — up from the 1px
             that used to keep Board/Name/Height/etc lined up with the main row's
             header columns. Since this whole wrapper is OUTSIDE the row's own grid
@@ -39986,7 +40957,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             row's own box sits centered instead of flush against one edge.
             flex-col + gap-1 puts a small gap between each sub row. */}
         <div
-          className="flex flex-col gap-1 pl-[5px] pr-[5px] pt-[5px] pb-[5px]"
+          className={`flex flex-col pl-[5px] pr-[5px] ${asBubbles ? "" : "gap-1 pt-[5px] pb-[5px]"}`}
           style={{
             // (In by the same 2px / 8px more as the row's ends.)
             paddingLeft: isCutlistRoomsPanelShown ? 7 : undefined,
@@ -39994,7 +40965,11 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             transition: cutlistRoomsShapeTransition(["padding"]),
           }}
         >
-          {groupInner.slice(1)}
+          {asBubbles
+            ? rowGroup.subs.map((sub, index) => (
+                <SlideOpen key={sub.id} open={openCabinetSubRowIds.has(sub.id)} render={() => <div className="pb-[5px]">{groupInner[index + 1]}</div>} />
+              ))
+            : groupInner.slice(1)}
         </div>
       </div>
     );
@@ -40084,7 +41059,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             value={draft.board}
             options={initialMeasureBoardOptions}
             disabled={salesReadOnly}
-            title={warningForCell(draft.id, "board") || undefined}
             className={warningClassForCell(draft.id, "board")}
             bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
             border={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
@@ -40100,7 +41074,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           disabled={salesReadOnly}
           value={draft.name}
           onChange={(e) => updateInitialDraftCutlistRow(draft.id, { name: e.target.value })}
-          title={warningForCell(draft.id, "name") || undefined}
           className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] ${warningClassForCell(draft.id, "name")}`}
           containerStyle={initialCutlistEntryCellStyle("name")}
           style={warningStyleForCell(draft.id, "name", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
@@ -40136,7 +41109,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             inputMode="decimal"
             value={draft.height}
             onChange={(e) => updateInitialDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })}
-            title={warningForCell(draft.id, "height") || undefined}
+            aria-description={warningForCell(draft.id, "height") || undefined}
             className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`}
             style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("height") }}
           />
@@ -40158,7 +41131,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           inputMode="decimal"
           value={draft.width}
           onChange={(e) => updateInitialDraftCutlistRow(draft.id, { width: dimensionMathText(e.target.value) })}
-          title={warningForCell(draft.id, "width") || undefined}
+          aria-description={warningForCell(draft.id, "width") || undefined}
           className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`}
           style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("width") }}
         />
@@ -40185,7 +41158,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           inputMode="decimal"
           value={draft.depth}
           onChange={(e) => updateInitialDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })}
-          title={warningForCell(draft.id, "depth") || undefined}
+          aria-description={warningForCell(draft.id, "depth") || undefined}
           className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "depth")}`}
           style={{ ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("depth") }}
         />
@@ -40197,7 +41170,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           pattern="[0-9]*"
           value={draft.quantity}
           onChange={(e) => updateInitialDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })}
-          title={warningForCell(draft.id, "quantity") || undefined}
+          aria-description={warningForCell(draft.id, "quantity") || undefined}
           className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`}
           style={{ ...warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...initialCutlistEntryCellStyle("quantity") }}
         />
@@ -40359,7 +41332,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         </div>
         {showInitialCutlistGrainColumn && (
           draftBoardAllowsGrain ? (
-            <div ref={registerCutlistWarnCellRef(draft.id, "grain")} style={initialCutlistEntryCellStyle("grain")}>
+            <div ref={registerCutlistWarnCellRef(draft.id, "grain")} className={`rounded-full ${warningClassForCell(draft.id, "grain")}`} style={{ ...initialCutlistEntryCellStyle("grain"), ...(isFlashingCell(draft.id, "grain") ? { outline: "2px solid #F87171", outlineOffset: 1 } : {}) }}>
               <GrainDimensionToggle
                 value={String(draft.grainValue ?? "")}
                 options={initialMeasureGrainDimensionChoicesForRow(draft)}
@@ -40374,118 +41347,92 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       </div>
     );
   };
-  // Its + (Add sub part): the part types one can be, beside it.
-  const renderSubPartTypePicker = () =>
-    shouldRenderSubPartTypePickerModal && typeof document !== "undefined"
-    ? createPortal(
-        (() => {
-          const closeSubPartTypePicker = () => setSubPartTypePickerMainRowId("");
-          // Don't offer the main row's own part type as a sub-part choice — a row can't
-          // meaningfully have a sub-part of the exact same type as itself.
-          const pickerMainRow = cutlistDraftRows.find((row) => row.id === subPartTypePickerMainRowId);
-          const pickerPartTypeOptions = partTypeOptions.filter(
-            (v) => v.trim().toLowerCase() !== String(pickerMainRow?.partType || "").trim().toLowerCase(),
-          );
-          // Anchored dropdown-style popover instead of a centered modal — pops out to the
-          // right of the clicked "+" button, matching its own height, one row, no wrap.
-          const anchor = subPartTypePickerOrigin;
-          const buttonHeight = anchor?.height ?? 32;
-          const panelPad = 6;
-          const panelHeight = buttonHeight + panelPad * 2;
-          const panelLeft = anchor ? anchor.left : 12;
-          const panelTop = (anchor ? anchor.top : 12) - panelPad;
-          return (
-            <div className="fixed inset-0" style={{ zIndex: 2147483647 }}>
+  // Its + (Add sub part): the part types one can be, in a bar that slides out of it (BarOutOfButton).
+  const renderSubPartTypePicker = () => {
+    if (typeof document === "undefined") return null;
+    const closeSubPartTypePicker = () => setSubPartTypePickerMainRowId("");
+    // Don't offer the main row's own part type as a sub-part choice — a row can't
+    // meaningfully have a sub-part of the exact same type as itself.
+    const pickerMainRow = cutlistDraftRows.find((row) => row.id === subPartTypePickerMainRowId);
+    const pickerPartTypeOptions = partTypeOptions.filter(
+      (v) => v.trim().toLowerCase() !== String(pickerMainRow?.partType || "").trim().toLowerCase(),
+    );
+    return createPortal(
+      <BarOutOfButton
+        open={Boolean(subPartTypePickerMainRowId)}
+        anchor={subPartTypePickerOrigin}
+        buttonRef={subPartTypePickerModalOriginElRef}
+        panelRef={subPartTypePickerPanelRef}
+        // anchoredGlassPanelStyle, not .glass-modal-panel: stays pinned beside its button (and free to overflow) even if
+        // the keyboard is up.
+        panelStyle={anchoredGlassPanelStyle(isDarkMode)}
+        closeLabel="Close sub part type picker backdrop"
+        // Same as the Doors/Drawers picker's backdrop: a press off it only closes it.
+        onBackdropPress={() => {
+          closeSubPartTypePicker();
+          swallowNextClick();
+        }}
+        onClose={closeSubPartTypePicker}
+        items={pickerPartTypeOptions.map((v) => {
+          const color = partTypeColors[v] ?? "#CBD5E1";
+          return {
+            key: v,
+            content: (
               <button
                 type="button"
-                aria-label="Close sub part type picker backdrop"
-                // Same as the Doors/Drawers picker's backdrop: a press off it only closes it.
-                onPointerDown={() => {
+                onClick={(e) => {
+                  doorDrawerPickerModalOriginElRef.current = e.currentTarget;
+                  const mainRowId = subPartTypePickerMainRowId;
+                  const mainRow = cutlistDraftRows.find((row) => row.id === mainRowId);
+                  // (A Custom part type: its row added and the shape editor open on it, as its own pill does.)
+                  if (isCustomPartType(v)) {
+                    closeSubPartTypePicker();
+                    addCustomSubPartDraft(e, mainRowId, v);
+                    return;
+                  }
+                  if (mainRow && isDoorPartType(v)) {
+                    // Route through the same Doors/Drawers popup used for a
+                    // top-level quick-add, in sub-part mode, so the user can
+                    // still review/adjust it when the cabinet's name doesn't
+                    // match a "N Drawer" pattern.
+                    closeSubPartTypePicker();
+                    const mainName = String(mainRow.name || "");
+                    const drawerCountMatch = mainName.match(/(\d+)\s*Drawers?\b/i);
+                    const doorMatch = mainName.match(/\d+\s*Doors?\b/i);
+                    setDoorDrawerPickerMainRowId(mainRowId);
+                    setDoorDrawerPickerPartType(v);
+                    setDoorDrawerPickerOrigin(captureGlassModalOrigin(e));
+                    if (drawerCountMatch) {
+                      setDrawerBankCountDraft(drawerCountMatch[1]);
+                      setDoorDrawerPickerStep("drawerCount");
+                      setDoorDrawerPickerSuggestedMode("");
+                    } else {
+                      setDoorDrawerPickerStep("choose");
+                      setDoorDrawerPickerSuggestedMode(doorMatch ? "door" : "");
+                    }
+                    return;
+                  }
+                  addSubPartDraftRow(mainRowId, v);
                   closeSubPartTypePicker();
-                  swallowNextClick();
                 }}
-                onClick={closeSubPartTypePicker}
-                className="absolute inset-0"
-                style={{ background: "transparent" }}
-              />
-              <div
-                ref={subPartTypePickerPanelRef}
-                // anchoredGlassPanelStyle, not .glass-modal-panel: stays pinned beside its
-                // button (and free to overflow) even if the keyboard is up.
-                className="absolute flex items-center overflow-visible"
                 style={{
-                  ...anchoredGlassPanelStyle(isDarkMode),
-                  left: panelLeft,
-                  top: panelTop,
-                  height: panelHeight,
-                  width: "max-content",
-                  maxWidth: "calc(100vw - 24px)",
-                  padding: `${panelPad}px`,
-                  gap: 6,
-                  borderRadius: 8,
-                  zIndex: 2147483647,
+                  height: subPartTypePickerOrigin?.height ?? 32,
+                  backgroundColor: color,
+                  borderColor: color,
+                  color: isLightHex(color) ? "#1F2937" : "#F8FAFC",
                 }}
+                // (As the Cutlist Entry's own part types along its top.)
+                className="relative shrink-0 whitespace-nowrap rounded-full border px-3.5 text-[13px] font-medium transition-[transform,box-shadow] duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] hover:z-10 hover:scale-110 hover:shadow-lg"
               >
-                {pickerPartTypeOptions.map((v) => {
-                      const color = partTypeColors[v] ?? "#CBD5E1";
-                      return (
-                        <button
-                          key={v}
-                          type="button"
-                          onClick={(e) => {
-                            doorDrawerPickerModalOriginElRef.current = e.currentTarget;
-                            const mainRowId = subPartTypePickerMainRowId;
-                            const mainRow = cutlistDraftRows.find((row) => row.id === mainRowId);
-                            // (A Custom part type: its row added and the shape editor open on it, as its own pill does.)
-                              if (isCustomPartType(v)) {
-                                closeSubPartTypePicker();
-                                addCustomSubPartDraft(e, mainRowId, v);
-                                return;
-                              }
-                              if (mainRow && isDoorPartType(v)) {
-                              // Route through the same Doors/Drawers popup used for a
-                              // top-level quick-add, in sub-part mode, so the user can
-                              // still review/adjust it when the cabinet's name doesn't
-                              // match a "N Drawer" pattern.
-                              closeSubPartTypePicker();
-                              const mainName = String(mainRow.name || "");
-                              const drawerCountMatch = mainName.match(/(\d+)\s*Drawers?\b/i);
-                              const doorMatch = mainName.match(/\d+\s*Doors?\b/i);
-                              setDoorDrawerPickerMainRowId(mainRowId);
-                              setDoorDrawerPickerPartType(v);
-                              setDoorDrawerPickerOrigin(captureGlassModalOrigin(e));
-                              if (drawerCountMatch) {
-                                setDrawerBankCountDraft(drawerCountMatch[1]);
-                                setDoorDrawerPickerStep("drawerCount");
-                                setDoorDrawerPickerSuggestedMode("");
-                              } else {
-                                setDoorDrawerPickerStep("choose");
-                                setDoorDrawerPickerSuggestedMode(doorMatch ? "door" : "");
-                              }
-                              return;
-                            }
-                            addSubPartDraftRow(mainRowId, v);
-                            closeSubPartTypePicker();
-                          }}
-                          style={{
-                            height: buttonHeight,
-                            backgroundColor: color,
-                            borderColor: color,
-                            color: isLightHex(color) ? "#1F2937" : "#F8FAFC",
-                          }}
-                      className="shrink-0 whitespace-nowrap rounded-[8px] border px-3 text-[12px] font-medium hover:brightness-95"
-                    >
-                      {v}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })(),
-        document.body,
-      )
-    : null;
+                {v}
+              </button>
+            ),
+          };
+        })}
+      />,
+      document.body,
+    );
+  };
   // Front's Doors or Drawers — and how many drawers.
   const renderDoorDrawerPicker = () =>
     shouldRenderDoorDrawerPickerModal && typeof document !== "undefined"
@@ -40637,6 +41584,1154 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
   // Edit piece's pop-up: the part's row just as it is in the Cutlist Entry — under its headings, with its sub parts — and its
   // Part Type at the top (the Entry's is picked from its pills). Clicked off, or its X: saved and closed (kept open, what's
   // wrong pointed at, if it can't be); Escape closes it without saving.
+  // ---- The cabinet Drawing pop-up (a Cabinetry row's Drawing button, beside Base / Wall): the cabinet in 3D and its sub
+  // parts in it (components/cabinet-drawing.tsx — where each goes: lib/cabinet-drawing.ts), its rows under it as the
+  // Cutlist Entry has them. What's put in, or changed, on the drawing is in those rows at once — a Cutlist Entry cabinet's
+  // drafts; one from the Cutlist List (or its Edit piece), its Edit piece drafts, saved as Edit piece saves them.
+  const cabinetDrawingTarget = (): { main: CutlistDraftRow; subs: CutlistDraftRow[]; fromList: boolean } | null => {
+    const edit = cutlistListEdit;
+    const fromList = Boolean(edit?.open && edit.drawing && edit.scope === "production");
+    const mainId = fromList && edit ? edit.draftId : cabinetDrawingEntryId;
+    if (!mainId) return null;
+    const at = cutlistDraftRows.findIndex((row) => row.id === mainId);
+    if (at < 0) return null;
+    const subs: CutlistDraftRow[] = [];
+    for (let i = at + 1; i < cutlistDraftRows.length && subPartDraftRowIds.has(cutlistDraftRows[i].id); i += 1) subs.push(cutlistDraftRows[i]);
+    return { main: cutlistDraftRows[at], subs, fromList };
+  };
+  // Its gaps: the project's (General › Gap allowances; the company's where the project has none) — at the top (under the
+  // bench; a wall or tall cabinet's, its top-of-door one, with or without top scribers), between fronts one over another
+  // (wrap-over handles' with those), and between fronts side by side (a tall cabinet's, its own).
+  const cabinetDrawingGapsFor = (main: CutlistDraftRow) => {
+    const company = normalizeGapAllowancesSettings((companyDoc as Record<string, unknown> | null)?.gapAllowancesSettings);
+    const gapOf = (value: string, fallback: string, otherwise: number) => {
+      const text = String(value || "").trim() || String(fallback || "").trim();
+      const n = toNum(text);
+      return text && Number.isFinite(n) && n >= 0 ? n : otherwise;
+    };
+    const tall = normalizeCabinetryKindValue(main.cabinetryKind) === "tall" || toNum(main.height) >= 1400;
+    const wall = normalizeCabinetryKindValue(main.cabinetryKind) === "wall";
+    const tallTop = productionForm.cabinetry.topScribers
+      ? gapOf(projectGapAllowancesDraft.tallTopOfDoorToTopWithScribers, company.tallTopOfDoorToTopWithScribers, 3)
+      : gapOf(projectGapAllowancesDraft.tallTopOfDoorToTopNoScribers, company.tallTopOfDoorToTopNoScribers, 2);
+    return {
+      top: wall || tall ? tallTop : gapOf(projectGapAllowancesDraft.baseBelowBenchToTopOfDoorDrawer, company.baseBelowBenchToTopOfDoorDrawer, 4),
+      between: hardwareForRoom(main.room).wrapOverHandles
+        ? gapOf(projectGapAllowancesDraft.baseHorizontalGapWrapOverHandles, company.baseHorizontalGapWrapOverHandles, 3)
+        : gapOf(projectGapAllowancesDraft.baseHorizontalGapNormalHandles, company.baseHorizontalGapNormalHandles, 2),
+      across: tall
+        ? gapOf(projectGapAllowancesDraft.tallVerticalGapDoorsPanels, company.tallVerticalGapDoorsPanels, 2)
+        : gapOf(projectGapAllowancesDraft.baseVerticalGapDoorsPanels, company.baseVerticalGapDoorsPanels, 2),
+    };
+  };
+  // A row of doors made another height: each of its linked doors' boxes with it, where they've a height of their own in them
+  // (typed) — else they'd still show the one before.
+  const doorRowHeightPatch = (row: CutlistRow, height: string): Partial<CutlistRow> => ({
+    height,
+    ...(row.doorFrontHeights?.some((own) => String(own ?? "").trim())
+      ? { doorFrontHeights: row.doorFrontHeights.map((own, index) => (String(own ?? "").trim() && !row.doorFrontHeightManual?.[index] ? height : own)) }
+      : {}),
+  });
+  // A set-up front row's own gaps — its top gap and those between its fronts — as its fronts are worked out with them
+  // (buildConfiguredDoorDerivedPieces).
+  const configuredFrontRowGaps = (row: CutlistRow) => {
+    const mode = normalizeDoorModeValue(row.doorMode);
+    const resolvedTopGap =
+      mode === "door"
+        ? productionForm.cabinetry.topScribers
+          ? projectGapAllowancesDraft.tallTopOfDoorToTopWithScribers
+          : projectGapAllowancesDraft.tallTopOfDoorToTopNoScribers
+        : projectGapAllowancesDraft.baseBelowBenchToTopOfDoorDrawer;
+    const resolvedBetweenGap =
+      mode === "door"
+        ? projectGapAllowancesDraft.tallVerticalGapDoorsPanels
+        : hardwareForRoom(row.room).wrapOverHandles
+          ? projectGapAllowancesDraft.baseHorizontalGapWrapOverHandles
+          : projectGapAllowancesDraft.baseHorizontalGapNormalHandles;
+    const topGap = Math.max(0, toNum(String(row.doorTopGap ?? resolvedTopGap)));
+    const betweenGap = Math.max(0, toNum(String(row.doorBetweenGap ?? resolvedBetweenGap)));
+    const count = Number.parseInt(normalizeDoorFrontCountValue(row.doorFrontCount), 10) || 0;
+    const betweenGaps =
+      mode === "drawer"
+        ? resolveDrawerBankBetweenGaps({ doorBetweenGaps: row.doorBetweenGaps, doorBetweenGap: String(betweenGap) }, Math.max(0, count - 1)).map((gap) => Math.max(0, toNum(gap)))
+        : [];
+    return { topGap, betweenGaps, acrossGap: betweenGap };
+  };
+  // ...and its sides' gaps (taken off its overall width — as buildConfiguredDoorDerivedPieces takes them).
+  const configuredFrontRowSideGaps = (row: CutlistRow) => {
+    const panelGap = Math.max(0, toNum(String(projectGapAllowancesDraft.baseVerticalGapDoorsPanels ?? "")));
+    const sideGap = (side: unknown, typed: unknown) =>
+      Number.parseFloat(String(typed ?? "").replace(/[^\d.-]/g, "")) || (normalizeDoorSideValue(side) === "front" ? panelGap / 2 : panelGap);
+    return { left: sideGap(row.doorSideLeft, row.doorSideLeftGap), right: sideGap(row.doorSideRight, row.doorSideRightGap) };
+  };
+  // The side a panel row is against in its cabinet's Drawing: where it's been put, else what its name says.
+  const cabinetPanelSideOf = (row: CutlistRow): CabinetPanelSide => {
+    const place = normalizeCabinetPlace(row.cabinetPlace);
+    const name = String(row.name || "");
+    const words = `${name} ${row.partType || ""}`;
+    return place?.side ?? (/kick|toe/i.test(words) ? "kick" : /right/i.test(name) ? "right" : /back/i.test(name) ? "back" : /\btop\b/i.test(name) ? "top" : /\bbottom\b/i.test(name) ? "bottom" : "left");
+  };
+  // Drawn in a cabinet's Drawing as a panel: a Panels part type's (not a shaped one) — Extras and Custom pieces are only
+  // in its rows.
+  const isCabinetDrawingPanelRow = (row: CutlistRow) => isPanelPartType(String(row.partType || "").trim()) && !row.shape;
+  // A row's grain, where its board has one: up its height, along its width or its depth — as its Grain toggle shows it
+  // (its first choice, not picked yet).
+  const cabinetDrawingGrainOf = (row: CutlistRow): "height" | "width" | "depth" | undefined => {
+    const grain = effectiveGrainValueForRow(row);
+    if (!grain) return undefined;
+    const axis = grain.match(/^([HWD])\s*:/i)?.[1]?.toUpperCase();
+    if (axis) return axis === "H" ? "height" : axis === "W" ? "width" : "depth";
+    if (matchesGrainDimension(grain, row.height, "height")) return "height";
+    if (matchesGrainDimension(grain, row.width, "width")) return "width";
+    if (matchesGrainDimension(grain, row.depth, "depth")) return "depth";
+    return undefined;
+  };
+  // What the drawing draws, from the cabinet's row and its sub parts' rows — and, for each plain front row, how many of
+  // its fronts are in one cabinet (its quantity over the cabinet's, where that goes into it) and its quantity over that.
+  const cabinetDrawingInputFor = (main: CutlistDraftRow, subs: CutlistDraftRow[]) => {
+    const cabinetQuantity = Math.max(1, Number.parseInt(String(main.quantity || "1"), 10) || 1);
+    const quantityOf = (row: CutlistRow) => Math.max(1, Number.parseInt(String(row.quantity || "1"), 10) || 1);
+    const perCabinet = (count: number) => (cabinetQuantity > 1 && count % cabinetQuantity === 0 ? count / cabinetQuantity : count);
+    const colorOf = (partType: string) => partTypeColors[partType] ?? "#CBD5E1";
+    const rowFrontCounts = new Map<string, { perCabinet: number; multiplier: number }>();
+    const fronts: CabinetDrawingFrontGroup[] = [];
+    const drawers: CabinetDrawingInput["drawers"] = [];
+    const panels: CabinetDrawingInput["panels"] = [];
+    const banksDone = new Set<string>();
+    // (A front row with no width or height yet — the Cutlist Entry's Doors and Drawers start one under a cabinet without —
+    // drawn as wide as the face between its ends' gaps, and as high as the cabinet under its top gap.)
+    const gaps = cabinetDrawingGapsFor(main);
+    const gapOverrides = normalizeCabinetGaps(main.cabinetGaps) ?? {};
+    const sidesWithPanels = new Set(subs.filter(isCabinetDrawingPanelRow).map(cabinetPanelSideOf));
+    const endGap = (side: "left" | "right") => (side in gapOverrides ? toNum(gapOverrides[side]) : sidesWithPanels.has(side) ? gaps.across : gaps.across / 2);
+    const faceWidth = Math.max(1, toNum(main.width) - endGap("left") - endGap("right"));
+    const grainOfFront = (row: CutlistRow) => {
+      const grain = cabinetDrawingGrainOf(row);
+      return grain === "height" || grain === "width" ? grain : undefined;
+    };
+    for (const row of subs) {
+      const partType = String(row.partType || "").trim();
+      const name = String(row.name || "").trim();
+      const place = normalizeCabinetPlace(row.cabinetPlace);
+      const column = place?.column ?? 0;
+      const thickness = customCabinetThicknessForBoard(row.board);
+      const color = colorOf(partType);
+      if (isDoorPartType(partType)) {
+        if (row.bankGroupId) {
+          if (banksDone.has(row.bankGroupId)) continue;
+          banksDone.add(row.bankGroupId);
+          const bankRows = subs.filter((other) => other.bankGroupId === row.bankGroupId);
+          const placed = bankRows.flatMap((bankRow, rowIndex) => {
+            const quantity = quantityOf(bankRow);
+            const indexes = bankRow.bankFrontIndexes?.length ? bankRow.bankFrontIndexes : Array.from({ length: perCabinet(quantity) }, (_v, i) => 1000 + rowIndex * 50 + i);
+            rowFrontCounts.set(bankRow.id, { perCabinet: indexes.length, multiplier: Math.max(1, quantity / Math.max(1, indexes.length)) });
+            return indexes.map((at, index) => ({
+              at,
+              front: { key: `${bankRow.id}#${index}`, rowId: bankRow.id, index, height: toNum(bankRow.height), width: toNum(bankRow.width) || faceWidth, ...(grainOfFront(bankRow) ? { grain: grainOfFront(bankRow) } : {}) },
+            }));
+          });
+          placed.sort((a, b) => a.at - b.at);
+          fronts.push({
+            key: `bank:${row.bankGroupId}`,
+            rowIds: bankRows.map((bankRow) => bankRow.id),
+            partType,
+            color,
+            name: String(row.parentName || name || "Drawer bank"),
+            thickness,
+            column,
+            layout: "stack",
+            drawer: true,
+            fronts: placed.map((p) => p.front),
+          });
+          continue;
+        }
+        const mode = normalizeDoorModeValue(row.doorMode);
+        if (mode === "drawer" || mode === "door") {
+          // (No width or height yet: a row of doors the cabinet's overall, a bank's fronts the face's between its ends'
+          // gaps; the cabinet's height.)
+          // (A bank's height: the cabinet's, as its row shares it out — or, sharing the face with other fronts, its own.)
+          const sized = {
+            ...row,
+            width: String(row.width ?? "").trim() ? row.width : formatMm(mode === "door" ? toNum(main.width) : faceWidth),
+            height:
+              mode === "drawer" && !normalizeCabinetPlace(row.cabinetPlace)?.ownHeight
+                ? main.height
+                : String(row.height ?? "").trim()
+                  ? row.height
+                  : main.height,
+          };
+          const grain = grainOfFront(sized);
+          // (A bank's fronts as Add to Cutlist splits it: each as wide as its row — or its own width, typed — and its
+          // heights out of its row's height; doors as they're worked out on the row, their sides' gaps off its width.)
+          const pieces =
+            mode === "drawer"
+              ? (() => {
+                  const count = Number.parseInt(normalizeDoorFrontCountValue(row.doorFrontCount), 10) || 0;
+                  const between = resolveDrawerBankBetweenGaps(sized, Math.max(0, count - 1));
+                  const heights = resolveDrawerBankFrontHeights(
+                    normalizeDoorFrontHeights(row.doorFrontHeights, count),
+                    String(sized.height ?? ""),
+                    String(row.doorTopGap ?? ""),
+                    between,
+                    normalizeDoorFrontHeightManual(row.doorFrontHeightManual, count),
+                  ).heights;
+                  const widths = normalizeDoorFrontWidths(row.doorFrontWidths, count);
+                  const widthManual = normalizeDoorFrontWidthManual(row.doorFrontWidthManual, count);
+                  return Array.from({ length: count }, (_v, index) => ({
+                    height: String(heights[index] ?? ""),
+                    width: String((widthManual[index] ? widths[index] : widths[index] || sized.width) ?? ""),
+                  })).filter((piece) => toNum(piece.height) > 0 && toNum(piece.width) > 0);
+                })()
+              : buildConfiguredDoorDerivedPieces(sized);
+          if (pieces.length) {
+            // (Those sizes typed by hand on its row's own boxes: a bank's heights and widths, doors' widths.)
+            const heightsSet = mode === "drawer" ? normalizeDoorFrontHeightManual(row.doorFrontHeightManual, pieces.length) : [];
+            const widthsSet = normalizeDoorFrontWidthManual(row.doorFrontWidthManual, pieces.length);
+            fronts.push({
+              key: row.id,
+              rowIds: [row.id],
+              partType,
+              color,
+              name,
+              thickness,
+              column,
+              layout: mode === "drawer" ? "stack" : "side",
+              drawer: mode === "drawer",
+              fronts: pieces.map((piece, index) => ({
+                key: `${row.id}#${index}`,
+                rowId: row.id,
+                index,
+                height: toNum(piece.height),
+                width: toNum(piece.width),
+                ...(grain ? { grain } : {}),
+                ...(heightsSet[index] ? { heightSet: true } : {}),
+                ...(widthsSet[index] ? { widthSet: true } : {}),
+              })),
+              own: { rowId: row.id, mode, ...configuredFrontRowGaps(row), ...(mode === "door" ? configuredFrontRowSideGaps(row) : {}) },
+            });
+            continue;
+          }
+        }
+        const quantity = quantityOf(row);
+        const count = Math.max(1, Math.min(12, perCabinet(quantity)));
+        rowFrontCounts.set(row.id, { perCabinet: count, multiplier: Math.max(1, quantity / count) });
+        const stacked = place?.stacked ?? /drawer/i.test(name);
+        fronts.push({
+          key: row.id,
+          rowIds: [row.id],
+          partType,
+          color,
+          name,
+          thickness,
+          column,
+          layout: stacked ? "stack" : "side",
+          drawer: stacked || /drawer/i.test(name),
+          fronts: Array.from({ length: count }, (_v, index) => ({
+            key: `${row.id}#${index}`,
+            rowId: row.id,
+            index,
+            height: toNum(row.height) || Math.max(1, toNum(main.height) - gaps.top),
+            width: toNum(row.width) || Math.max(1, stacked ? faceWidth : (faceWidth - gaps.across * (count - 1)) / count),
+            ...(grainOfFront(row) ? { grain: grainOfFront(row) } : {}),
+          })),
+        });
+        continue;
+      }
+      if (isDrawerPartType(partType)) {
+        const breakdown = drawerBreakdownForRoom(row.room);
+        const tokens = parseDrawerHeightTokens(String(row.height ?? ""));
+        const keys = drawerDepthKeys(row);
+        // (Top to bottom as its Depth column has them — the lowest at the top, or as they've been dragged into.)
+        const indexOfKey = new Map(keys.map((key, index) => [key, index]));
+        const inOrder = drawerKeysInHeightOrder(row).map((key) => indexOfKey.get(key)).filter((index): index is number => index != null);
+        const indexes = [...inOrder, ...tokens.map((_token, index) => index).filter((index) => !inOrder.includes(index))];
+        // (Each drawn as wide as its hardware has its drawers — the row's width less its bottoms' allowance.)
+        const widthGap = Math.max(0, Number(breakdown.bottomsWidthMinus) || 0);
+        drawers.push({
+          key: row.id,
+          rowId: row.id,
+          partType,
+          color,
+          name,
+          ...(place?.column ? { column: place.column } : {}),
+          ...(row.drawerOrder?.length ? { ordered: true } : {}),
+          boxes: indexes.map((index) => {
+            const depth = toNum(keys[index] ? drawerDepthFor(row, keys[index]) : row.depth) || toNum(row.depth);
+            const label = String(tokens[index] || "").trim();
+            const runner = drawerRunnerLength(breakdown, depth, label);
+            const ref = keys[index] ?? "";
+            return {
+              key: `${row.id}#${index}`,
+              index,
+              label,
+              height: toNum(breakdown.letterValueMap[label.toLowerCase()] ?? label),
+              width: toNum(row.width),
+              depth,
+              ...(runner > 0 ? { runner } : {}),
+              ...(widthGap > 0 ? { widthGap } : {}),
+              ...(ref ? { ref } : {}),
+            };
+          }),
+        });
+        continue;
+      }
+      if (!isCabinetDrawingPanelRow(row)) continue;
+      const side = cabinetPanelSideOf(row);
+      const grain = cabinetDrawingGrainOf(row);
+      panels.push({
+        key: row.id,
+        rowId: row.id,
+        partType,
+        color,
+        name,
+        side,
+        height: toNum(row.height),
+        width: toNum(row.width),
+        thickness,
+        ...(grain === "height" || grain === "width" ? { grain } : {}),
+      });
+    }
+    const wall = normalizeCabinetryKindValue(main.cabinetryKind) === "wall";
+    const input: CabinetDrawingInput = {
+      cabinet: {
+        width: toNum(main.width),
+        height: toNum(main.height),
+        depth: toNum(main.depth),
+        thickness: customCabinetThicknessForBoard(main.board),
+        wall,
+        kind: normalizeCabinetryKindValue(main.cabinetryKind) || "base",
+        fullTop: wall || Boolean(main.cabinetryFullTop),
+        fixedShelves: Math.max(0, Math.floor(toNum(main.fixedShelf))),
+        adjustableShelves: Math.max(0, Math.floor(toNum(main.adjustableShelf))),
+        kickHeight: toNum(productionForm.cabinetry.footHeight) || 150,
+        frontThickness: fronts.length ? Math.max(...fronts.map((group) => group.thickness)) : 18,
+        doorThickness: fronts.length ? Math.max(...fronts.map((group) => group.thickness)) : 0,
+        quantity: cabinetQuantity,
+        // (Foot Distance Back, Production › Cabinetry — a typed 0 is flush with its front; blank, the usual.)
+        ...(String(productionForm.cabinetry.footDistanceBack || "").trim() ? { kickSetback: toNum(productionForm.cabinetry.footDistanceBack) } : {}),
+        oversize: cabinetOversize,
+        ...(cabinetDrawingGrainOf(main) ? { grain: cabinetDrawingGrainOf(main) } : {}),
+      },
+      gaps,
+      gapOverrides,
+      fronts,
+      drawers,
+      panels,
+    };
+    return { input, rowFrontCounts };
+  };
+  const newCabinetSubDraftId = (mainId: string) => subPartDraftIdUnder(mainId, `draft_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
+  // (Its sub parts put in from the drawing — still sub parts to a second lot put in before the first's shown.)
+  const cabinetDrawingNewSubIdsRef = useRef<Set<string>>(new Set());
+  // New sub parts put in under the cabinet: after one of its sub parts, before one, or after them all.
+  const placeCabinetSubDrafts = (mainId: string, rows: CutlistDraftRow[], anchor: { after?: string; before?: string } = {}) => {
+    if (!rows.length) return;
+    for (const row of rows) cabinetDrawingNewSubIdsRef.current.add(row.id);
+    const placed = new Set(cabinetDrawingNewSubIdsRef.current);
+    const isSub = (id: string) => subPartDraftRowIds.has(id) || placed.has(id);
+    setCutlistDraftRows((prev) => {
+      const mainIndex = prev.findIndex((row) => row.id === mainId);
+      if (mainIndex < 0) return prev;
+      let end = mainIndex + 1;
+      while (end < prev.length && isSub(prev[end].id)) end += 1;
+      let at = end;
+      const anchorId = anchor.after ?? anchor.before;
+      if (anchorId) {
+        const index = prev.findIndex((row) => row.id === anchorId);
+        if (index > mainIndex && index < end) at = anchor.after ? index + 1 : index;
+      }
+      const next = [...prev];
+      next.splice(at, 0, ...rows);
+      return next;
+    });
+    setSubPartDraftRowIds((prev) => {
+      const next = new Set(prev);
+      for (const row of rows) next.add(row.id);
+      return next;
+    });
+  };
+  // Fronts' new sizes, on their rows: a set-up row's fronts set by hand to them (its height or width then their sum
+  // with its gaps); a plain row's height or width — one whose fronts come to different sizes split into a row for each.
+  const applyCabinetFrontSizes = (
+    mainId: string,
+    input: CabinetDrawingInput,
+    rowFrontCounts: Map<string, { perCabinet: number; multiplier: number }>,
+    sizes: CabinetFrontSize[],
+    typed = "",
+    fills = false,
+  ) => {
+    if (!sizes.length) return;
+    // (A row's height or width typed — the front it was typed on, on it — or filled out to the cabinet: marked, or not.)
+    const typedAxis = sizes.find((size) => size.front === typed)?.axis;
+    const frontRow = new Map(input.fronts.flatMap((group) => group.fronts.map((front) => [front.key, front.rowId] as const)));
+    const byRow = new Map<string, CabinetFrontSize[]>();
+    for (const size of sizes) {
+      const rowId = frontRow.get(size.front);
+      if (rowId) byRow.set(rowId, [...(byRow.get(rowId) ?? []), size]);
+    }
+    for (const [rowId, changes] of byRow) {
+      const row = cutlistDraftRows.find((item) => item.id === rowId);
+      const group = input.fronts.find((item) => item.rowIds.includes(rowId));
+      if (!row || !group) continue;
+      const own = group.fronts.filter((front) => front.rowId === rowId).sort((a, b) => a.index - b.index);
+      const next = own.map((front) => ({ height: front.height, width: front.width }));
+      for (const change of changes) {
+        const at = own.findIndex((front) => front.key === change.front);
+        if (at >= 0) next[at][change.axis] = Math.max(1, change.value);
+      }
+      const heightChange = changes.find((change) => change.axis === "height");
+      const widthChange = changes.find((change) => change.axis === "width");
+      const marked = (byHand: boolean): Partial<CutlistDraftRow> => {
+        if (!byHand && !fills) return {};
+        const axis = heightChange ? "height" : "width";
+        const place = normalizeCabinetPlace(row.cabinetPlace) ?? {};
+        const others = (place.typed ?? []).filter((item) => item !== axis);
+        return { cabinetPlace: normalizeCabinetPlace({ ...place, typed: fills ? others : [...others, axis] }) };
+      };
+      const typedHere = own.some((front) => front.key === typed);
+      if (group.own && group.own.rowId === rowId) {
+        const gaps = group.own;
+        // (One typed into its Edit box is pinned, as its row's own box pins it, and those linked to it stay linked — they're
+        // what's left shared evenly. One typed before that's had to give way for it, the only one on its row that could:
+        // linked again.)
+        const pinned = (was: boolean[], values: number[], before: number[]) => {
+          const manual = was.map((set, i) => set || own[i].key === typed);
+          const moved = manual.flatMap((set, i) => (set && own[i].key !== typed && Math.abs(values[i] - before[i]) > 0.05 ? [i] : []));
+          if (typed && moved.length === 1 && manual.every(Boolean)) manual[moved[0]] = false;
+          const linked = values.filter((_v, i) => !manual[i]);
+          const even = linked.every((value) => Math.abs(value - linked[0]) < 0.15 + 0.05 * linked.length);
+          return manual.map((set, i) => set || (!even && Math.abs(values[i] - before[i]) > 0.05));
+        };
+        if (gaps.mode === "drawer") {
+          const heights = next.map((front) => front.height);
+          const total = heights.reduce((sum, h) => sum + h, 0) + gaps.topGap + gaps.betweenGaps.slice(0, Math.max(0, heights.length - 1)).reduce((sum, g) => sum + g, 0);
+          // (Its width: those linked's — one with a width of its own typed over keeps that to itself.)
+          const linkedWidth = typed ? own.findIndex((front) => !front.widthSet) : -1;
+          const width = widthChange ? Math.max(1, linkedWidth >= 0 ? next[linkedWidth].width : widthChange.value) : 0;
+          // (Its linked fronts kept linked while they still share its height evenly — else those changed pinned, the rest
+          // still sharing what's left; its own height marked where it's no longer the cabinet's whole.)
+          const manual = pinned(
+            normalizeDoorFrontHeightManual(row.doorFrontHeightManual, heights.length),
+            heights,
+            own.map((front) => front.height),
+          );
+          const ownHeight = Math.abs(total - input.cabinet.height) > 0.05;
+          const place = normalizeCabinetPlace(row.cabinetPlace) ?? {};
+          updateDraftCutlistRow(rowId, {
+            // (A width typed for all of them is its row's; a height, that front's — pinned on it.)
+            ...marked(typedHere && typedAxis === "width" && Math.abs(width - toNum(row.width)) > 0.05),
+            ...(heightChange
+              ? {
+                  doorFrontHeights: heights.map(formatMm),
+                  doorFrontHeightManual: manual,
+                  height: formatMm(total),
+                  cabinetPlace: normalizeCabinetPlace({ ...place, ownHeight: ownHeight || undefined }),
+                }
+              : {}),
+            ...(width
+              ? {
+                  width: formatMm(width),
+                  doorFrontWidths: next.map((front) => (Math.abs(front.width - width) > 0.05 ? formatMm(front.width) : "")),
+                  doorFrontWidthManual: next.map((front) => Math.abs(front.width - width) > 0.05),
+                }
+              : {}),
+          });
+        } else {
+          const widths = next.map((front) => front.width);
+          const panelGap = Math.max(0, toNum(String(projectGapAllowancesDraft.baseVerticalGapDoorsPanels ?? "")));
+          const sideGap = (side: unknown, typed: unknown) =>
+            Number.parseFloat(String(typed ?? "").replace(/[^\d.-]/g, "")) || (normalizeDoorSideValue(side) === "front" ? panelGap / 2 : panelGap);
+          const overall =
+            widths.reduce((sum, w) => sum + w, 0) + gaps.acrossGap * Math.max(0, widths.length - 1) + sideGap(row.doorSideLeft, row.doorSideLeftGap) + sideGap(row.doorSideRight, row.doorSideRightGap);
+          updateDraftCutlistRow(rowId, {
+            ...marked(typedHere && (typedAxis === "height" || Math.abs(overall - (toNum(row.width) || input.cabinet.width)) > 0.05)),
+            ...(heightChange ? doorRowHeightPatch(row, formatMm(Math.max(1, heightChange.value) + gaps.topGap)) : {}),
+            ...(widthChange
+              ? {
+                  width: formatMm(overall),
+                  doorFrontWidths: widths.map(formatMm),
+                  doorFrontWidthManual: typed
+                    ? pinned(
+                        normalizeDoorFrontWidthManual(row.doorFrontWidthManual, widths.length),
+                        widths,
+                        own.map((front) => front.width),
+                      )
+                    : widths.map(() => true),
+                }
+              : {}),
+          });
+        }
+        continue;
+      }
+      const pairs = next.map((front) => `${formatMm(front.height)}|${formatMm(front.width)}`);
+      const distinct = Array.from(new Set(pairs));
+      const counts = rowFrontCounts.get(rowId) ?? { perCabinet: own.length, multiplier: 1 };
+      const bankIndexes = row.bankFrontIndexes ?? [];
+      const indexesOf = (pair: string) => pairs.flatMap((p, i) => (p === pair ? [i] : []));
+      const [height, width] = distinct[0].split("|");
+      if (distinct.length === 1) {
+        updateDraftCutlistRow(rowId, { ...marked(typedHere), ...(heightChange ? { height } : {}), ...(widthChange ? { width } : {}) });
+        continue;
+      }
+      // (Its fronts at sizes of their own: the first size kept on it, each other a row of its own just after it.)
+      const keep = indexesOf(distinct[0]);
+      const typedAt = own.findIndex((front) => front.key === typed);
+      updateDraftCutlistRow(rowId, {
+        ...marked(keep.includes(typedAt)),
+        height,
+        width,
+        quantity: String(Math.max(1, Math.round(keep.length * counts.multiplier))),
+        ...(bankIndexes.length ? { bankFrontIndexes: keep.map((i) => bankIndexes[i]).filter((n) => n != null) } : {}),
+      });
+      const extra = distinct.slice(1).map((pair) => {
+        const indexes = indexesOf(pair);
+        const [h, w] = pair.split("|");
+        return {
+          ...row,
+          ...marked(indexes.includes(typedAt)),
+          id: newCabinetSubDraftId(mainId),
+          height: h,
+          width: w,
+          quantity: String(Math.max(1, Math.round(indexes.length * counts.multiplier))),
+          sums: undefined,
+          ...(bankIndexes.length ? { bankFrontIndexes: indexes.map((i) => bankIndexes[i]).filter((n) => n != null) } : {}),
+        } as CutlistDraftRow;
+      });
+      placeCabinetSubDrafts(mainId, extra, { after: rowId });
+    }
+  };
+  const applyCabinetDrawingEdit = (
+    main: CutlistDraftRow,
+    input: CabinetDrawingInput,
+    rowFrontCounts: Map<string, { perCabinet: number; multiplier: number }>,
+    edit: CabinetDrawingEdit,
+  ) => {
+    if (productionReadOnly) return;
+    if (edit.gapOverrides) {
+      const next: Record<string, string> = { ...(normalizeCabinetGaps(main.cabinetGaps) ?? {}) };
+      for (const [key, value] of Object.entries(edit.gapOverrides)) {
+        if (value == null) delete next[key];
+        else next[key] = value;
+      }
+      updateDraftCutlistRow(main.id, { cabinetGaps: normalizeCabinetGaps(next) });
+      // (An end's gap typed: the set-up front rows along that end have it as their side gap — their fronts worked out
+      // again from it.)
+      const columnIds = input.fronts.map((group) => group.column);
+      for (const side of ["left", "right"] as const) {
+        const value = edit.gapOverrides[side];
+        if (value == null || !columnIds.length) continue;
+        const columnId = side === "left" ? Math.min(...columnIds) : Math.max(...columnIds);
+        for (const group of input.fronts) {
+          if (group.own?.mode !== "door" || group.column !== columnId) continue;
+          updateDraftCutlistRow(group.own.rowId, side === "left" ? { doorSideLeftGap: value } : { doorSideRightGap: value });
+        }
+      }
+    }
+    if (edit.ownGap) {
+      const { rowId, field, index, value } = edit.ownGap;
+      const text = formatMm(value);
+      if (field === "top") onDraftDoorGapChange(rowId, "doorTopGap", text);
+      else if (field === "across") onDraftDoorGapChange(rowId, "doorBetweenGap", text);
+      else onDraftFrontBetweenGapChange(rowId, index, text);
+    }
+    applyCabinetFrontSizes(main.id, input, rowFrontCounts, edit.sizes, edit.typed, edit.fills);
+  };
+  // Something from the drawing's list put in: sized to the cabinet (lib/cabinet-drawing.ts plans it) — fronts where
+  // they're dropped (taking room from the front they go next to, if there's none left), drawers behind the drawer
+  // fronts, a panel against its side. Each a new sub part, its board still to pick, as many as the cabinet's quantity
+  // needs.
+  const addCabinetDrawingPart = (
+    main: CutlistDraftRow,
+    input: CabinetDrawingInput,
+    rowFrontCounts: Map<string, { perCabinet: number; multiplier: number }>,
+    item: CabinetDrawingAddItem,
+    drop?: CabinetDrawingDrop,
+  ) => {
+    if (productionReadOnly) return;
+    const layout = layoutCabinetDrawing(input);
+    const cabinetName = String(main.name || "").trim();
+    const named = (what: string) => (cabinetName ? `${cabinetName} - ${what}` : what);
+    const cabinetQuantity = input.cabinet.quantity;
+    const make = (partType: string, seed: Partial<CutlistDraftRow>, extra: Partial<CutlistDraftRow> = {}): CutlistDraftRow => ({
+      ...createDraftCutlistRow(partType, main.room, seed),
+      ...extra,
+      id: newCabinetSubDraftId(main.id),
+    });
+    let made: CutlistDraftRow[] = [];
+    if (item.kind === "doors" || item.kind === "drawerFronts") {
+      // As the Cutlist Entry sets doors or a bank of drawer fronts up (Doors / Drawers): one row, its fronts worked out
+      // on it from its overall size and gaps — that the room they're given: the gap over them under the bench (or a panel
+      // at the top of the face) first in their column, else the gap between; their sides the ends' gaps there.
+      const plan = planNewFronts(input, layout, item, drop);
+      const column = layout.columnIds[plan.column] ?? 0;
+      const laidColumn = layout.columns[plan.column];
+      const beforeRow = plan.beforeGroup ? (input.fronts.find((group) => group.key === plan.beforeGroup)?.rowIds[0] ?? "") : "";
+      const drawerMode = item.kind === "drawerFronts";
+      const count = Math.max(1, Math.min(20, Math.floor(item.count) || 1));
+      const first = !laidColumn || !laidColumn.slots.length || (plan.beforeGroup != null && laidColumn.slots[0]?.group === plan.beforeGroup);
+      const topGap = first ? layout.face.firstGap : input.gaps.between;
+      const betweenGap = drawerMode ? input.gaps.between : input.gaps.across;
+      const last = Math.max(0, layout.columns.length - 1);
+      const leftGap = !laidColumn || plan.column === 0 ? layout.ends.left : input.gaps.across / 2;
+      const rightGap = !laidColumn || plan.column >= last ? layout.ends.right : input.gaps.across / 2;
+      const sideOf = (gap: number) => (Math.abs(gap - input.gaps.across) < 0.05 ? "panel" : "front");
+      // (Doors: the row's overall width, their sides' gaps on it. A bank: each front's width — as Add to Cutlist splits it.)
+      const sides: Partial<CutlistDraftRow> = drawerMode
+        ? {}
+        : { doorSideLeft: sideOf(leftGap), doorSideRight: sideOf(rightGap), doorSideLeftGap: formatMm(leftGap), doorSideRightGap: formatMm(rightGap) };
+      const heights = drawerMode ? plan.heights.slice(0, count) : [plan.heights[0] ?? 1];
+      const fronts = drawerMode ? plan.width : plan.width * count + betweenGap * (count - 1);
+      const rowHeight = drawerMode ? heights.reduce((sum, h) => sum + h, 0) + topGap + betweenGap * (count - 1) : heights[0] + topGap;
+      // (Not the cabinet's whole height: its fronts share its own height — linked, as the Entry's are.)
+      const whole = Math.abs(rowHeight - input.cabinet.height) < 0.05;
+      const many = <T,>(value: T) => Array.from({ length: count }, () => value);
+      made = [
+        make(
+          item.partType,
+          {
+            name: named(drawerMode ? "Drawer Fronts" : count > 1 ? "Doors" : "Door"),
+            board: "",
+            doorMode: drawerMode ? "drawer" : "door",
+            doorFrontCount: String(count),
+            quantity: String(cabinetQuantity),
+            height: formatMm(rowHeight),
+            width: formatMm(drawerMode ? fronts : fronts + leftGap + rightGap),
+            doorTopGap: formatMm(topGap),
+            doorBetweenGap: formatMm(betweenGap),
+            ...sides,
+            doorFrontHeights: drawerMode ? heights.map(formatMm) : [],
+            doorFrontHeightManual: drawerMode ? heights.map(() => false) : [],
+            doorFrontWidths: many(""),
+            doorFrontWidthManual: many(false),
+          },
+          {
+            doorBetweenGaps: drawerMode ? Array.from({ length: count - 1 }, () => formatMm(betweenGap)) : [],
+            doorFrontBoards: many(""),
+            doorFrontBoardManual: many(false),
+            doorFrontNames: many(""),
+            doorFrontNameManual: many(false),
+            doorFrontQuantities: many("1"),
+            doorFrontQuantityManual: many(true),
+            cabinetPlace: normalizeCabinetPlace({ ...(column > 0 ? { column } : {}), ...(drawerMode && !whole ? { ownHeight: true } : {}) }),
+          },
+        ),
+      ];
+      placeCabinetSubDrafts(main.id, made, beforeRow ? { before: beforeRow } : {});
+      // (Put in over a set-up row that was at the top: the gap under the bench is the new ones' now, that row's the one
+      // between — its height worked out with that.)
+      const under = first && plan.beforeGroup ? input.fronts.find((group) => group.key === plan.beforeGroup)?.own : undefined;
+      const regapped = under && Math.abs(under.topGap - layout.face.firstGap) < 0.05 ? under.rowId : "";
+      const shrunkInput = regapped
+        ? { ...input, fronts: input.fronts.map((group) => (group.own?.rowId === regapped ? { ...group, own: { ...group.own, topGap: input.gaps.between } } : group)) }
+        : input;
+      if (regapped) updateDraftCutlistRow(regapped, { doorTopGap: formatMm(input.gaps.between) });
+      if (plan.shrink) applyCabinetFrontSizes(main.id, shrunkInput, rowFrontCounts, plan.shrink);
+      // (Its first doors: its end panels, still as they started, out past them.)
+      if (!input.fronts.length) {
+        for (const [rowId, patch] of endPanelsFollowingDoors(cutlistDraftRows, main.id, 0, customCabinetThicknessForBoard(""))) updateDraftCutlistRow(rowId, patch);
+      }
+    } else if (item.kind === "drawers") {
+      const breakdown = drawerBreakdownForRoom(main.room);
+      const heights = drawerHeightLetterOptionsForRoom(main.room).map((letter) => ({ letter, mm: toNum(breakdown.letterValueMap[String(letter).toLowerCase()] ?? letter) }));
+      const letters = planNewDrawers(layout, input, heights).filter(Boolean);
+      const t = input.cabinet.thickness;
+      made = [
+        make(item.partType, {
+          name: named("Drawers"),
+          board: "",
+          height: formatDrawerHeightTokens(letters),
+          width: input.cabinet.width > 2 * t ? formatMm(input.cabinet.width - 2 * t) : "",
+          depth: input.cabinet.depth > t ? formatMm(input.cabinet.depth - t) : "",
+          quantity: String(Math.max(1, letters.length)),
+        }, { clashLeft: "", clashRight: "", clashing: "", cabinetPlace: letters.length ? { autoHeights: true } : undefined }),
+      ];
+      placeCabinetSubDrafts(main.id, made);
+    } else if (item.kind === "panel") {
+      // (Its size as typed for it — or, not, as its side has it; how many there are in one cabinet, its board, its edges.)
+      const size = planNewPanel(input.cabinet, item.side, Math.max(1, input.cabinet.width - layout.ends.left - layout.ends.right));
+      const entry = item.entry;
+      const clashLeft = entry?.clashLong ?? "";
+      const clashRight = entry?.clashShort ?? "";
+      const row = make(
+        item.partType,
+        {
+          name: named(CABINET_PANEL_SIDE_LABELS[item.side]),
+          board: entry?.board ?? "",
+          height: formatMm(entry?.height || size.height),
+          width: formatMm(entry?.width || size.width),
+          ...(entry?.depth ? { depth: formatMm(entry.depth) } : {}),
+          quantity: String(Math.max(1, Math.floor(entry?.quantity || 1)) * cabinetQuantity),
+        },
+        { cabinetPlace: { side: item.side }, ...(entry ? { clashLeft, clashRight, clashing: joinClashing(clashLeft, clashRight) } : {}) },
+      );
+      made = [entry?.board ? autoSelectGrainValueForRow(row) : row];
+      placeCabinetSubDrafts(main.id, made);
+      const sides = new Set(input.panels.map((panel) => panel.side));
+      syncCabinetFrontSides(input, sides, new Set([...sides, item.side]));
+    } else {
+      // (An extra, a custom piece: a row of its own under the cabinet — not drawn.)
+      made = [make(item.partType, { name: "", board: "", quantity: String(cabinetQuantity) })];
+      placeCabinetSubDrafts(main.id, made);
+    }
+    // (Its row opened under the drawing, to fill in — clicked or dragged in.)
+    if (made[0]) setCabinetDrawingRowId(made[0].id);
+  };
+  // Fronts dragged over or under the others in their column on the drawing (moveFrontGroup: the gaps stay where they are):
+  // their rows moved among the cabinet's sub parts, the fronts being drawn in that order. A set-up row with another gap
+  // over it now: its height more or less by that (it has its top gap in it), its fronts the size they were.
+  const moveCabinetFronts = (main: CutlistDraftRow, input: CabinetDrawingInput, key: string, beforeGroup: string | null) => {
+    const move = productionReadOnly ? null : moveFrontGroup(input, key, beforeGroup);
+    const moving = input.fronts.find((group) => group.key === key);
+    if (!move || !moving) return;
+    const others = input.fronts.filter((group) => group.column === moving.column && group.key !== key);
+    const beforeRow = beforeGroup ? others.find((group) => group.key === beforeGroup)?.rowIds[0] : undefined;
+    const afterRow = others[others.length - 1]?.rowIds.slice(-1)[0];
+    setCutlistDraftRows((prev) => {
+      const ids = new Set(moving.rowIds);
+      const rest = prev.filter((row) => !ids.has(row.id));
+      const index = rest.findIndex((row) => row.id === (beforeRow ?? afterRow));
+      if (index < 0) return prev;
+      const at = beforeRow ? index : index + 1;
+      return [...rest.slice(0, at), ...prev.filter((row) => ids.has(row.id)), ...rest.slice(at)];
+    });
+    if (Object.keys(move.gapOverrides).length) updateDraftCutlistRow(main.id, { cabinetGaps: normalizeCabinetGaps(move.input.gapOverrides) });
+    for (const { rowId, value } of move.topGaps) {
+      const row = cutlistDraftRows.find((item) => item.id === rowId);
+      const group = input.fronts.find((item) => item.own?.rowId === rowId);
+      if (!row || !group?.own) continue;
+      if (group.own.mode === "door") {
+        const more = value - group.own.topGap;
+        updateDraftCutlistRow(rowId, {
+          doorTopGap: formatMm(value),
+          height: formatMm((toNum(row.height) || input.cabinet.height) + more),
+          // (Its doors' own heights have the gap in them too, as its row's boxes keep them.)
+          ...(row.doorFrontHeights?.some((height) => toNum(height) > 0) ? { doorFrontHeights: row.doorFrontHeights.map((height) => (toNum(height) > 0 ? formatMm(toNum(height) + more) : height)) } : {}),
+        });
+        continue;
+      }
+      const between = group.own.betweenGaps.slice(0, Math.max(0, group.fronts.length - 1));
+      const total = value + group.fronts.reduce((sum, front) => sum + front.height, 0) + between.reduce((sum, gap) => sum + gap, 0);
+      updateDraftCutlistRow(rowId, {
+        doorTopGap: formatMm(value),
+        height: formatMm(total),
+        cabinetPlace: normalizeCabinetPlace({ ...(normalizeCabinetPlace(row.cabinetPlace) ?? {}), ownHeight: Math.abs(total - input.cabinet.height) > 0.05 || undefined }),
+      });
+    }
+  };
+  // A set-up front row (Doors / Drawers) from the drawing: how many fronts, and doors or drawer fronts — its overall
+  // size kept, its fronts worked out on it again (an even share each; a bank not the cabinet's whole height, its own).
+  const setCabinetFronts = (main: CutlistDraftRow, input: CabinetDrawingInput, rowId: string, patch: { count?: number; mode?: "door" | "drawer" }) => {
+    const row = cutlistDraftRows.find((item) => item.id === rowId);
+    if (productionReadOnly || !row) return;
+    const was = normalizeDoorModeValue(row.doorMode);
+    if (was !== "door" && was !== "drawer") return;
+    const mode = patch.mode ?? was;
+    const count = Math.max(1, Math.min(20, Math.floor(patch.count ?? (Number.parseInt(normalizeDoorFrontCountValue(row.doorFrontCount), 10) || 1))));
+    const topGap = Math.max(0, toNum(String(row.doorTopGap ?? "")));
+    const betweenGap = mode === was ? Math.max(0, toNum(String(row.doorBetweenGap ?? ""))) : mode === "drawer" ? input.gaps.between : input.gaps.across;
+    const total = toNum(row.height) || toNum(main.height);
+    const whole = Math.abs(total - toNum(main.height)) < 0.05;
+    const usable = Math.max(count, total - topGap - betweenGap * (count - 1));
+    const each = Math.floor((usable / count) * 10) / 10;
+    const heights = Array.from({ length: count }, (_v, i) => (i === count - 1 ? Math.round((usable - each * (count - 1)) * 10) / 10 : each));
+    const resized = <T,>(list: T[] | undefined, fill: T) => Array.from({ length: count }, (_v, i) => list?.[i] ?? fill);
+    // (Doors' width is overall, their sides' gaps on it; a bank's, each front's — switched, the one from the other.)
+    const sidesNow = configuredFrontRowSideGaps(row);
+    const ends = layoutCabinetDrawing(input).ends;
+    const width = toNum(row.width);
+    const widthPatch: Partial<CutlistDraftRow> =
+      mode === was || !(width > 0)
+        ? {}
+        : mode === "drawer"
+          ? { width: formatMm(Math.max(1, width - sidesNow.left - sidesNow.right)) }
+          : {
+              width: formatMm(width + ends.left + ends.right),
+              doorSideLeft: Math.abs(ends.left - input.gaps.across) < 0.05 ? "panel" : "front",
+              doorSideRight: Math.abs(ends.right - input.gaps.across) < 0.05 ? "panel" : "front",
+              doorSideLeftGap: formatMm(ends.left),
+              doorSideRightGap: formatMm(ends.right),
+            };
+    updateDraftCutlistRow(rowId, {
+      ...widthPatch,
+      doorMode: mode,
+      doorFrontCount: String(count),
+      doorBetweenGap: formatMm(betweenGap),
+      doorBetweenGaps: mode === "drawer" ? Array.from({ length: count - 1 }, () => formatMm(betweenGap)) : [],
+      doorFrontHeights: mode === "drawer" ? heights.map(formatMm) : [],
+      doorFrontHeightManual: mode === "drawer" ? heights.map(() => false) : [],
+      ...(mode === "drawer" && !whole
+        ? { height: formatMm(total), cabinetPlace: normalizeCabinetPlace({ ...(normalizeCabinetPlace(row.cabinetPlace) ?? {}), ownHeight: true }) }
+        : {}),
+      doorFrontWidths: Array.from({ length: count }, () => ""),
+      doorFrontWidthManual: Array.from({ length: count }, () => false),
+      doorFrontBoards: resized(row.doorFrontBoards, String(row.board ?? "")),
+      doorFrontBoardManual: resized(row.doorFrontBoardManual, false),
+      doorFrontNames: resized(row.doorFrontNames, ""),
+      doorFrontNameManual: resized(row.doorFrontNameManual, false),
+      doorFrontQuantities: resized(row.doorFrontQuantities, "1"),
+      doorFrontQuantityManual: resized(row.doorFrontQuantityManual, true),
+    });
+  };
+  // A panel put against an end, or taken from it: the set-up front rows along that end given its gap as their side gap —
+  // the whole gap between doors / panels beside a panel, half of it with none — unless theirs was changed by hand (or the
+  // cabinet's end gap was). A bank of drawer fronts as wide as the face was: as wide as it is now.
+  const syncCabinetFrontSides = (input: CabinetDrawingInput, before: Set<CabinetPanelSide>, after: Set<CabinetPanelSide>) => {
+    if (!input.fronts.length) return;
+    const across = input.gaps.across;
+    const columnIds = input.fronts.map((group) => group.column);
+    for (const side of ["left", "right"] as const) {
+      if (before.has(side) === after.has(side) || side in input.gapOverrides) continue;
+      const was = before.has(side) ? across : across / 2;
+      const now = after.has(side) ? across : across / 2;
+      const columnId = side === "left" ? Math.min(...columnIds) : Math.max(...columnIds);
+      for (const group of input.fronts) {
+        if (group.own?.mode !== "door" || group.column !== columnId) continue;
+        const row = cutlistDraftRows.find((item) => item.id === group.own?.rowId);
+        if (!row) continue;
+        const typed = Number.parseFloat(String((side === "left" ? row.doorSideLeftGap : row.doorSideRightGap) ?? ""));
+        if (Number.isFinite(typed) && Math.abs(typed - was) > 0.05) continue;
+        const sidePatch: Partial<CutlistDraftRow> =
+          side === "left"
+            ? { doorSideLeft: after.has(side) ? "panel" : "front", doorSideLeftGap: formatMm(now) }
+            : { doorSideRight: after.has(side) ? "panel" : "front", doorSideRightGap: formatMm(now) };
+        updateDraftCutlistRow(row.id, sidePatch);
+      }
+    }
+    const faceWith = (panels: Set<CabinetPanelSide>) =>
+      (["left", "right"] as const).reduce((wide, side) => wide - (side in input.gapOverrides ? toNum(input.gapOverrides[side]) : panels.has(side) ? across : across / 2), input.cabinet.width);
+    const faceWas = faceWith(before);
+    const faceNow = faceWith(after);
+    if (new Set(columnIds).size > 1 || Math.abs(faceWas - faceNow) < 0.05 || !(input.cabinet.width > 0)) return;
+    const laidFronts = layoutCabinetDrawing(input);
+    for (const group of input.fronts) {
+      if (group.own?.mode === "door") continue;
+      const slot = laidFronts.slots.find((item) => item.group === group.key);
+      for (const rowId of group.rowIds) {
+        const row = cutlistDraftRows.find((item) => item.id === rowId);
+        if (!row || !slot || cabinetSizeTyped(row, "width") || Math.abs(slot.x1 - slot.x0 - faceWas) > 0.05) continue;
+        if (group.own) updateDraftCutlistRow(row.id, bankWidthPatch(row, faceNow));
+        else {
+          const beside = Math.max(1, slot.fronts.filter((front) => front.rowId === rowId).length);
+          const wide = frontSizeNumber(row.width) + (faceNow - faceWas) / beside;
+          if (wide >= 20) updateDraftCutlistRow(row.id, { width: formatMm(wide) });
+        }
+      }
+    }
+  };
+  // What its Drawing can do to a cabinet's parts — its tools, and its bubbles' menus (the Cutlist Entry's too).
+  const cabinetPartHandlers = (
+    main: CutlistDraftRow,
+    { input, rowFrontCounts }: ReturnType<typeof cabinetDrawingInputFor>,
+  ): CabinetPartHandlers & { onRemove: (rowId: string) => void } => {
+    const readOnly = productionReadOnly;
+    return {
+      onEdit: (edit) => applyCabinetDrawingEdit(main, input, rowFrontCounts, edit),
+      onRemove: (rowId) => {
+        if (readOnly) return;
+        removeDraftCutlistRow(rowId, true);
+        setCabinetDrawingRowIds((prev) => prev.filter((id) => id !== rowId));
+        const sides = new Set(input.panels.map((panel) => panel.side));
+        syncCabinetFrontSides(input, sides, new Set(input.panels.filter((panel) => panel.rowId !== rowId).map((panel) => panel.side)));
+        // (Its last doors taken out: its end panels, still as they started, back to its front.)
+        if (input.fronts.length && input.fronts.every((group) => group.rowIds.every((id) => id === rowId))) {
+          for (const [id, patch] of endPanelsFollowingDoors(cutlistDraftRows, main.id, input.cabinet.doorThickness ?? 0, 0)) updateDraftCutlistRow(id, patch);
+        }
+      },
+      onFronts: (rowId, patch) => setCabinetFronts(main, input, rowId, patch),
+      onColumn: (rowIds, column) => {
+        if (readOnly) return;
+        for (const rowId of rowIds) {
+          const row = cutlistDraftRows.find((item) => item.id === rowId);
+          const rest: CabinetPlace = { ...(normalizeCabinetPlace(row?.cabinetPlace) ?? {}) };
+          delete rest.column;
+          updateDraftCutlistRow(rowId, { cabinetPlace: normalizeCabinetPlace(column > 0 ? { ...rest, column } : rest) });
+        }
+        // (The fronts fitted across again, in their columns as they are now.)
+        const moved: CabinetDrawingInput = { ...input, fronts: input.fronts.map((group) => (group.rowIds.some((id) => rowIds.includes(id)) ? { ...group, column } : group)) };
+        applyCabinetFrontSizes(main.id, moved, rowFrontCounts, fitWidthEdit(moved, layoutCabinetDrawing(moved)).sizes);
+      },
+      onPanel: (rowId, patch) => {
+        const row = cutlistDraftRows.find((item) => item.id === rowId);
+        if (readOnly || !row) return;
+        const next: Partial<CutlistDraftRow> = {};
+        if (patch.side) {
+          const was = input.panels.find((panel) => panel.rowId === rowId)?.side;
+          next.cabinetPlace = normalizeCabinetPlace({ ...(normalizeCabinetPlace(row.cabinetPlace) ?? {}), side: patch.side, typed: undefined });
+          // (Sized for its new side — and its name, if it's still the one it was given, for it too.)
+          const layout = layoutCabinetDrawing(input);
+          const size = planNewPanel(input.cabinet, patch.side, Math.max(1, input.cabinet.width - layout.ends.left - layout.ends.right));
+          const sides = new Set(input.panels.map((panel) => panel.side));
+          syncCabinetFrontSides(input, sides, new Set(input.panels.map((panel) => (panel.rowId === rowId ? patch.side! : panel.side))));
+          next.height = formatMm(size.height);
+          next.width = formatMm(size.width);
+          const cabinetName = String(main.name || "").trim();
+          const namedFor = (side: CabinetPanelSide) => (cabinetName ? `${cabinetName} - ${CABINET_PANEL_SIDE_LABELS[side]}` : CABINET_PANEL_SIDE_LABELS[side]);
+          if (was && String(row.name || "").trim() === namedFor(was)) next.name = namedFor(patch.side);
+        }
+        if (patch.height) next.height = formatMm(patch.height);
+        if (patch.width) next.width = formatMm(patch.width);
+        updateDraftCutlistRow(rowId, next, !patch.side);
+      },
+      onBox: (rowId, index, patch) => {
+        const row = cutlistDraftRows.find((item) => item.id === rowId);
+        if (readOnly || !row) return;
+        const next: Partial<CutlistDraftRow> = {};
+        if (patch.letter) {
+          const tokens = parseDrawerHeightTokens(String(row.height ?? ""));
+          tokens[index] = patch.letter;
+          next.height = formatDrawerHeightTokens(tokens);
+          next.quantity = String(Math.max(1, tokens.length));
+          // (An order of their own kept with them — their keys change with a height.)
+          if (row.drawerOrder?.length) {
+            const was = drawerDepthKeys(row);
+            const now = drawerDepthKeys({ height: next.height });
+            next.drawerOrder = row.drawerOrder.map((key) => now[was.indexOf(key)] ?? "").filter(Boolean);
+          }
+        }
+        if (patch.width) next.width = formatMm(patch.width);
+        if (patch.depth) {
+          const key = drawerDepthKeys(row)[index];
+          if (index === 0 || !key) next.depth = formatMm(patch.depth);
+          else next.drawerDepths = { ...(row.drawerDepths ?? {}), [key]: formatMm(patch.depth) };
+        }
+        updateDraftCutlistRow(rowId, next, true);
+      },
+      onOrder: (rowId, refs) => {
+        // (Its drawers top to bottom, as its Depth column lists them too — or, none, lowest at the top again.)
+        if (!readOnly) updateDraftCutlistRow(rowId, { drawerOrder: refs?.length ? refs : undefined });
+      },
+    };
+  };
+  // Its drawer hardware's heights: their letters, and mm.
+  const cabinetDrawerHeightsFor = (main: CutlistDraftRow) => {
+    const breakdown = drawerBreakdownForRoom(main.room);
+    return drawerHeightLetterOptionsForRoom(main.room)
+      .map((letter) => ({ letter: String(letter), mm: toNum(breakdown.letterValueMap[String(letter).toLowerCase()] ?? letter) }))
+      .filter((height) => height.letter && height.mm > 0);
+  };
+  // (Opened: focused, for Escape to close it.)
+  const cabinetDrawingPanelRef = useRef<HTMLDivElement | null>(null);
+  const cabinetDrawingOpenKey = (cutlistListEdit?.open && cutlistListEdit.drawing ? cutlistListEdit.draftId : "") || cabinetDrawingEntryId;
+  useEffect(() => {
+    if (cabinetDrawingOpenKey) cabinetDrawingPanelRef.current?.focus({ preventScroll: true });
+  }, [cabinetDrawingOpenKey]);
+  // Its rows under the drawing: the one picked there shown (scrolled to) and lit up.
+  const cabinetDrawingRowsRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!cabinetDrawingRowId || typeof CSS === "undefined") return;
+    const el = cabinetDrawingRowsRef.current?.querySelector(`[data-entry-row-id="${CSS.escape(cabinetDrawingRowId)}"]`);
+    if (el instanceof HTMLElement) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }, [cabinetDrawingRowId]);
+  const renderCabinetDrawingPopup = () => {
+    if (isCompactProjectViewport || typeof document === "undefined") return null;
+    const target = cabinetDrawingTarget();
+    if (!target) return null;
+    const { main, subs, fromList } = target;
+    const readOnly = productionReadOnly;
+    const built = cabinetDrawingInputFor(main, subs);
+    const { input, rowFrontCounts } = built;
+    const handlers = cabinetPartHandlers(main, built);
+    const drawerHeights = cabinetDrawerHeightsFor(main);
+    // (Every part type but Cabinetry, by what it is — Extras, Custom and those set as nothing in particular only go in its
+    // rows.)
+    const partTypes: CabinetDrawingPartType[] = [
+      ...shapeBaseOptions
+        .filter((option) => option.category !== "cabinetry")
+        .map((option): CabinetDrawingPartType => ({
+          name: option.partType,
+          color: option.color,
+          category: option.category === "door" ? "door" : option.category === "drawer" ? "drawer" : option.category === "panel" ? "panel" : "extra",
+        })),
+      ...partTypeOptions.filter((name) => isCustomPartType(name)).map((name): CabinetDrawingPartType => ({ name, color: partTypeColors[name] ?? "#CBD5E1", category: "custom" })),
+    ];
+    const boards = cutlistBoardOptions.map((value) => ({ value, label: boardDisplayLabel(value) || value, size: boardSizeFor(value) }));
+    const rowEdit: EntryRowEdit = { onRemove: removeCutlistListEditPart, canAddSubParts: !main.parentRowId };
+    const done = () => {
+      setCabinetDrawingRowId(null);
+      if (fromList) void saveCutlistListEdit();
+      else setCabinetDrawingEntryId("");
+    };
+    const leave = () => {
+      setCabinetDrawingRowId(null);
+      if (fromList) closeCutlistListEdit();
+      else setCabinetDrawingEntryId("");
+    };
+    // Its rows as bubbles — the cabinet's, then its sub parts' — the ones picked (here or on the drawing) open under them,
+    // each a row of its own.
+    const shownRows = [main, ...subs].filter((row) => cabinetDrawingRowIds.includes(row.id));
+    return createPortal(
+      <div
+        className="fixed inset-0 z-[2147483600] flex items-center justify-center px-4"
+        onKeyDown={(event) => {
+          if (event.defaultPrevented || event.key !== "Escape") return;
+          event.stopPropagation();
+          leave();
+        }}
+      >
+        <button type="button" aria-label={fromList ? "Save and close" : "Close"} onClick={done} className="glass-modal-backdrop absolute inset-0" />
+        <div ref={cabinetDrawingPanelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Cabinet drawing" className="glass-modal-panel relative flex h-[94vh] w-full max-w-[1840px] flex-col overflow-hidden outline-none">
+          <GlassModalHeader title={`${String(main.name || "").trim() || "Cabinet"} — Drawing`} icon={<Box />} onClose={done} closeLabel={fromList ? "Save and close" : "Close"}>
+            <span className="text-[12px] font-medium" style={{ color: "var(--text-main)" }}>
+              {subs.length ? `${subs.length} sub part${subs.length === 1 ? "" : "s"}` : "No sub parts yet"}
+            </span>
+          </GlassModalHeader>
+          <div className="flex min-h-[340px] flex-1 px-4 pb-2 pt-3">
+            <CabinetDrawing
+              input={input}
+              readOnly={readOnly}
+              cabinetType={{ name: String(main.partType || "").trim() || "Cabinet", color: partTypeColors[main.partType] ?? "#475569", rowId: main.id }}
+              partTypes={partTypes}
+              boards={boards}
+              drawerHeights={drawerHeights}
+              selectedRowIds={cabinetDrawingRowIds}
+              onSelectRow={setCabinetDrawingRowId}
+              onAdd={(item, drop) => addCabinetDrawingPart(main, input, rowFrontCounts, item, drop)}
+              onCabinet={(change) => setCabinetDrawingShape(main.id, change)}
+              {...handlers}
+              onMoveFronts={(key, beforeGroup) => moveCabinetFronts(main, input, key, beforeGroup)}
+              onShowRow={setCabinetDrawingRowId}
+            />
+          </div>
+          <div
+            ref={cabinetDrawingRowsRef}
+            data-cabinet-drawing-rows="true"
+            className="glass-scroll max-h-[42vh] shrink-0 overflow-auto pb-3 pt-1"
+          >
+            <div className="flex flex-wrap items-center gap-2.5 px-5 py-1">
+              {cabinetRowBubbles(main, [main, ...subs]).map((bubble) =>
+                renderCabinetRowBubble(bubble, cabinetDrawingRowIds.includes(bubble.row.id), () =>
+                  setCabinetDrawingRowIds((prev) => (prev.includes(bubble.row.id) ? prev.filter((id) => id !== bubble.row.id) : [...prev, bubble.row.id])),
+                  true,
+                ),
+              )}
+            </div>
+            {/* (Each slid open under the bubbles, and shut again.) */}
+            <SlideOpen open={shownRows.length > 0} style={{ minWidth: 1120 }} render={() => <div className="px-1 pb-1 pt-3">{renderProductionEntryHeader(subs.length > 0)}</div>} />
+            {[main, ...subs].map((row) => (
+              <SlideOpen
+                key={row.id}
+                open={cabinetDrawingRowIds.includes(row.id)}
+                reveal={cabinetDrawingRowId === row.id}
+                style={{ minWidth: 1120 }}
+                render={() => <div className="pt-1">{renderProductionEntryRowGroup({ main, subs }, fromList ? rowEdit : undefined, true, row.id)}</div>}
+              />
+            ))}
+          </div>
+          <div className="flex shrink-0 items-center justify-end border-t px-5 py-3" style={{ borderColor: "var(--glass-border)" }}>
+            <button
+              type="button"
+              disabled={fromList && readOnly}
+              onClick={done}
+              title={fromList ? "Saved to the cutlist, as Edit piece saves" : "Its rows stay in the Cutlist Entry, added with the rest by Add to Cutlist"}
+              className="glass-shine inline-flex h-9 items-center rounded-full border px-5 text-[13px] font-medium text-white hover:brightness-95 disabled:opacity-55"
+              style={glassShineStyle("var(--brand)")}
+            >
+              {fromList ? "Save" : "Done"}
+            </button>
+          </div>
+        </div>
+      </div>,
+      document.body,
+    );
+  };
+  // A cabinet's row's bubble's right-click menu: its row opened or shut, what its part type can have done (the Drawing's own
+  // tools — its fronts filled, more or fewer of them, a panel moved to another side...), then the row's own, as a right-click
+  // on it has.
+  const renderCabinetBubbleMenu = () => {
+    const menu = cabinetBubbleMenu;
+    if (!menu) return null;
+    const at = cutlistDraftRows.findIndex((row) => row.id === menu.rowId);
+    if (at < 0) return null;
+    const draft = cutlistDraftRows[at];
+    let mainAt = at;
+    while (mainAt > 0 && subPartDraftRowIds.has(cutlistDraftRows[mainAt].id)) mainAt -= 1;
+    const main = cutlistDraftRows[mainAt];
+    const subs: CutlistDraftRow[] = [];
+    for (let i = mainAt + 1; i < cutlistDraftRows.length && subPartDraftRowIds.has(cutlistDraftRows[i].id); i += 1) subs.push(cutlistDraftRows[i]);
+    const isMain = draft.id === main.id;
+    const open = menu.inDrawing ? cabinetDrawingRowIds.includes(draft.id) : openCabinetSubRowIds.has(draft.id);
+    const setOpen = (id: string, next: boolean) => {
+      if (menu.inDrawing) setCabinetDrawingRowIds((prev) => (next ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((item) => item !== id)));
+      else if (next) openCabinetSubRows([id]);
+      else setOpenCabinetSubRowIds((prev) => new Set(Array.from(prev).filter((item) => item !== id)));
+    };
+    const built = cabinetDrawingInputFor(main, subs);
+    const handlers = cabinetPartHandlers(main, built);
+    const layout = layoutCabinetDrawing(built.input);
+    const front = layout.fronts.find((item) => item.rowId === draft.id);
+    // (Its fronts' real sizes, as the drawing has them — its row's own height has the gap over them in it.)
+    const frontSizes = Array.from(new Set(layout.fronts.filter((item) => item.rowId === draft.id).map((item) => `${formatMm(item.height)} × ${formatMm(item.width)}`)));
+    const size = frontSizes.length ? frontSizes.join(", ") : cutlistRowSizeText(draft);
+    const sizeLabel = frontSizes.length > 1 ? "Copy sizes" : size ? `Copy size (${size})` : "Copy size";
+    const panel = layout.panels.find((item) => item.rowId === draft.id);
+    const box = layout.boxes.find((item) => item.rowId === draft.id);
+    const part = front ? { kind: "front" as const, partKey: front.key } : panel ? { kind: "panel" as const, partKey: panel.key } : box ? { kind: "box" as const, partKey: box.key } : null;
+    const tools: PieceMenuItem[] = productionReadOnly
+      ? []
+      : isMain
+        ? [
+            {
+              key: "kind",
+              icon: <Box size={14} />,
+              label: "Base, Wall or Tall",
+              submenu: {
+                title: "Make it a",
+                choices: (["base", "wall", "tall"] as const).map((kind) => ({
+                  key: kind,
+                  label: `${kind[0].toUpperCase()}${kind.slice(1)} cabinet`,
+                  checked: (normalizeCabinetryKindValue(main.cabinetryKind) || "base") === kind,
+                  run: () => setCabinetDrawingShape(main.id, { kind }),
+                })),
+              },
+            },
+          ]
+        : part
+          ? cabinetPartMenuItems({ ...handlers, ...part, input: built.input, layout, rowId: draft.id, drawerHeights: cabinetDrawerHeightsFor(main), wholeRow: true })
+          : [];
+    const items: PieceMenuItem[] = [
+      {
+        key: "open",
+        icon: open ? <Minimize2 size={14} /> : <Maximize2 size={14} />,
+        label: open ? "Close its row" : "Open its row",
+        run: () => setOpen(draft.id, !open),
+      },
+      ...(tools.length ? (["divider", ...tools] as PieceMenuItem[]) : []),
+      "divider",
+      ...(isMain
+        ? []
+        : [
+            {
+              key: "duplicate",
+              icon: <CopyPlus size={14} />,
+              label: "Duplicate",
+              disabled: productionReadOnly,
+              run: () => {
+                const id = duplicateDraftCutlistRow(draft.id);
+                if (id) setOpen(id, true);
+              },
+            } satisfies PieceMenuItem,
+          ]),
+      { key: "copy", icon: <Copy size={14} />, label: sizeLabel, disabled: !size, run: () => copyPieceSize(size) },
+      ...(isMain
+        ? []
+        : ([
+            { key: "clear", icon: <Eraser size={14} />, label: "Clear row", confirm: true, disabled: productionReadOnly, run: () => clearDraftCutlistRow(draft.id) },
+            "divider",
+            { key: "delete", icon: <Trash2 size={14} />, label: "Delete row", danger: true, confirm: true, disabled: productionReadOnly, run: () => handlers.onRemove(draft.id) },
+          ] as PieceMenuItem[])),
+    ];
+    return (
+      <PieceContextMenu
+        blackText
+        x={menu.x}
+        y={menu.y}
+        title={String(draft.name || "").trim() || `New ${String(draft.partType || "row").trim()}`}
+        subtitle={[draft.partType, frontSizes.length > 1 ? `${frontSizes.length} sizes` : size].map((v) => String(v || "").trim()).filter(Boolean).join(" · ")}
+        items={items}
+        onClose={() => setCabinetBubbleMenu(null)}
+      />
+    );
+  };
   const cutlistPieceEditPanelRef = useRef<HTMLDivElement | null>(null);
   const cutlistPieceEditDraftId = cutlistListEdit?.open && !isCompactProjectViewport ? cutlistListEdit.draftId : "";
   useEffect(() => {
@@ -40644,7 +42739,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
   }, [cutlistPieceEditDraftId]);
   const renderCutlistPieceEditPopup = () => {
     const edit = cutlistListEdit;
-    if (!edit?.open || isCompactProjectViewport || typeof document === "undefined") return null;
+    if (!edit?.open || edit.drawing || isCompactProjectViewport || typeof document === "undefined") return null;
     const isInitialEdit = edit.scope === "initial";
     const main = (isInitialEdit ? initialCutlistDraftRows : cutlistDraftRows).find((row) => row.id === edit.draftId);
     if (!main) return null;
@@ -40722,7 +42817,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             {renderSubPartTypePicker()}
             {renderDoorDrawerPicker()}
             {cutlistShapeEditorPortal}
-            {cutlistFieldWarningBubblesPortal}
+            {cutlistWarningBubble}
           </>
         )}
       </>
@@ -45789,7 +47884,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             <p className="text-[14px] font-medium tracking-[1px]" style={{ color: "var(--text-main)" }}>ROOMS</p>
             <button
               type="button"
-              disabled={salesReadOnly || isSavingSalesRooms}
+              disabled={!canAddRoomInDesign || isSavingSalesRooms}
               onClick={(e) => { addRoomPilotOriginElRef.current = e.currentTarget; addRoomFullscreenOriginElRef.current = e.currentTarget; setRoomModalOrigin(captureGlassModalOrigin(e)); void onAddCutlistRoom(); }}
               // Round, with the glass shine (lib/glass-shine.ts) in green.
               className="glass-shine inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
@@ -45928,7 +48023,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             <div className="mt-3 flex items-center justify-between">
               <button
                 type="button"
-                disabled={salesReadOnly || isSavingSalesRooms}
+                disabled={!canAddRoomInDesign || isSavingSalesRooms}
                 onClick={(e) => { addRoomPilotOriginElRef.current = e.currentTarget; addRoomFullscreenOriginElRef.current = e.currentTarget; setRoomModalOrigin(captureGlassModalOrigin(e)); void onAddCutlistRoom(); }}
                 // Round, with the glass shine (lib/glass-shine.ts) in green.
                 className="glass-shine inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
@@ -46387,7 +48482,11 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
   // Sub-part rows (subPartDraftRowIds) are nested UNDER a parent row in the cutlist — a Drawer
   // part-type row can itself carry its own drawer sub-rows, which would otherwise get summed a
   // second time on top of their parent's own height-column tokens.
-  const orderDrawerRows = cutlistRows.filter((row) => isDrawerPartType(row.partType) && !subPartDraftRowIds.has(row.id));
+  // (Not a row with New Hardware off: those drawers reuse the client's own runners, so there's nothing to order for them.)
+  const orderDrawerRows = cutlistRows.filter((row) => isDrawerPartType(row.partType) && !subPartDraftRowIds.has(row.id) && !row.existingHardware);
+  const orderDrawersOnExistingHardware = cutlistRows
+    .filter((row) => isDrawerPartType(row.partType) && !subPartDraftRowIds.has(row.id) && row.existingHardware)
+    .reduce((sum, row) => sum + Math.max(1, parseDrawerHeightTokens(String(row.height || "")).length), 0);
   const orderDrawerGroupedRows = (() => {
     type Group = {
       key: string;
@@ -46545,34 +48644,40 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     );
   // "Copy for cart": the hinges, other items and the brand's drawers on the order, a line each in the brand's Copy format
   // (Company Settings › Hardware › Ordering) — to paste into its supplier's quick order. One ID number twice: its
-  // quantities added together. Those with no ID number can't go on it (named in its title).
+  // quantities added together. An item with more than one code (it comes as separate parts, like a left and a right clip):
+  // a line for each, each its quantity. Those with no ID number can't go on it (named in its title).
   const orderCartItems = new Map<string, { id: string; quantity: number; name: string }>();
   const orderCartMissing: string[] = [];
+  // (Those switched off on its line — right-click it — left off. Its name with the code's after it: "Back clip (Left)".)
+  const addOrderCartCodes = (codes: Array<{ code: string; name: string; on: boolean }>, quantity: number, name: string) => {
+    for (const item of codes) {
+      if (!item.on) continue;
+      const existing = orderCartItems.get(item.code);
+      if (existing) existing.quantity += quantity;
+      else orderCartItems.set(item.code, { id: item.code, quantity, name: item.name ? `${name} (${item.name})` : name });
+    }
+  };
   for (const [kind, rows] of [["hinge", orderHingeRows], ["other", orderOtherRows]] as const) {
     for (const line of rows) {
       const qty = Number(line.qty) || 0;
       if (!line.name || qty <= 0) continue;
-      const id = hardwareItemNumber(orderSelectedHardwareRow, kind, line.name).trim();
-      if (!id) {
+      const codes = orderLineCodes(`${kind}:${line.id}`, hardwareItemNumber(orderSelectedHardwareRow, kind, line.name));
+      if (!codes.length) {
         orderCartMissing.push(line.name);
         continue;
       }
-      const existing = orderCartItems.get(id);
-      if (existing) existing.quantity += qty;
-      else orderCartItems.set(id, { id, quantity: qty, name: line.name });
+      addOrderCartCodes(codes, qty, line.name);
     }
   }
   for (const group of orderDrawerGroupedRows) {
     if (group.total <= 0 || group.hardware.trim().toLowerCase() !== orderHardwareName.trim().toLowerCase()) continue;
     const name = `${group.drawerType} ${group.backHeight} ${group.hardwareLength}${group.weight ? ` ${group.weight}kg` : ""}${group.pushToOpen ? " push to open" : ""}`;
-    const id = orderDrawerItemNumber(group).trim();
-    if (!id) {
+    const codes = orderLineCodes(`drawer:${group.key}`, orderDrawerItemNumber(group));
+    if (!codes.length) {
       orderCartMissing.push(name);
       continue;
     }
-    const existing = orderCartItems.get(id);
-    if (existing) existing.quantity += group.total;
-    else orderCartItems.set(id, { id, quantity: group.total, name });
+    addOrderCartCodes(codes, group.total, name);
   }
   const orderCartFormat = orderSelectedHardwareRow?.cartCopyFormat || DEFAULT_CART_COPY_FORMAT;
   const orderCartText = Array.from(orderCartItems.values(), (item) => formatCartCopyLine(orderCartFormat, item)).join("\n");
@@ -46879,17 +48984,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
   };
 
   const saveAndBackFromInitialMeasure = async () => {
-    // Only pop the close-summary open if this person changed something in the cutlist while it was open
-    // (cutlistChangedThisSession).
-    const initialMeasureRowsChanged = cutlistChangedThisSession("initialMeasure");
     setSalesNav("overview");
-    setInitialMeasureSummaryBaseline(initialMeasureSessionBaselineRef.current);
-    if (!initialMeasureSessionBaselineRef.current) {
-      const snapshot: Record<string, number> = {};
-      for (const s of summarizeCutlistRowsByPartType(initialCutlistRows)) snapshot[s.partType] = s.count;
-      initialMeasureSessionBaselineRef.current = snapshot;
-    }
-    if (initialMeasureRowsChanged) setShowInitialMeasureCloseSummary(true);
     if (initialEditingCell) {
       void commitInitialCellEdit().then(() => {
         setLockMessage("");
@@ -46949,11 +49044,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       setOrderOtherRowsByCategory(next);
       if (save) void persistOrderOtherDraft(next);
     }
-  };
-  // A new line saves once something is picked or a quantity is entered.
-  const onAddOrderLineRow = (kind: OrderLineKind) => {
-    const id = `${kind === "hinges" ? "ord_hinge" : "ord_other"}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    updateOrderLineRows(kind, (rows) => [...rows, { id, name: "", qty: "" }], false);
   };
   // A hinge / other item from the hardware library (dragged onto the hardware container, or clicked): `qty` more of it
   // (the number typed against it, or one) — its line's quantity up, or a new line for it. Its box empties once it's in.
@@ -47132,39 +49222,35 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     setCutlistRows(next);
     await persistCutlistRows(next);
   };
-  // Select's bar: how many are picked, the Board and edging pickers (each applied as soon as it's picked), Delete,
-  // Deselect all and Done. In the Notes / Contractors bar's place at the bottom (that bar, and Needs attention, away while
-  // Select's on).
-  const renderCutlistBulkBar = () => {
-    if (!isCutlistSelectMode) return null;
+  // Select's tools: Done, how many are picked (once any are), the Board and edging pickers (each applied as soon as it's
+  // picked), Delete — then Confirm — and Deselect all. In the cutlist's bar, in place of its own buttons while Select's on
+  // (renderCutlistBarButtons), each popping in as those pop away. (Needs attention's away meanwhile too.)
+  const renderCutlistBulkTools = () => {
     const count = pickedCutlistRowIds.length;
+    const armed = count > 0 && cutlistBulkDeleteArmedFor === pickedCutlistRowIds.join(",");
     const pickerClass =
       "h-8 rounded-full border border-[var(--glass-border)] bg-[var(--panel-bg)] pl-3 pr-2.5 text-[12px] font-medium text-[var(--text-main)] disabled:opacity-50";
+    const buttonClass =
+      "glass-shine inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[12px] font-semibold text-white transition hover:brightness-105 disabled:opacity-45";
+    const place = (shown: boolean, content: ReactNode) => (
+      <BarMorphSlot visible={isCutlistSelectMode && shown}>
+        <div className="flex items-center px-1">{content}</div>
+      </BarMorphSlot>
+    );
     return (
-      <div
-        className="pointer-events-none fixed right-0 z-[96] flex justify-center px-4"
-        style={{
-          left: isCutlistRoomsPanelShown ? 190 : 0,
-          bottom: 24,
-          transition: isCutlistRoomsPanelShown ? "left 180ms ease" : "left 200ms ease 280ms",
-        }}
-      >
-        <div
-          role="toolbar"
-          aria-label="Change the picked parts"
-          className="glass-bar-pop pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-[22px] border px-2.5 py-2"
-          style={{
-            borderColor: "var(--glass-border)",
-            backgroundColor: "var(--glass-modal-bg)",
-            backdropFilter: "blur(16px) saturate(200%)",
-            WebkitBackdropFilter: "blur(16px) saturate(200%)",
-            boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 16px 40px rgba(15, 23, 42, 0.2)",
-            color: "var(--text-main)",
-          }}
-        >
-          <span className="px-2 text-[12.5px] font-semibold">
-            {count ? `${count} selected` : "Tick the parts to change"}
-          </span>
+      <>
+        {place(
+          true,
+          <button type="button" onClick={toggleCutlistSelectMode} className={buttonClass} style={glassShineStyle("var(--brand)")}>
+            Done
+          </button>,
+        )}
+        {place(
+          count > 0,
+          <span className="whitespace-nowrap px-2 text-[12.5px] font-semibold" style={{ color: "var(--text-main)" }}>{`${count} selected`}</span>,
+        )}
+        {place(
+          true,
           <GlassSelectDropdown
             value=""
             options={cutlistBoardOptions}
@@ -47174,7 +49260,10 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             disabled={!count}
             title="Change the board on the picked parts"
             className={`${pickerClass} min-w-[150px]`}
-          />
+          />,
+        )}
+        {place(
+          true,
           <GlassSelectDropdown
             value=""
             options={["none", ...CLASH_LEFT_OPTIONS]}
@@ -47183,7 +49272,10 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             disabled={!count}
             title="Change the edging on the picked parts' long sides"
             className={pickerClass}
-          />
+          />,
+        )}
+        {place(
+          true,
           <GlassSelectDropdown
             value=""
             options={["none", ...CLASH_RIGHT_OPTIONS]}
@@ -47192,38 +49284,43 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             disabled={!count}
             title="Change the edging on the picked parts' short sides"
             className={pickerClass}
-          />
-          {/* Delete: tapped once, it asks (Confirm, green) — as a group's own Delete. */}
+          />,
+        )}
+        {/* Delete: tapped once, it asks (Confirm, green) — as a group's own Delete. */}
+        {place(
+          !armed,
           <button
             type="button"
             disabled={!count}
             onClick={() => void deletePickedCutlistRows()}
-            className="glass-shine inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-semibold text-white transition hover:brightness-105 disabled:opacity-45"
-            style={glassShineStyle(count && cutlistBulkDeleteArmedFor === pickedCutlistRowIds.join(",") ? "#16A34A" : "var(--danger)")}
+            className={buttonClass}
+            style={glassShineStyle("var(--danger)")}
           >
             <Trash2 size={13} />
-            {count && cutlistBulkDeleteArmedFor === pickedCutlistRowIds.join(",") ? `Confirm (${count})` : "Delete"}
-          </button>
-          {/* Deselect all: green, with the glass shine — as the + buttons. */}
+            Delete
+          </button>,
+        )}
+        {place(
+          armed,
+          <button type="button" onClick={() => void deletePickedCutlistRows()} className={buttonClass} style={glassShineStyle("#16A34A")}>
+            <Trash2 size={13} />
+            {`Confirm (${count})`}
+          </button>,
+        )}
+        {/* Deselect all: green, with the glass shine — as the + buttons. */}
+        {place(
+          true,
           <button
             type="button"
             disabled={!count}
             onClick={() => setSelectedCutlistRowIds([])}
-            className="glass-shine inline-flex h-8 items-center rounded-full border px-3.5 text-[12px] font-semibold text-white transition hover:brightness-105 disabled:opacity-45"
+            className={buttonClass}
             style={glassShineStyle("#16A34A")}
           >
             Deselect all
-          </button>
-          <button
-            type="button"
-            onClick={toggleCutlistSelectMode}
-            className="glass-shine inline-flex h-8 items-center rounded-full border px-4 text-[12px] font-semibold text-white transition hover:brightness-105"
-            style={glassShineStyle("var(--brand)")}
-          >
-            Done
-          </button>
-        </div>
-      </div>
+          </button>,
+        )}
+      </>
     );
   };
   // Every part of the production cutlist (all its rooms) that wouldn't get past the Cutlist Entry's own checks — a board,
@@ -47247,7 +49344,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
   // Save & Back. Changed while it was open (and theirs to change): every part checked first — any that need attention,
   // and it asks (cutlistLeaveCheckPortal) before it's left; skipCheck — "Leave anyway" — goes straight on.
   const onSaveAndBackFromCutlist = async (skipCheck = false) => {
-    // As saveAndBackFromInitialMeasure's — the close summary only when this person changed it while it was open.
+    // (The leave check only when this person changed it while it was open.)
     const productionCutlistRowsChanged = cutlistChangedThisSession("production");
     if (!skipCheck && productionCutlistRowsChanged && !productionReadOnly) {
       const parts = productionCutlistIssueParts();
@@ -47259,13 +49356,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     setCutlistLeaveCheck(null);
     setProductionNav("overview");
     setNestingFullscreen(false);
-    setProductionSummaryBaseline(productionSessionBaselineRef.current);
-    if (!productionSessionBaselineRef.current) {
-      const snapshot: Record<string, number> = {};
-      for (const s of summarizeCutlistRowsByPartType(cutlistRows)) snapshot[s.partType] = s.count;
-      productionSessionBaselineRef.current = snapshot;
-    }
-    if (productionCutlistRowsChanged) setShowProductionCutlistCloseSummary(true);
     void persistCutlistRows(cutlistRows).then((ok) => {
       if (!ok) {
         setLockMessage("Could not save Production Cutlist changes.");
@@ -47572,9 +49662,15 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
   const onSaveAndBackFromOrder = async () => {
     setProductionNav("overview");
     setNestingFullscreen(false);
+    // (Its Select, and any menu of it, done with.)
+    setIsOrderSelectMode(false);
+    setSelectedOrderLineKeys([]);
+    setOrderBulkDeleteArmedFor("");
+    setOrderRowMenu(null);
+    setOrderAddMenu(null);
     void persistCutlistRows(cutlistRows).then((ok) => {
       if (!ok) {
-        setLockMessage("Could not save Order changes.");
+        setLockMessage("Could not save Hardware changes.");
         return;
       }
       setLockMessage("");
@@ -51441,12 +53537,24 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         if (banksDone.has(row.bankGroupId)) continue;
         banksDone.add(row.bankGroupId);
         const bankRows = cutlistRows.filter((r) => r.bankGroupId === row.bankGroupId);
+        // How many of the bank there are: each front's quantity over how many times it's in one bank (its front numbers) —
+        // two banks the same size are one row a front at twice the quantity (an oven's left and right drawers). Fronts left
+        // over past whole banks, a set of their own.
+        const inOneBank = (r: CutlistRow) => (r.bankFrontIndexes?.length ? r.bankFrontIndexes.length : rowQuantity(r));
+        const banks = Math.max(1, Math.min(...bankRows.map((r) => Math.floor(rowQuantity(r) / inOneBank(r)))));
         const placed = bankRows.flatMap((r, rowIndex) => {
           const indexes = r.bankFrontIndexes?.length ? r.bankFrontIndexes : Array.from({ length: rowQuantity(r) }, (_, i) => 1000 + rowIndex * 50 + i);
           return indexes.map((at) => ({ at, front: kitchenFront(r, `${r.id}#${at}`, String(r.name || "Drawer front"), r.height, r.width) }));
         });
         placed.sort((a, b) => a.at - b.at);
-        kitchenUnits.push({ ...shared, id: rowUnitId(row), name: String(row.parentName || row.name || "Drawer bank"), kind: "fronts", layout: "stack", fronts: placed.map((p) => p.front), quantity: 1 });
+        const bankName = String(row.parentName || row.name || "Drawer bank");
+        kitchenUnits.push({ ...shared, id: rowUnitId(row), name: bankName, kind: "fronts", layout: "stack", fronts: placed.map((p) => p.front), quantity: banks });
+        const extra = bankRows.flatMap((r) =>
+          Array.from({ length: Math.max(0, rowQuantity(r) - banks * inOneBank(r)) }, (_, i) =>
+            kitchenFront(r, `${r.id}#extra${i + 1}`, String(r.name || "Drawer front"), r.height, r.width),
+          ),
+        );
+        if (extra.length) kitchenUnits.push({ ...shared, id: `${rowUnitId(row)}:extra`, name: `${bankName} (more fronts)`, kind: "fronts", layout: "stack", fronts: extra, quantity: 1 });
         continue;
       }
       if (isDoorPartType(partType)) {
@@ -51528,42 +53636,124 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     );
   }
   if (isOrderFullscreen) {
-    // The order at a glance up top (a glass bubble for each kind of thing on it), then a glass card for each part of it —
-    // in the colour of its bubble: Hardware across the page (Drawers, Hinges and Other side by side on a computer), Boards
-    // and Misc beside each other under it (one under another on a phone / tablet). No boxes inside them — a heading over
-    // its lines, the lines just ruled off. Counts are glass bubbles; adding and removing, the round glass buttons (a
-    // line's X showing as it's hovered).
+    // The order at a glance up top (a tile for each kind of thing on it, all the same size — clicked, its part of the
+    // page), then a card for each part of it in the colour of its tile, two by two: Hardware (its Drawers, Hinges and
+    // Other side by side) and Misc, then Boards and Edge tape. Every table on them is laid out the same: a line each, its
+    // own faint band — its X on the left (where its lines can be taken off; Select's tick there, on every line, while it's
+    // on), then its own columns, then how many, last — so the quantities are always on the right, in the same place. Every
+    // line right-clicks (anywhere on it, its boxes too) for its own menu: its ID numbers to copy and switch, and the rest.
     const orderColumns = !isCompactProjectViewport;
+    // (A card scrolled to from its tile: clear of the bar over the page — and, on a computer, its Hardware Library band.)
+    const orderScrollMargin = orderColumns ? 56 + 49 + 16 : 72;
     const orderHwTint = (percent: number) => `color-mix(in srgb, ${orderHardwareColor} ${percent}%, transparent)`;
     const orderHwOnColor = isLightHex(orderHardwareColor) ? "#0F172A" : "#FFFFFF";
     // (The Hardware Library's pills.)
     const orderNeutralPillStyle: React.CSSProperties = { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: projectPalette.textSoft };
     const orderHwPillStyle: React.CSSProperties = { borderColor: orderHwTint(45), backgroundColor: orderHwTint(16), color: "var(--text-main)" };
-    const orderRuleColor = projectPalette.border;
     // A field sits on its card: a faint wash, no border — a little stronger as it's hovered, the brand's edge while it's in
     // use.
     const orderFieldClass =
       "h-8 rounded-[8px] border border-transparent bg-[color-mix(in_srgb,var(--text-main)_4%,transparent)] px-2.5 text-[12.5px] outline-none transition-[background-color,border-color] hover:bg-[color-mix(in_srgb,var(--text-main)_7%,transparent)] focus:border-[var(--brand)] focus:bg-[var(--panel-bg)] disabled:opacity-70";
     const orderColumnLabelClass = "text-[11px] font-medium uppercase tracking-[0.8px]";
-    const orderEmptyNote = (empty: { icon: ReactNode; title: string; hint?: string }) => (
-      <EmptyState compact icon={empty.icon} title={empty.title} hint={empty.hint} />
+    // Every table on the page is laid out the same: a line's X first, in the line on its left (only where its lines can be
+    // taken off — and Select's tick, on every line, while it's on), then its own columns (the last of them taking the room
+    // left), and how many — last, so the quantities are always on the right, the same width.
+    const orderGridOf = (lead: string, leadColumn = false) => `${leadColumn ? "24px " : ""}${lead} 52px`;
+    const orderGapClass = orderColumns ? "gap-2.5" : "gap-2";
+    // A line: its own band, a faint wash (a little stronger as it's hovered), so the lines read apart.
+    const orderRowClass = `group/orderline row-glow-anchor grid min-h-11 items-center ${orderGapClass} rounded-[10px] bg-[color-mix(in_srgb,var(--text-main)_3.5%,transparent)] px-3 py-1.5 text-[13px] transition-colors hover:bg-[color-mix(in_srgb,var(--text-main)_6%,transparent)]`;
+    const orderRowStyle = (lead: string, leadColumn = false): React.CSSProperties => ({
+      gridTemplateColumns: orderGridOf(lead, leadColumn),
+      color: "var(--text-main)",
+    });
+    // A table's headings, over its lines' columns (the X's or tick's, its own, then how many). Where its lines have an X,
+    // its first heading starts over it — at the very left of the line.
+    const orderTableHead = (lead: string, labels: ReactNode, qtyLabel = "Qty", leadColumn = false, firstLabel?: ReactNode) => (
+      <div
+        className={`grid items-center ${orderGapClass} px-3 pb-1.5 ${orderColumnLabelClass}`}
+        style={{ color: "var(--text-main)", gridTemplateColumns: orderGridOf(lead, leadColumn) }}
+      >
+        {leadColumn ? <span className="whitespace-nowrap">{firstLabel}</span> : null}
+        {labels}
+        <span className="text-center">{qtyLabel}</span>
+      </div>
     );
-    // A part of the order's heading, at the top of its card: its name (a dot in its colour, and what it's for, beside it),
-    // and on the right what can be done there.
-    const orderSectionHeading = (opts: { title: string; accent?: string; detail?: string; action?: React.ReactNode }) => (
-      <div className="flex min-h-9 items-center justify-between gap-3 pb-1">
+    // A line that can be taken off: its X (round, red) in its own column on the left.
+    const orderRowX = (rowId: string, onDelete: () => void) => <span className="flex justify-center">{orderDeleteButton(rowId, onDelete)}</span>;
+    // A line's X hovered: its red glow, over just the line.
+    const orderRowGlow = (rowId: string) => <div className="row-glow" data-active={hoveredOrderDeleteRowId === rowId} style={{ inset: 0 }} />;
+    // Nothing there: a note in a band the size of a line.
+    const orderEmptyRow = (title: string, hint?: string) => (
+      <div
+        className="flex min-h-11 flex-wrap items-center gap-x-1.5 rounded-[10px] bg-[color-mix(in_srgb,var(--text-main)_3.5%,transparent)] px-3 py-2 text-[12.5px]"
+        style={{ color: projectPalette.textMuted }}
+      >
+        <span className="font-medium" style={{ color: "var(--text-main)" }}>
+          {title}
+        </span>
+        {hint ? <span>· {hint}</span> : null}
+      </div>
+    );
+    // Nothing there yet, beside parts with an add box: the same dotted box, just saying so (not a button).
+    const orderEmptyBox = (title: string, color: string) => (
+      <div
+        className="flex min-h-11 w-full items-center justify-center rounded-[10px] border-2 border-dashed px-3 py-1.5 text-center text-[12.5px] font-medium"
+        style={{ borderColor: `color-mix(in srgb, ${color} 35%, transparent)`, color: "var(--text-main)" }}
+      >
+        {title}
+      </div>
+    );
+    // Adding a line: a dashed line under the others, the size of one — its + (round, the glass shine in its card's
+    // colour) and what it adds. (Read-only: none.)
+    const orderAddRow = (label: string, onAdd: (e: React.MouseEvent<HTMLButtonElement>) => void, color: string, onColor: string) => (
+      <button
+        type="button"
+        disabled={productionReadOnly}
+        onClick={onAdd}
+        title={label}
+        className="group/orderadd flex min-h-11 w-full items-center justify-center gap-2 rounded-[10px] border-2 border-dashed px-3 py-1.5 text-[12.5px] font-medium transition-colors hover:bg-[var(--order-add-hover)]"
+        style={{
+          borderColor: `color-mix(in srgb, ${color} 35%, transparent)`,
+          color: "var(--text-main)",
+          ["--order-add-hover" as string]: `color-mix(in srgb, ${color} 7%, transparent)`,
+        }}
+      >
+        <span
+          className="glass-shine inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition group-hover/orderadd:brightness-105"
+          style={glassShineStyle(color, { color: onColor })}
+        >
+          <Plus size={14} strokeWidth={2.6} />
+        </span>
+        {label}
+      </button>
+    );
+    // A part of the order's title bar, across the top of its card as Project Details' cards have theirs (as tall, shaded, a
+    // line under it, its name in capitals) — in its own colour, as the rest of its card is: its name (a dot in its colour,
+    // and what it's for, beside it), and on the right what can be done there.
+    // (Out to the card's edges — orderCardClass's sides — and rounded to fit just inside its border: the card isn't cut off
+    // at its edges, as what's in it can open past them.)
+    // (strongDetail: what it's for in black too — Hardware's brand, Boards' part count.)
+    const orderSectionHeading = (opts: { title: string; accent: string; detail?: string; strongDetail?: boolean; action?: React.ReactNode }) => (
+      <div
+        className="-mx-5 mb-2.5 flex min-h-[50px] items-center justify-between gap-3 rounded-t-[19px] border-b px-5 py-2"
+        style={{
+          borderBottomColor: `color-mix(in srgb, ${opts.accent} 26%, transparent)`,
+          backgroundColor: `color-mix(in srgb, ${opts.accent} 9%, transparent)`,
+        }}
+      >
         <div className="inline-flex min-w-0 items-center gap-2.5">
-          {opts.accent ? (
-            <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full"
-              style={{ backgroundColor: opts.accent, boxShadow: `0 0 0 3px color-mix(in srgb, ${opts.accent} 22%, transparent)` }}
-            />
-          ) : null}
-          <h2 className="shrink-0 text-[16px] font-medium" style={{ color: "var(--text-main)" }}>
+          <span
+            className="h-2.5 w-2.5 shrink-0 rounded-full"
+            style={{ backgroundColor: opts.accent, boxShadow: `0 0 0 3px color-mix(in srgb, ${opts.accent} 22%, transparent)` }}
+          />
+          <h2 className="shrink-0 text-[14px] font-medium uppercase tracking-[1px]" style={{ color: "var(--text-main)" }}>
             {opts.title}
           </h2>
           {opts.detail ? (
-            <span className="min-w-0 truncate text-[13px]" style={{ color: projectPalette.textMuted }}>
+            <span
+              className={`min-w-0 truncate text-[13px] ${opts.strongDetail ? "font-medium" : ""}`}
+              style={{ color: opts.strongDetail ? "var(--text-main)" : projectPalette.textMuted }}
+            >
               {opts.detail}
             </span>
           ) : null}
@@ -51572,7 +53762,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       </div>
     );
     // A part of the order's card: the glass shine's light version, in the colour of its bubble up top.
-    const orderCardClass = "glass-shine glass-shine-soft min-w-0 rounded-[20px] border px-5 pb-4 pt-3.5";
+    const orderCardClass = "glass-shine glass-shine-soft min-w-0 rounded-[20px] border px-5 pb-4";
     // How many, in a glass bubble of its colour (none: a plain one).
     const orderCountBubble = (count: number | string, color: string, onColor = "#FFFFFF") => {
       const none = !Number(count);
@@ -51585,6 +53775,28 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         </span>
       );
     };
+    // A quantity that's set by hand (Hinges', Other's, Misc's): the same glass bubble as the counted ones (orderCountBubble),
+    // in its card's colour — grey while there's none. Clicked, it opens a little wider with a − and a + each side of it, as
+    // the Cabinet Drawing's do — saved as it's left, only if it's changed (QtyStepBubble).
+    const orderQtyBubble = (opts: {
+      value: string;
+      color: string;
+      onColor: string;
+      label: string;
+      onChange: (value: string) => void;
+      onCommit: (value: string) => void;
+    }) => (
+      <QtyStepBubble
+        value={opts.value}
+        color={opts.color}
+        onColor={opts.onColor}
+        mutedColor={projectPalette.textMuted}
+        label={opts.label}
+        disabled={productionReadOnly}
+        onChange={opts.onChange}
+        onCommit={opts.onCommit}
+      />
+    );
     const orderDeleteButton = (rowId: string, onDelete: () => void) => (
       <button
         type="button"
@@ -51592,9 +53804,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         onClick={onDelete}
         onMouseEnter={() => setHoveredOrderDeleteRowId(rowId)}
         onMouseLeave={() => setHoveredOrderDeleteRowId((prev) => (prev === rowId ? "" : prev))}
-        // (Round, with the glass shine — red, as the cutlist rows' X. Showing as its line's hovered, or it's focused;
-        // always on a touch screen. Read-only: none.)
-        className="glass-shine inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-white opacity-0 transition-opacity hover:brightness-95 focus-visible:opacity-100 group-hover/orderline:opacity-100 disabled:invisible [@media(hover:none)]:opacity-100"
+        // (Round, with the glass shine — red, as the cutlist rows' X — always showing. Read-only: none.)
+        className="glass-shine inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-white hover:brightness-95 disabled:invisible"
         style={glassShineStyle("var(--danger)")}
         title="Remove"
         aria-label="Remove"
@@ -51603,154 +53814,412 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         <X size={12} strokeWidth={2.8} />
       </button>
     );
-    const orderAddButton = (label: string, onAdd: () => void, themed: boolean) => (
-      <button
-        type="button"
-        disabled={productionReadOnly}
-        onClick={onAdd}
-        // (Round, with the glass shine — in the hardware's colour, or Misc's the app's green.)
-        className="glass-shine inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border hover:brightness-95 disabled:opacity-55"
-        style={glassShineStyle(themed ? orderHardwareColor : "#16A34A", { color: themed ? orderHwOnColor : "#FFFFFF" })}
-        title={label}
-        aria-label={label}
-      >
-        {/* (An even size, so it sits dead centre — as the X.) */}
-        <Plus size={16} strokeWidth={2.6} />
-      </button>
-    );
-    // One of Hardware's three parts (Drawers / Hinges / Other): its name over its lines. Where the Hardware Library's
-    // items of its kind go — lit while one's dragged (more, over Hardware).
+    // One of Hardware's three parts (Drawers / Hinges / Other), side by side (one under another where the card's narrow):
+    // its name, then its table. Where the Hardware Library's items of its kind go — lit while one's dragged (more, over
+    // Hardware).
     const orderHardwarePart = (opts: {
+      id: string;
       title: string;
       detail?: string;
-      addLabel?: string;
-      onAdd?: () => void;
       dropKind?: OrderLineKind;
-      // Not the first: a faint line between it and the one before (beside it on a computer, above it otherwise).
       first?: boolean;
       children: React.ReactNode;
     }) => {
       const lit = Boolean(opts.dropKind && orderLibraryDrag?.kind === opts.dropKind);
+      // Its divider (between it and the one before), in the hardware's colour — gone while either side of it is lit (Other's
+      // is Hinges' other side).
+      const dividerStyle: React.CSSProperties = {
+        backgroundColor: orderHwTint(45),
+        opacity: lit || (opts.dropKind === "other" && orderLibraryDrag?.kind === "hinges") ? 0 : 1,
+      };
       return (
         <div
+          id={opts.id}
           className="relative min-w-0 rounded-[14px] px-3 pb-2 transition-[background-color,box-shadow] duration-150"
-          style={
-            lit
+          style={{
+            scrollMarginTop: orderScrollMargin,
+            ...(lit
               ? {
                   backgroundColor: orderHwTint(isOrderLibraryDropOver ? 18 : 8),
                   boxShadow: `inset 0 0 0 2px ${isOrderLibraryDropOver ? orderHardwareColor : orderHwTint(55)}`,
                 }
-              : undefined
-          }
+              : {}),
+          }}
         >
-          {/* (Its line: a straight one of its own — not its edge, which its rounded corners would curve.) */}
+          {/* (Not the first: a line between it and the one before — beside it, side by side; above it, one under
+              another. A straight one of its own, not its edge, which its rounded corners would curve.) */}
           {opts.first ? null : (
-            <span
-              aria-hidden
-              className={`pointer-events-none absolute ${orderColumns ? "inset-y-0 left-0 w-px" : "inset-x-0 top-0 h-px"}`}
-              style={{ backgroundColor: orderRuleColor }}
-            />
+            <>
+              <span
+                aria-hidden
+                data-order-divider={opts.id}
+                className="pointer-events-none absolute inset-x-0 top-0 h-px transition-opacity duration-150 @min-[840px]:hidden"
+                style={dividerStyle}
+              />
+              <span
+                aria-hidden
+                data-order-divider={opts.id}
+                className="pointer-events-none absolute inset-y-0 left-0 hidden w-px transition-opacity duration-150 @min-[840px]:block"
+                style={dividerStyle}
+              />
+            </>
           )}
-          <div className="flex h-11 items-center justify-between gap-2">
-            <p className={`min-w-0 truncate ${orderColumnLabelClass}`} style={{ color: "var(--text-main)" }}>
-              {opts.title}
-              {opts.detail ? <span className="normal-case tracking-normal"> · {opts.detail}</span> : null}
-            </p>
-            {opts.onAdd && opts.addLabel ? orderAddButton(opts.addLabel, opts.onAdd, true) : null}
-          </div>
+          <p className="flex h-10 min-w-0 items-center truncate text-[13.5px] font-semibold" style={{ color: "var(--text-main)" }}>
+            {opts.title}
+            {/* (What's under it — Drawers' drawer type — in black too.) */}
+            {opts.detail ? (
+              <span className="ml-1.5 truncate font-medium" style={{ color: "var(--text-main)" }}>
+                · {opts.detail}
+              </span>
+            ) : null}
+          </p>
           {opts.children}
         </div>
       );
     };
-    // Hinges / Other lines: a pick from this project's hardware brand, and a quantity — each ruled off from the last.
-    const orderLineGrid = "minmax(0,1fr) 60px 24px";
-    const orderLineList = (kind: OrderLineKind, rows: OrderHingeRow[], options: string[], itemLabel: string, empty: { icon: ReactNode; title: string; hint?: string }) =>
-      rows.length === 0 ? (
-        options.length ? (
-          // Nothing on it yet: a dashed box, its + (round, the glass shine in the hardware's colour) in the middle — as
-          // Misc's. (Its hardware has none set up: the note saying where to add them, instead.)
+    // Every line on the page, in its order (Drawers, Hinges, Other, Misc, Boards, Edge tape): its key, its name (and what
+    // it is, for its menu), how many, the line as text (its menu's Copy line, and Select's Copy), its ID numbers
+    // (Hardware's), and how it's taken off (where it can be).
+    type OrderLineEntry = {
+      key: string;
+      title: string;
+      subtitle: string;
+      name: string;
+      notes?: string;
+      qty: number;
+      text: string;
+      codes?: { lineKey: string; raw: string };
+      remove?: { id: string; run: () => void };
+    };
+    // A line as text: "4 × Back clip — ZB7.0001L, ZB7.0001R".
+    const orderLineText = (qty: number | string, name: string, extra?: string) => `${qty} × ${name}${extra ? ` — ${extra}` : ""}`;
+    const orderCodesText = (codes?: { lineKey: string; raw: string }) =>
+      codes
+        ? orderLineCodes(codes.lineKey, codes.raw)
+            .filter((item) => item.on)
+            .map((item) => item.code)
+            .join(", ")
+        : "";
+    const orderLineEntries: OrderLineEntry[] = [
+      ...orderDrawerGroupedRows.map((group): OrderLineEntry => {
+        const name = `${group.drawerType} ${group.backHeight} ${group.hardwareLength}${group.weight ? ` ${group.weight}kg` : ""}${group.pushToOpen ? " push to open" : ""}`;
+        const codes = { lineKey: `drawer:${group.key}`, raw: orderDrawerItemNumber(group) };
+        return {
+          key: `drawer:${group.key}`,
+          title: name,
+          subtitle: `Drawers · ${group.total}`,
+          name,
+          qty: group.total,
+          text: orderLineText(group.total, name, orderCodesText(codes)),
+          codes,
+        };
+      }),
+      ...([["hinges", orderHingeRows], ["other", orderOtherRows]] as const).flatMap(([kind, rows]) =>
+        rows.map((line): OrderLineEntry => {
+          const codeKind = kind === "hinges" ? "hinge" : "other";
+          const name = line.name.trim();
+          const qty = Number(line.qty) || 0;
+          const codes = name ? { lineKey: `${codeKind}:${line.id}`, raw: hardwareItemNumber(orderSelectedHardwareRow, codeKind, line.name) } : undefined;
+          return {
+            key: `${kind}:${line.id}`,
+            title: name || (kind === "hinges" ? "A hinge" : "An item"),
+            subtitle: `${kind === "hinges" ? "Hinges" : "Other"} · ${qty}`,
+            name,
+            qty,
+            text: orderLineText(qty, name || "-", orderCodesText(codes)),
+            codes,
+            remove: { id: line.id, run: () => onDeleteOrderLineRow(kind, line.id) },
+          };
+        }),
+      ),
+      ...orderMiscLines.map((line): OrderLineEntry => {
+        const name = line.name.trim();
+        const notes = line.notes.trim();
+        const qty = Number(line.qty) || 0;
+        return {
+          key: `misc:${line.key}`,
+          title: name || "A misc item",
+          subtitle: `Misc · ${qty}`,
+          name,
+          notes,
+          qty,
+          text: orderLineText(qty, name || "-", notes),
+          remove: { id: line.key, run: () => void onDeleteOrderMiscRow(line.key) },
+        };
+      }),
+      ...orderBoardSummary.map((row): OrderLineEntry => {
+        const details = [row.boardSize, row.thickness, row.finish].filter((part) => part && part !== "-").join(" ");
+        const sheets = `${row.sheetsRequired} ${row.sheetsRequired === 1 ? "sheet" : "sheets"}`;
+        return {
+          key: `board:${row.id}`,
+          title: row.boardLabel,
+          subtitle: [details, sheets].filter(Boolean).join(" · "),
+          name: row.boardLabel,
+          qty: row.sheetsRequired,
+          text: orderLineText(row.sheetsRequired, [row.boardLabel, details].filter(Boolean).join(" "), row.edgeTape ? `${row.edgeTape} m edge tape` : ""),
+        };
+      }),
+      ...edgeTapeOrderTotals.map(
+        (line): OrderLineEntry => ({
+          key: `tape:${line.tapeId}`,
+          title: line.label,
+          subtitle: `Edge tape · ${line.total || "-"} m`,
+          name: line.label,
+          qty: 0,
+          text: `${line.label} — ${line.total || "-"} m`,
+        }),
+      ),
+      ...manualEdgeTapes
+        .filter((entry) => entry.colour || manualEdgeTapeMetres(entry.metres))
+        .map((entry): OrderLineEntry => {
+          const metres = manualEdgeTapeMetres(entry.metres) || "-";
+          return {
+            key: `mtape:${entry.id}`,
+            title: entry.colour || "Edge tape",
+            subtitle: `Edge tape · ${metres} m`,
+            name: entry.colour,
+            qty: 0,
+            text: `${entry.colour || "Edge tape"} — ${metres} m`,
+          };
+        }),
+    ];
+    const orderLineEntryByKey = new Map(orderLineEntries.map((entry) => [entry.key, entry]));
+    // Select: the lines ticked (still on the page), one ticked on or off, and Select itself on or off (off: none ticked).
+    const pickedOrderLineKeys = selectedOrderLineKeys.filter((key) => orderLineEntryByKey.has(key));
+    const pickedOrderLines = orderLineEntries.filter((entry) => pickedOrderLineKeys.includes(entry.key));
+    const toggleOrderLineSelected = (key: string) =>
+      setSelectedOrderLineKeys((prev) => (prev.includes(key) ? prev.filter((picked) => picked !== key) : [...prev, key]));
+    const toggleOrderSelectMode = () => {
+      setIsOrderSelectMode((on) => !on);
+      setSelectedOrderLineKeys([]);
+      setOrderBulkDeleteArmedFor("");
+    };
+    // Copied: a tick and what was, a moment, at the bottom (over the page's bar) — a light tap on a phone.
+    const orderCopy = async (text: string, note: string) => {
+      if (!text.trim() || !(await copyToClipboard(text))) return;
+      haptic("tap");
+      setOrderCopiedNote(note);
+      window.clearTimeout(orderCopiedTimerRef.current);
+      orderCopiedTimerRef.current = window.setTimeout(() => setOrderCopiedNote(""), 1800);
+    };
+    // These lines for the cart, as Copy for cart has them: their ID numbers switched on, a line each in the brand's Copy
+    // format — one ID number twice, its quantities added together; none of it, or no ID number, not on it.
+    const orderCartTextOf = (entries: OrderLineEntry[]) => {
+      const items = new Map<string, { id: string; quantity: number; name: string }>();
+      for (const entry of entries) {
+        if (!entry.codes || entry.qty <= 0) continue;
+        for (const item of orderLineCodes(entry.codes.lineKey, entry.codes.raw)) {
+          if (!item.on) continue;
+          const existing = items.get(item.code);
+          if (existing) existing.quantity += entry.qty;
+          else items.set(item.code, { id: item.code, quantity: entry.qty, name: item.name ? `${entry.name} (${item.name})` : entry.name });
+        }
+      }
+      return { text: Array.from(items.values(), (item) => formatCartCopyLine(orderCartFormat, item)).join("\n"), count: items.size };
+    };
+    const orderLinesWord = (count: number) => `${count} ${count === 1 ? "line" : "lines"}`;
+    // A line right-clicked — anywhere on it, its boxes and drop-downs too: its menu, where it was clicked.
+    const openOrderRowMenu = (e: React.MouseEvent, key: string) => {
+      e.preventDefault();
+      setOrderAddMenu(null);
+      setOrderRowMenu({ x: e.clientX, y: e.clientY, key });
+    };
+    // A line's menu: its ID numbers — copied (all those switched on, or just one), and each switched on or off for the
+    // order where it has more than one (a left and a right clip) — it for the cart; its name, notes or the whole line
+    // copied; Select, with it ticked; and Remove (where it can be taken off).
+    const orderRowMenuItems = (entry: OrderLineEntry): PieceMenuItem[] => {
+      const items: PieceMenuItem[] = [];
+      const lineKey = entry.codes?.lineKey ?? "";
+      const codes = entry.codes ? orderLineCodes(lineKey, entry.codes.raw) : [];
+      const on = codes.filter((item) => item.on);
+      if (codes.length === 1) {
+        items.push({ key: "copy_code", icon: <Copy size={14} />, label: `Copy ID number ${codes[0].code}`, run: () => void orderCopy(codes[0].code, "ID number copied") });
+      } else if (codes.length > 1) {
+        items.push({
+          key: "copy_codes",
+          icon: <Copy size={14} />,
+          label: on.length === codes.length ? "Copy its ID numbers" : `Copy its ID numbers (${on.length} of ${codes.length})`,
+          disabled: !on.length,
+          run: () => void orderCopy(on.map((item) => item.code).join("\n"), `${on.length} ID numbers copied`),
+        });
+        items.push({
+          key: "copy_one",
+          icon: <Copy size={14} />,
+          label: "Copy one ID number",
+          submenu: {
+            title: "ID numbers",
+            choices: codes.map((item, index) => ({ key: `copy_${index}`, label: itemCodeLabel(item), run: () => void orderCopy(item.code, "ID number copied") })),
+          },
+        });
+        items.push({
+          key: "codes_on",
+          icon: <ListChecks size={14} />,
+          label: "ID numbers on the order",
+          submenu: {
+            title: "Ticked: on the order",
+            choices: codes.map((item, index) => ({
+              key: `on_${index}`,
+              label: itemCodeLabel(item),
+              checked: item.on,
+              disabled: productionReadOnly,
+              run: () => void toggleOrderCode(lineKey, item.code),
+            })),
+          },
+        });
+      }
+      if (codes.length) {
+        const cart = orderCartTextOf([entry]);
+        items.push({
+          key: "copy_cart",
+          icon: <ShoppingCart size={14} />,
+          label: "Copy for cart",
+          disabled: !cart.count,
+          run: () => void orderCopy(cart.text, `Copied for cart · ${orderLinesWord(cart.count)}`),
+        });
+        items.push("divider");
+      }
+      if (entry.name) items.push({ key: "copy_name", icon: <Copy size={14} />, label: "Copy name", run: () => void orderCopy(entry.name, "Name copied") });
+      if (entry.notes) items.push({ key: "copy_notes", icon: <Copy size={14} />, label: "Copy notes", run: () => void orderCopy(entry.notes ?? "", "Notes copied") });
+      items.push({ key: "copy_line", icon: <ClipboardList size={14} />, label: "Copy line", run: () => void orderCopy(entry.text, "Line copied") });
+      items.push("divider");
+      const picked = isOrderSelectMode && pickedOrderLineKeys.includes(entry.key);
+      items.push({
+        key: "select",
+        icon: <ListChecks size={14} />,
+        label: picked ? "Untick" : "Select",
+        run: () => {
+          if (isOrderSelectMode) {
+            toggleOrderLineSelected(entry.key);
+            return;
+          }
+          setIsOrderSelectMode(true);
+          setSelectedOrderLineKeys([entry.key]);
+          setOrderBulkDeleteArmedFor("");
+        },
+      });
+      if (entry.remove && !productionReadOnly) {
+        items.push({ key: "remove", icon: <Trash2 size={14} />, label: "Remove", danger: true, run: entry.remove.run });
+      }
+      return items;
+    };
+    // Select's tick on a line (in place of its X): round glass — the brand blue, ticked, once picked (as the cutlist's).
+    const orderRowTick = (key: string) => {
+      const picked = pickedOrderLineKeys.includes(key);
+      return (
+        <span className="flex justify-center">
           <button
             type="button"
-            disabled={productionReadOnly}
-            onClick={() => onAddOrderLineRow(kind)}
-            title={`Add ${itemLabel.toLowerCase()}`}
-            aria-label={`Add ${itemLabel.toLowerCase()}`}
-            className="group/hwadd mt-1.5 flex min-h-[96px] w-full flex-col items-center justify-center gap-2 rounded-[14px] border-2 border-dashed px-3 py-3 transition-colors hover:bg-[var(--order-add-hover)] disabled:cursor-default disabled:hover:bg-transparent"
-            style={{ borderColor: orderHwTint(35), ["--order-add-hover" as string]: orderHwTint(6) }}
+            role="checkbox"
+            aria-checked={picked}
+            aria-label={`Select ${orderLineEntryByKey.get(key)?.title ?? "line"}`}
+            onClick={() => toggleOrderLineSelected(key)}
+            className={`glass-shine glass-bubble-pop flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-white hover:brightness-95 ${
+              picked ? "" : "glass-shine-neutral"
+            }`}
+            style={picked ? glassShineStyle("var(--brand)") : undefined}
           >
-            <span
-              className="glass-shine inline-flex h-10 w-10 items-center justify-center rounded-full border transition group-hover/hwadd:brightness-105 group-disabled/hwadd:opacity-55"
-              style={glassShineStyle(orderHardwareColor, { color: orderHwOnColor })}
-            >
-              <Plus size={20} strokeWidth={2.6} />
-            </span>
-            {orderLibraryShown && !productionReadOnly ? (
-              <span className="text-[12px]" style={{ color: "var(--text-main)" }}>
-                or drag one in from the Hardware Library
-              </span>
-            ) : null}
+            {picked ? <Check size={13} strokeWidth={3} /> : null}
           </button>
-        ) : (
-          orderEmptyNote(empty)
-        )
-      ) : (
+        </span>
+      );
+    };
+    // A line's first column: Select's tick while it's on, otherwise its X (where it can be taken off).
+    const orderRowLead = (key: string) => {
+      if (isOrderSelectMode) return orderRowTick(key);
+      const remove = orderLineEntryByKey.get(key)?.remove;
+      return remove ? orderRowX(remove.id, remove.run) : null;
+    };
+    // A line's own band: right-clicked anywhere, its menu (and it lifts off the page, as every row does); while Select's
+    // on, clicked anywhere but a box or a button, ticked on or off — lit in the brand blue once it is.
+    const orderRowProps = (key: string, lead: string, leadColumn: boolean) => {
+      const picked = isOrderSelectMode && pickedOrderLineKeys.includes(key);
+      return {
+        "data-context-lift": "true",
+        onContextMenu: (e: React.MouseEvent) => openOrderRowMenu(e, key),
+        onClick: isOrderSelectMode
+          ? (e: React.MouseEvent) => {
+              if ((e.target as HTMLElement | null)?.closest("input, textarea, button, a, label")) return;
+              toggleOrderLineSelected(key);
+            }
+          : undefined,
+        className: `${orderRowClass}${isOrderSelectMode ? " cursor-pointer" : ""}`,
+        style: {
+          ...orderRowStyle(lead, leadColumn),
+          ...(picked
+            ? {
+                backgroundColor: "color-mix(in srgb, var(--brand) 12%, transparent)",
+                boxShadow: "inset 0 0 0 1.5px color-mix(in srgb, var(--brand) 45%, transparent)",
+              }
+            : {}),
+        },
+      };
+    };
+    // Hinges / Other: a line each — its X, a pick from this project's hardware brand, how many (its ID numbers: right-click
+    // the line) — and under them a line to add more: the brand's own, in a list to pick from (OrderAddItemMenu). None set
+    // up for the brand: a note saying where to.
+    const orderLineList = (
+      kind: OrderLineKind,
+      rows: OrderHingeRow[],
+      options: string[],
+      itemLabel: string,
+      addLabel: string,
+      empty: { none: string; unset: string },
+    ) => {
+      const lead = "minmax(0,1fr)";
+      return (
         <div>
-          {rows.map((line, lineIndex) => {
-            const lineOptions = line.name && !options.includes(line.name) ? [line.name, ...options] : options;
-            // (Its X hovered — its red glow on it, or on the line above: its line between them gone.)
-            const glowTouches = Boolean(hoveredOrderDeleteRowId) && (line.id === hoveredOrderDeleteRowId || rows[lineIndex - 1]?.id === hoveredOrderDeleteRowId);
-            // Its supplier's item number (Company Settings › Hardware), when its kind has any: a copy button beside it — to
-            // find it in their cart.
-            const kindNumbers = kind === "hinges" ? orderSelectedHardwareRow?.hingeItemNumbers : orderSelectedHardwareRow?.otherItemNumbers;
-            const hasItemNumbers = Boolean(kindNumbers && Object.keys(kindNumbers).length);
-            const itemNumber = hardwareItemNumber(orderSelectedHardwareRow, kind === "hinges" ? "hinge" : "other", line.name);
-            return (
-              <div
-                key={line.id}
-                className="group/orderline row-glow-anchor grid min-h-11 items-center gap-2 border-t py-1.5 transition-[border-color] duration-150 first:border-t-0"
-                style={{
-                  borderColor: glowTouches ? "transparent" : orderRuleColor,
-                  gridTemplateColumns: hasItemNumbers ? "minmax(0,1fr) 28px 60px 24px" : orderLineGrid,
-                }}
-              >
-                {/* (Just the line — not over those either side; its lines above and below hidden while it shows.) */}
-                <div className="row-glow" data-active={hoveredOrderDeleteRowId === line.id} style={{ top: 0, bottom: 0, left: -4, right: -4 }} />
-                <GlassSelectDropdown
-                  fullWidth
-                  disabled={productionReadOnly || !lineOptions.length}
-                  value={line.name}
-                  options={lineOptions}
-                  getLabel={(value) => value || `Select ${itemLabel.toLowerCase()}`}
-                  onChange={(next) => onOrderLineNameChange(kind, line.id, next)}
-                  className={`${orderFieldClass} font-medium`}
-                  style={{ color: line.name ? "var(--text-main)" : projectPalette.textMuted }}
-                />
-                {hasItemNumbers ? (
-                  <span className="flex justify-center">
-                    <CopyButton value={itemNumber} label={`ID number ${itemNumber}`} />
-                  </span>
-                ) : null}
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  disabled={productionReadOnly}
-                  value={line.qty}
-                  placeholder="0"
-                  aria-label={`${line.name || itemLabel} quantity`}
-                  onChange={(e) => onOrderLineQtyChange(kind, line.id, e.target.value.replace(/\D+/g, ""), false)}
-                  onBlur={(e) => onOrderLineQtyChange(kind, line.id, e.target.value.replace(/\D+/g, ""), true)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                  }}
-                  className={`${orderFieldClass} w-full text-center font-semibold`}
-                  style={{ color: "var(--text-main)" }}
-                />
-                {orderDeleteButton(line.id, () => onDeleteOrderLineRow(kind, line.id))}
-              </div>
-            );
-          })}
+          {rows.length ? orderTableHead(lead, <span />, "Qty", true, itemLabel) : null}
+          <div className="space-y-1">
+            {rows.map((line) => {
+              const lineOptions = line.name && !options.includes(line.name) ? [line.name, ...options] : options;
+              return (
+                <div key={line.id} {...orderRowProps(`${kind}:${line.id}`, lead, true)}>
+                  {orderRowGlow(line.id)}
+                  {orderRowLead(`${kind}:${line.id}`)}
+                  <GlassSelectDropdown
+                    fullWidth
+                    disabled={productionReadOnly || !lineOptions.length}
+                    value={line.name}
+                    options={lineOptions}
+                    getLabel={(value) => value || `Select ${itemLabel.toLowerCase()}`}
+                    // (Saved as it's picked — the list goes as it is, so that's leaving it — only if it's another one.)
+                    onChange={(next) => {
+                      if (next !== line.name) onOrderLineNameChange(kind, line.id, next);
+                    }}
+                    className={`${orderFieldClass} font-medium`}
+                    style={{ color: line.name ? "var(--text-main)" : projectPalette.textMuted }}
+                  />
+                  {orderQtyBubble({
+                    value: line.qty,
+                    color: orderHardwareColor,
+                    onColor: orderHwOnColor,
+                    label: `${line.name || itemLabel} quantity`,
+                    onChange: (value) => onOrderLineQtyChange(kind, line.id, value, false),
+                    onCommit: (value) => onOrderLineQtyChange(kind, line.id, value, true),
+                  })}
+                </div>
+              );
+            })}
+            {!options.length
+              ? orderEmptyRow(empty.unset, "Add them in Company Settings › Hardware.")
+              : productionReadOnly
+                ? rows.length
+                  ? null
+                  : orderEmptyRow(empty.none)
+                : orderAddRow(
+                    addLabel,
+                    (e) => {
+                      const at = e.currentTarget.getBoundingClientRect();
+                      setOrderRowMenu(null);
+                      setOrderAddMenu({ kind, left: at.left, width: at.width });
+                    },
+                    orderHardwareColor,
+                    orderHwOnColor,
+                  )}
+          </div>
         </div>
       );
+    };
     const orderHardwareLabel = orderHardwareName || "this hardware";
     // The hardware library (desktop): floats down the left over the page, under the bar — its search, then the hardware's
     // Hinges and Other, each a bubble that shuts from its heading (as Items' categories). An item: dragged onto the
@@ -51929,17 +54398,283 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       </section>
     );
     const orderDrawerType = String(productionForm.hardware.newDrawerType || "").trim();
-    // What's on the order, at a glance — a bubble for each (popping up in turn as the page opens).
+    // What's on the order, at a glance — a tile for each, in the order of the cards under them (popping up in turn as the
+    // page opens). Clicked: its card.
     const orderSummary = [
-      { key: "sheets", label: orderTotalSheetsRequired === 1 ? "Sheet" : "Sheets", count: orderTotalSheetsRequired, color: "var(--brand)", onColor: "#FFFFFF" },
-      { key: "drawers", label: orderDrawerQtyTotal === 1 ? "Drawer" : "Drawers", count: orderDrawerQtyTotal, color: orderHardwareColor, onColor: orderHwOnColor },
-      { key: "hinges", label: orderHingeQtyTotal === 1 ? "Hinge" : "Hinges", count: orderHingeQtyTotal, color: orderHardwareColor, onColor: orderHwOnColor },
-      { key: "other", label: "Other", count: orderOtherQtyTotal, color: orderHardwareColor, onColor: orderHwOnColor },
-      { key: "misc", label: "Misc", count: orderMiscQtyTotal, color: "#16A34A", onColor: "#FFFFFF" },
+      { key: "drawers", target: "order-drawers", label: orderDrawerQtyTotal === 1 ? "Drawer" : "Drawers", count: orderDrawerQtyTotal, color: orderHardwareColor, onColor: orderHwOnColor },
+      { key: "hinges", target: "order-hinges", label: orderHingeQtyTotal === 1 ? "Hinge" : "Hinges", count: orderHingeQtyTotal, color: orderHardwareColor, onColor: orderHwOnColor },
+      { key: "other", target: "order-other", label: "Other", count: orderOtherQtyTotal, color: orderHardwareColor, onColor: orderHwOnColor },
+      { key: "misc", target: "order-misc", label: "Misc", count: orderMiscQtyTotal, color: "#16A34A", onColor: "#FFFFFF" },
+      { key: "sheets", target: "order-boards", label: orderTotalSheetsRequired === 1 ? "Sheet" : "Sheets", count: orderTotalSheetsRequired, color: "var(--brand)", onColor: "#FFFFFF" },
     ];
-    const orderBoardGrid = "minmax(0,1.5fr) minmax(0,1fr) minmax(0,0.75fr) minmax(0,0.9fr) 64px 92px";
-    const orderEdgeTapeText = (edgeTape: string) => (edgeTape ? `${edgeTape} m` : "-");
-    const orderMiscGrid = "minmax(0,1fr) 56px 24px";
+    // Boards: its name, size, thickness, finish and edge tape (on a phone, its name over the rest) — its sheets in the
+    // Qty column.
+    // (Its name's column no wider than it needs to be: its size, beside it, centred.)
+    const orderBoardLead = orderColumns ? "minmax(0,1fr) minmax(0,1fr) minmax(0,0.85fr) minmax(0,0.9fr) minmax(0,0.8fr)" : "minmax(0,1fr)";
+    // Copy all: every line on the order as one list, under its part's name — Drawers, Hinges, Other, Misc, Boards, Edge
+    // tape.
+    const orderPartNameOf: Record<string, string> = { drawer: "Drawers", hinges: "Hinges", other: "Other", misc: "Misc", board: "Boards", tape: "Edge tape", mtape: "Edge tape" };
+    const orderAllText = orderLineEntries
+      .reduce<Array<{ part: string; lines: string[] }>>((out, entry) => {
+        const part = orderPartNameOf[entry.key.slice(0, entry.key.indexOf(":"))] ?? "";
+        const last = out[out.length - 1];
+        if (last && last.part === part) last.lines.push(entry.text);
+        else out.push({ part, lines: [entry.text] });
+        return out;
+      }, [])
+      .map((group) => [group.part, ...group.lines].join("\n"))
+      .join("\n\n");
+    const orderCartTitle = orderCartItems.size
+      ? `Copy the hinges, drawers and other items (${orderLinesWord(orderCartItems.size)}, as ${orderCartFormat}) to paste into ${orderHardwareName || "the supplier"}'s quick order${
+          orderCartMissing.length ? ` — not on it, no ID number: ${orderCartMissing.join(", ")}` : ""
+        }`
+      : "Nothing on the order has an ID number yet — add them in Company Settings › Hardware";
+    // A line's menu (right-clicked — orderRowMenuItems).
+    const orderRowMenuEntry = orderRowMenu ? orderLineEntryByKey.get(orderRowMenu.key) : undefined;
+    const orderRowMenuPortal =
+      orderRowMenu && orderRowMenuEntry ? (
+        <PieceContextMenu
+          x={orderRowMenu.x}
+          y={orderRowMenu.y}
+          title={orderRowMenuEntry.title}
+          subtitle={orderRowMenuEntry.subtitle}
+          items={orderRowMenuItems(orderRowMenuEntry)}
+          blackText
+          onClose={() => setOrderRowMenu(null)}
+        />
+      ) : null;
+    // Add hinge / Add other item's list: the brand's items of its kind, how many of each are on the order already beside
+    // it — picked, onto the order as the Hardware Library's are (onAddOrderLibraryItem). From just under the bar over the
+    // page (its Hardware Library band's line, on a computer).
+    const orderAddMenuPortal = (() => {
+      if (!orderAddMenu) return null;
+      const kind = orderAddMenu.kind;
+      const rows = kind === "hinges" ? orderHingeRows : orderOtherRows;
+      const options = kind === "hinges" ? orderHingeOptions : orderOtherOptions;
+      return (
+        <OrderAddItemMenu
+          anchor={orderAddMenu}
+          topLimit={orderLibraryShown ? 56 + 49 + 1 : 56}
+          title={kind === "hinges" ? "Add hinge" : "Add other item"}
+          options={options.map((name) => ({
+            name,
+            onOrder: rows.filter((row) => row.name === name).reduce((sum, row) => sum + (Number(row.qty) || 0), 0),
+          }))}
+          emptyText={kind === "hinges" ? `No hinges set up for ${orderHardwareLabel} yet` : `No other items set up for ${orderHardwareLabel} yet`}
+          pillStyle={orderHwPillStyle}
+          onAdd={(name, qty) => onAddOrderLibraryItem(kind, name, qty)}
+          onClose={() => setOrderAddMenu(null)}
+        />
+      );
+    })();
+    // The page's bar, always at the bottom: Select, Copy all and Copy for cart (the brand's ID numbers, as its supplier
+    // takes them) — and with Select on, Done, how many are ticked (once any are), Copy for cart (just theirs), Delete — then Confirm — for those
+    // that can be taken off (Hinges', Other's and Misc's), Select all and Deselect all. Its buttons pop in and out as
+    // it changes, the bar moving to its new width with them (BarMorphSlot). In from the left while the Hardware
+    // Library's out.
+    const orderBarLeft = orderLibraryShown && isOrderLibraryOpen && !isOrderLibraryClosing ? 360 : 0;
+    const orderBarStyle: React.CSSProperties = {
+      borderColor: "var(--glass-border)",
+      backgroundColor: "var(--glass-modal-bg)",
+      backdropFilter: "blur(16px) saturate(200%)",
+      WebkitBackdropFilter: "blur(16px) saturate(200%)",
+      boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 16px 40px rgba(15, 23, 42, 0.2)",
+      color: "var(--text-main)",
+    };
+    const removablePickedOrderLines = pickedOrderLines.filter((entry) => entry.remove);
+    const orderBulkDeleteKey = removablePickedOrderLines.map((entry) => entry.key).join(",");
+    // Delete: tapped once, it asks (Confirm, green); then the ticked lines that can be taken off go, together.
+    const deletePickedOrderLines = async () => {
+      if (productionReadOnly || !orderBulkDeleteKey) return;
+      if (orderBulkDeleteArmedFor !== orderBulkDeleteKey) {
+        setOrderBulkDeleteArmedFor(orderBulkDeleteKey);
+        return;
+      }
+      setOrderBulkDeleteArmedFor("");
+      const idsOf = (prefix: string) => removablePickedOrderLines.filter((entry) => entry.key.startsWith(prefix)).map((entry) => entry.remove?.id ?? "");
+      const hingeIds = idsOf("hinges:");
+      const otherIds = idsOf("other:");
+      const miscKeys = idsOf("misc:");
+      setSelectedOrderLineKeys((prev) => prev.filter((key) => !removablePickedOrderLines.some((entry) => entry.key === key)));
+      // (Taken off every list first, then each saved — each save carries the others' latest too, so one saved before
+      // another's taken them off would put them back.)
+      if (hingeIds.length) updateOrderLineRows("hinges", (rows) => rows.filter((row) => !hingeIds.includes(row.id)), false);
+      if (otherIds.length) updateOrderLineRows("other", (rows) => rows.filter((row) => !otherIds.includes(row.id)), false);
+      if (miscKeys.length) {
+        const categoryKey = orderSelectedHardwareCategoryKey;
+        const prev = orderMiscDraftByCategoryRef.current;
+        const categoryRows = { ...(prev[categoryKey] ?? {}) };
+        for (const key of miscKeys) categoryRows[key] = { ...(categoryRows[key] ?? { name: "", notes: "", qty: "", deleted: false }), deleted: true };
+        const next = { ...prev, [categoryKey]: categoryRows };
+        orderMiscDraftByCategoryRef.current = next;
+        setOrderMiscDraftByCategory(next);
+      }
+      if (hingeIds.length) await persistOrderHingeDraft(orderHingeRowsByCategoryRef.current);
+      if (otherIds.length) await persistOrderOtherDraft(orderOtherRowsByCategoryRef.current);
+      if (miscKeys.length) await persistOrderMiscDraft(orderMiscDraftByCategoryRef.current);
+    };
+    const orderBar = (() => {
+      const count = pickedOrderLines.length;
+      const cart = orderCartTextOf(pickedOrderLines);
+      const armed = Boolean(orderBulkDeleteKey) && orderBulkDeleteArmedFor === orderBulkDeleteKey;
+      const buttonClass =
+        "glass-shine inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border text-[12px] font-semibold transition hover:brightness-105 disabled:opacity-45 disabled:hover:brightness-100 " +
+        (isCompactProjectViewport ? "px-3" : "px-3.5");
+      const neutralClass = `${buttonClass} glass-shine-neutral text-[var(--text-main)]`;
+      // (Half the gap between two on each side of it, so the gap goes with it.)
+      const slot = (visible: boolean, content: ReactNode) => (
+        <BarMorphSlot visible={visible}>
+          <div className={`flex py-1 ${isCompactProjectViewport ? "px-0.5" : "px-1"}`}>{content}</div>
+        </BarMorphSlot>
+      );
+      return (
+        <div
+          data-bottom-bar=""
+          className="pointer-events-none fixed right-0 z-[96] flex justify-center px-4"
+          style={{ left: orderBarLeft, bottom: 24, transition: orderBarLeft ? "left 180ms ease" : "left 200ms ease 280ms" }}
+        >
+          <div
+            role="toolbar"
+            aria-label={isOrderSelectMode ? "The ticked lines" : "Hardware tools"}
+            className={`glass-bar-pop pointer-events-auto flex items-center justify-center rounded-[25px] border px-1.5 py-1 ${
+              // (On a phone, one width whatever's in it: just its second row opens and shuts.)
+              isCompactProjectViewport ? `flex-col ${orderHasCartNumbers ? "min-w-[320px]" : ""}` : ""
+            }`}
+            style={orderBarStyle}
+          >
+            <div className="flex h-10 items-center justify-center">
+              {slot(
+                isOrderSelectMode,
+                <button type="button" onClick={toggleOrderSelectMode} className={`${buttonClass} text-white`} style={glassShineStyle("var(--brand)")}>
+                  Done
+                </button>,
+              )}
+              {slot(
+                isOrderSelectMode && count > 0,
+                <span className="flex h-8 items-center whitespace-nowrap px-2 text-[12.5px] font-semibold">{`${count} selected`}</span>,
+              )}
+              {slot(
+                !isOrderSelectMode,
+                <button type="button" onClick={toggleOrderSelectMode} title="Tick lines to copy or take off several at once" className={neutralClass}>
+                  <ListChecks size={14} />
+                  Select
+                </button>,
+              )}
+              {slot(
+                !isOrderSelectMode,
+                <button
+                  type="button"
+                  disabled={!orderLineEntries.length}
+                  onClick={() => void orderCopy(orderAllText, `Copied the order · ${orderLinesWord(orderLineEntries.length)}`)}
+                  title="Copy everything on the order as one list — a line each, under its part's name"
+                  className={neutralClass}
+                >
+                  <ClipboardList size={14} />
+                  Copy all
+                </button>,
+              )}
+              {slot(
+                orderHasCartNumbers,
+                <button
+                  type="button"
+                  disabled={isOrderSelectMode ? !cart.count : !orderCartItems.size}
+                  onClick={() =>
+                    void (isOrderSelectMode
+                      ? orderCopy(cart.text, `Copied for cart · ${orderLinesWord(cart.count)}`)
+                      : orderCopy(
+                          orderCartText,
+                          `Copied for cart · ${orderLinesWord(orderCartItems.size)}${orderCartMissing.length ? ` · ${orderCartMissing.length} without an ID no.` : ""}`,
+                        ))
+                  }
+                  title={
+                    !isOrderSelectMode
+                      ? orderCartTitle
+                      : cart.count
+                        ? `Copy the ticked hardware's ID numbers (${orderLinesWord(cart.count)}, as ${orderCartFormat}) to paste into ${orderHardwareName || "the supplier"}'s quick order`
+                        : "None of the ticked lines has an ID number on the order"
+                  }
+                  className={buttonClass}
+                  style={glassShineStyle(orderHardwareColor, { color: orderHwOnColor })}
+                >
+                  <ShoppingCart size={14} />
+                  Copy for cart
+                </button>,
+              )}
+            </div>
+            {/* (On a phone, a row of their own under the others — opening as they come.) */}
+            <div className="bar-morph-row flex items-center justify-center" style={{ height: isCompactProjectViewport && !isOrderSelectMode ? 0 : 40 }}>
+              {slot(
+                isOrderSelectMode && !productionReadOnly && !armed,
+                <button
+                  type="button"
+                  disabled={!orderBulkDeleteKey}
+                  onClick={() => void deletePickedOrderLines()}
+                  title={orderBulkDeleteKey ? "Take the ticked lines off the order" : "Only Hinges, Other and Misc lines can be taken off"}
+                  className={`${buttonClass} text-white`}
+                  style={glassShineStyle("var(--danger)")}
+                >
+                  <Trash2 size={13} />
+                  Delete
+                </button>,
+              )}
+              {slot(
+                isOrderSelectMode && !productionReadOnly && armed,
+                <button
+                  type="button"
+                  onClick={() => void deletePickedOrderLines()}
+                  title="Take the ticked lines off the order"
+                  className={`${buttonClass} text-white`}
+                  style={glassShineStyle("#16A34A")}
+                >
+                  <Trash2 size={13} />
+                  {`Confirm (${removablePickedOrderLines.length})`}
+                </button>,
+              )}
+              {slot(
+                isOrderSelectMode,
+                <button
+                  type="button"
+                  disabled={count === orderLineEntries.length}
+                  onClick={() => setSelectedOrderLineKeys(orderLineEntries.map((entry) => entry.key))}
+                  className={neutralClass}
+                >
+                  Select all
+                </button>,
+              )}
+              {slot(
+                isOrderSelectMode,
+                <button
+                  type="button"
+                  disabled={!count}
+                  onClick={() => setSelectedOrderLineKeys([])}
+                  className={`${buttonClass} text-white`}
+                  style={glassShineStyle("#16A34A")}
+                >
+                  Deselect all
+                </button>,
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    })();
+    // What was just copied: a tick and a word, a moment, at the bottom (over the page's bar — two rows of it, on a phone
+    // with Select on).
+    const orderCopiedToast = orderCopiedNote ? (
+      <div
+        className="pointer-events-none fixed right-0 z-[97] flex justify-center px-4"
+        style={{ left: orderBarLeft, bottom: isCompactProjectViewport && isOrderSelectMode ? 124 : 84 }}
+      >
+        <span
+          key={orderCopiedNote}
+          className="glass-bar-pop inline-flex items-center gap-1.5 rounded-full border px-3.5 py-2 text-[12.5px] font-medium"
+          style={orderBarStyle}
+        >
+          <Check size={14} strokeWidth={2.8} style={{ color: "#16A34A" }} />
+          {orderCopiedNote}
+        </span>
+      </div>
+    ) : null;
     return (
       <ProtectedRoute>
         {renderSaveStatusPill()}
@@ -51974,7 +54709,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           >
             <div className="inline-flex min-w-0 items-center gap-2 text-[14px] font-medium uppercase tracking-[1px]" style={{ color: "var(--text-main)" }}>
               <ShoppingCart size={14} className="shrink-0" />
-              <span>Order</span>
+              <span>Hardware</span>
               <span style={{ color: "var(--text-muted)" }}>|</span>
               <span className="truncate" style={{ color: "var(--text-main)" }}>{project?.name || "Project"}</span>
             </div>
@@ -52012,7 +54747,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             </>
           ) : null}
           <div
-            className="min-h-0 flex-1 overflow-auto px-4 pb-16 md:px-8"
+            // (Room under the last card for the bar at the bottom — two rows of it, on a phone with Select on.)
+            className="min-h-0 flex-1 overflow-auto px-4 pb-32 md:px-8 md:pb-24"
             style={{
               paddingTop: orderLibraryShown ? 56 + 49 + 28 : 80,
               // (Moved in from the left while the library's out — as Items' room columns are.)
@@ -52024,15 +54760,19 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 : undefined,
             }}
           >
-            <div className="mx-auto w-full max-w-[1320px] space-y-5">
-              {/* (Each as wide as it needs — wrapping onto another line on a narrow screen.) */}
-              <div className={`flex flex-wrap ${orderColumns ? "gap-3" : "gap-2"}`}>
+            <div className="mx-auto w-full max-w-[1560px] space-y-5">
+              {/* The order at a glance: a tile each, all the same size, in the order of the cards under them (as many to a
+                  row as fit). Clicked: its card. */}
+              <div className="grid gap-2 sm:gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))" }}>
                 {orderSummary.map((item, index) => (
-                  <div
+                  <button
                     key={`order_summary_${item.key}`}
+                    type="button"
+                    onClick={() => document.getElementById(item.target)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                    title={`Go to ${item.label}`}
                     // (The glass shine's light version, in its colour — the count in a bubble of it.)
-                    className={`glass-shine glass-shine-soft flex min-w-0 items-center rounded-[18px] border ${
-                      orderColumns ? "min-w-[150px] gap-3 py-2.5 pl-2.5 pr-5" : "gap-2 py-1.5 pl-1.5 pr-3.5"
+                    className={`glass-shine glass-shine-soft flex min-w-0 items-center rounded-[18px] border text-left transition hover:brightness-[1.03] ${
+                      orderColumns ? "gap-3 py-2.5 pl-2.5 pr-4" : "gap-2 py-1.5 pl-1.5 pr-3"
                     }`}
                     style={{
                       ...glassShineStyle(item.color),
@@ -52050,15 +54790,17 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                     <span className="truncate text-[13px] font-medium" style={{ color: "var(--text-main)" }}>
                       {item.label}
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
 
-              {/* Hardware, with Misc beside it up at the top right, the two the same height (under it on a phone / tablet). */}
-              <div
-                className={orderColumns ? "grid gap-5" : "space-y-5"}
-                style={orderColumns ? { gridTemplateColumns: "minmax(0,3fr) minmax(0,1fr)" } : undefined}
-              >
+              {/* Two by two: Hardware top left and Misc top right, Boards bottom left and Edge tape bottom right — the two
+                  in a row as tall as each other, the left ones wider. One under another where there isn't the room (a
+                  phone, a tablet, or the Hardware Library out on a smaller screen). */}
+              <div className="@container">
+              <div className="grid gap-5 @min-[1100px]:grid-cols-[minmax(0,3fr)_minmax(0,1.2fr)]">
+              {/* Hardware: its Drawers, Hinges and Other, one under another — and where the Hardware Library's items are
+                  dropped. */}
               <section
                 className={orderCardClass}
                 style={glassShineStyle(orderHardwareColor)}
@@ -52083,6 +54825,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   title: "Hardware",
                   accent: orderHardwareColor,
                   detail: orderHardwareName || undefined,
+                  strongDetail: true,
+                  // (Here as well as on the page's bar.)
                   action: orderHasCartNumbers ? (
                     <CopyListButton
                       text={orderCartText}
@@ -52090,20 +54834,17 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                       copiedLabel={`Copied ${orderCartItems.size} ${orderCartItems.size === 1 ? "line" : "lines"}${
                         orderCartMissing.length ? ` · ${orderCartMissing.length} without an ID no.` : ""
                       }`}
-                      title={
-                        orderCartItems.size
-                          ? `Copy the hinges, drawers and other items (${orderCartItems.size} ${orderCartItems.size === 1 ? "line" : "lines"}, as ${orderCartFormat}) to paste into ${orderHardwareName || "the supplier"}'s quick order${
-                              orderCartMissing.length ? ` — not on it, no ID number: ${orderCartMissing.join(", ")}` : ""
-                            }`
-                          : "Nothing on the order has an ID number yet — add them in Company Settings › Hardware"
-                      }
+                      title={orderCartTitle}
                       style={glassShineStyle(orderHardwareColor, { color: orderHwOnColor })}
                     />
                   ) : undefined,
                 })}
-                {/* (Its parts' own edges just past the heading's, so their lines line up with it.) */}
-                <div className={orderColumns ? "-mx-3 grid grid-cols-3" : "-mx-3"}>
+                {/* (Its parts side by side — one under another where the card's narrow — their own edges just past the
+                    card's, so their lines line up with its heading.) */}
+                <div className="@container -mx-3">
+                <div className="grid @min-[840px]:grid-cols-3">
                   {orderHardwarePart({
+                    id: "order-drawers",
                     title: "Drawers",
                     first: true,
                     // Rooms can have their own hardware: with drawers on more than one kind, each kind is its own group.
@@ -52113,185 +54854,151 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                         : orderDrawerHardwareKinds.length > 1
                           ? `${orderDrawerHardwareKinds.length} types`
                           : orderDrawerType || undefined,
-                    children:
-                      orderDrawerGroupedRows.length === 0 ? (
-                        orderEmptyNote({ icon: <ShoppingCart size={16} />, title: "No drawers in the cutlist yet", hint: "Drawers in the cutlist are listed here to order." })
-                      ) : (
-                        (() => {
-                          // Each line's runner weight (when its drawer type has weights), and its supplier ID number
-                          // (orderDrawerItemNumber): a copy button beside it — a column of them when any line has one.
-                          const drawerWeightColumn = orderDrawerGroupedRows.some((group) => group.weight > 0);
-                          const drawerIdColumn = orderDrawerGroupedRows.some((group) => orderDrawerItemNumber(group));
-                          const drawerGrid = [
-                            "minmax(0,1fr)",
-                            "minmax(0,1fr)",
-                            drawerWeightColumn ? "minmax(0,0.8fr)" : "",
-                            drawerIdColumn ? "28px" : "",
-                            "28px",
-                          ]
-                            .filter(Boolean)
-                            .join(" ");
-                          return (
+                    children: (() => {
+                      if (orderDrawerGroupedRows.length === 0) {
+                        return orderDrawersOnExistingHardware > 0
+                          ? orderEmptyBox(
+                              `${orderDrawersOnExistingHardware === 1 ? "The 1 drawer uses" : `All ${orderDrawersOnExistingHardware} drawers use`} the client's existing hardware`,
+                              orderHardwareColor,
+                            )
+                          : orderEmptyBox("No drawers in cutlist", orderHardwareColor);
+                      }
+                      // Each line's length, back height and runner weight (when its drawer type has weights) — on a phone,
+                      // one after another — and how many (its supplier ID numbers: right-click it — orderDrawerItemNumber).
+                      const drawerWeightColumn = orderDrawerGroupedRows.some((group) => group.weight > 0);
+                      const drawerLead = orderColumns
+                        ? drawerWeightColumn
+                          ? "minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)"
+                          : "minmax(0,1fr) minmax(0,1fr)"
+                        : "minmax(0,1fr)";
+                      return (
                         <div>
-                          <div
-                            className={`grid items-center gap-3 pb-1 ${orderColumnLabelClass}`}
-                            style={{ color: "var(--text-main)", gridTemplateColumns: drawerGrid }}
-                          >
-                            <p>Length</p>
-                            <p>Back height</p>
-                            {drawerWeightColumn ? <p>Weight</p> : null}
-                            {drawerIdColumn ? <p /> : null}
-                            <p className="text-center">Qty</p>
-                          </div>
+                          {orderTableHead(
+                            drawerLead,
+                            orderColumns ? (
+                              <>
+                                <span className="truncate">Length</span>
+                                <span className="truncate" title="Back height">
+                                  Height
+                                </span>
+                                {drawerWeightColumn ? <span className="truncate">Weight</span> : null}
+                              </>
+                            ) : (
+                              <span>Drawer</span>
+                            ),
+                            "Qty",
+                            isOrderSelectMode,
+                          )}
                           {orderDrawerHardwareKinds.map((kind) => (
                             <Fragment key={`order_drawer_kind_${kind}`}>
                               {orderDrawerHardwareKinds.length > 1 ? (
-                                <div className="flex min-w-0 items-center gap-1.5 pb-0.5 pt-3 text-[12px] font-medium" style={{ color: "var(--text-main)" }}>
-                                  <p className="min-w-0 truncate">{kind}</p>
-                                </div>
+                                <p className="truncate px-3 pb-1 pt-2 text-[12px] font-medium" style={{ color: "var(--text-main)" }}>
+                                  {kind}
+                                </p>
                               ) : null}
-                              <div>
+                              <div className="space-y-1">
                                 {orderDrawerGroupedRows
                                   .filter((group) => `${group.hardware} · ${group.drawerType}` === kind)
                                   .map((group) => {
-                                    const drawerId = orderDrawerItemNumber(group);
+                                    // (Push to open: a PTO tag beside its back height, as on its drawers in the cutlist — its own
+                                    // line and ID number.)
+                                    const pto = group.pushToOpen ? (
+                                      <span
+                                        className="inline-flex h-[16px] shrink-0 items-center rounded-full border px-[5px] text-[9.5px] font-semibold leading-none"
+                                        style={{
+                                          borderColor: "color-mix(in srgb, currentColor 45%, transparent)",
+                                          backgroundColor: "color-mix(in srgb, currentColor 14%, transparent)",
+                                        }}
+                                        title="Push to open"
+                                      >
+                                        PTO
+                                      </span>
+                                    ) : null;
                                     return (
-                                    <div
-                                      key={`order_drawer_row_${group.key}`}
-                                      className="grid min-h-11 items-center gap-3 border-t py-1.5 text-[12.5px] first:border-t-0"
-                                      style={{ borderColor: orderRuleColor, gridTemplateColumns: drawerGrid }}
-                                    >
-                                      <p className="truncate font-medium" style={{ color: "var(--text-main)" }}>
-                                        {group.hardwareLength || "-"}
-                                      </p>
-                                      {/* (Push to open: a PTO tag beside its back height, as on its drawers in the cutlist — its own line and
-                                          ID number.) */}
-                                      <p className="flex min-w-0 items-center gap-1" style={{ color: "var(--text-main)" }} title={group.pushToOpen ? "Push to open" : undefined}>
-                                        <span className="truncate">{group.backHeight || "-"}</span>
-                                        {group.pushToOpen ? (
-                                          <span
-                                            className="inline-flex h-[16px] shrink-0 items-center rounded-full border px-[5px] text-[9.5px] font-semibold leading-none"
-                                            style={{
-                                              borderColor: "color-mix(in srgb, currentColor 45%, transparent)",
-                                              backgroundColor: "color-mix(in srgb, currentColor 14%, transparent)",
-                                            }}
-                                          >
-                                            PTO
-                                          </span>
-                                        ) : null}
-                                      </p>
-                                      {drawerWeightColumn ? (
-                                        <p className="truncate" style={{ color: "var(--text-main)" }}>
-                                          {group.weight ? `${group.weight}kg` : "-"}
-                                        </p>
-                                      ) : null}
-                                      {drawerIdColumn ? (
-                                        <span className="flex justify-center">
-                                          <CopyButton value={drawerId} label={`ID number ${drawerId}`} />
-                                        </span>
-                                      ) : null}
-                                      <span className="flex justify-center">{orderCountBubble(group.total, orderHardwareColor, orderHwOnColor)}</span>
-                                    </div>
+                                      <div key={`order_drawer_row_${group.key}`} {...orderRowProps(`drawer:${group.key}`, drawerLead, isOrderSelectMode)}>
+                                        {isOrderSelectMode ? orderRowTick(`drawer:${group.key}`) : null}
+                                        {orderColumns ? (
+                                          <>
+                                            <p className="truncate font-medium">{group.hardwareLength || "-"}</p>
+                                            <p className="flex min-w-0 items-center gap-1">
+                                              <span className="truncate">{group.backHeight || "-"}</span>
+                                              {pto}
+                                            </p>
+                                            {drawerWeightColumn ? <p className="truncate">{group.weight ? `${group.weight}kg` : "-"}</p> : null}
+                                          </>
+                                        ) : (
+                                          <p className="flex min-w-0 items-center gap-1">
+                                            <span className="truncate font-medium">
+                                              {[group.hardwareLength || "-", group.backHeight || "-", group.weight ? `${group.weight}kg` : ""].filter(Boolean).join(" · ")}
+                                            </span>
+                                            {pto}
+                                          </p>
+                                        )}
+                                        <span className="flex justify-center">{orderCountBubble(group.total, orderHardwareColor, orderHwOnColor)}</span>
+                                      </div>
                                     );
                                   })}
                               </div>
                             </Fragment>
                           ))}
+                          {orderDrawersOnExistingHardware > 0 ? (
+                            <p className="px-3 pt-2 text-[12px] font-medium" style={{ color: "var(--text-muted)" }}>
+                              {orderDrawersOnExistingHardware === 1
+                                ? "1 more drawer uses the client's existing hardware, so it isn't here."
+                                : `${orderDrawersOnExistingHardware} more drawers use the client's existing hardware, so they aren't here.`}
+                            </p>
+                          ) : null}
                         </div>
-                          );
-                        })()
-                      ),
+                      );
+                    })(),
                   })}
 
                   {orderHardwarePart({
+                    id: "order-hinges",
                     title: "Hinges",
                     dropKind: "hinges",
-                    addLabel: "Add hinge",
-                    // (Empty: its dashed box is how one's added, as Misc's.)
-                    onAdd: orderHingeRows.length || !orderHingeOptions.length ? () => onAddOrderLineRow("hinges") : undefined,
-                    children: orderLineList(
-                      "hinges",
-                      orderHingeRows,
-                      orderHingeOptions,
-                      "Hinge",
-                      orderHingeOptions.length
-                        ? orderLibraryShown
-                          ? { icon: <ShoppingCart size={16} />, title: "No hinges yet", hint: "Add one, or drag one in from the Hardware Library." }
-                          : { icon: <ShoppingCart size={16} />, title: "No hinges added yet" }
-                        : { icon: <ShoppingCart size={16} />, title: `No hinges set up for ${orderHardwareLabel} yet`, hint: "Add them in Company Settings → Hardware." },
-                    ),
+                    children: orderLineList("hinges", orderHingeRows, orderHingeOptions, "Hinge", "Add hinge", {
+                      none: "No hinges yet",
+                      unset: `No hinges set up for ${orderHardwareLabel} yet`,
+                    }),
                   })}
 
                   {orderHardwarePart({
+                    id: "order-other",
                     title: "Other",
                     dropKind: "other",
-                    addLabel: "Add other item",
-                    onAdd: orderOtherRows.length || !orderOtherOptions.length ? () => onAddOrderLineRow("other") : undefined,
-                    children: orderLineList(
-                      "other",
-                      orderOtherRows,
-                      orderOtherOptions,
-                      "Item",
-                      orderOtherOptions.length
-                        ? { icon: <ShoppingCart size={16} />, title: "Nothing added yet" }
-                        : { icon: <ShoppingCart size={16} />, title: `No other items set up for ${orderHardwareLabel} yet`, hint: "Add them in Company Settings → Hardware." },
-                    ),
+                    children: orderLineList("other", orderOtherRows, orderOtherOptions, "Item", "Add other item", {
+                      none: "Nothing added yet",
+                      unset: `No other items set up for ${orderHardwareLabel} yet`,
+                    }),
                   })}
+                </div>
                 </div>
               </section>
 
-              <section className={`${orderCardClass} flex flex-col`} style={glassShineStyle("#16A34A")}>
-                {orderSectionHeading({
-                  title: "Misc",
-                  accent: "#16A34A",
-                  detail: "Anything else to order",
-                  action: orderMiscLines.length ? orderAddButton("Add misc item", () => void onAddOrderMiscRow(), false) : undefined,
-                })}
-                {orderMiscLines.length === 0 ? (
-                  // Nothing on it yet: a dashed box filling the card, its + (round, the glass shine in green) in the middle.
-                  <button
-                    type="button"
-                    disabled={productionReadOnly}
-                    onClick={() => void onAddOrderMiscRow()}
-                    title="Add misc item"
-                    aria-label="Add misc item"
-                    className="group/miscadd mt-1.5 flex min-h-[120px] flex-1 items-center justify-center rounded-[14px] border-2 border-dashed transition-colors hover:bg-[color-mix(in_srgb,#16A34A_6%,transparent)] disabled:cursor-default disabled:hover:bg-transparent"
-                    style={{ borderColor: "color-mix(in srgb, #16A34A 35%, transparent)" }}
-                  >
-                    <span
-                      className="glass-shine inline-flex h-10 w-10 items-center justify-center rounded-full border text-white transition group-hover/miscadd:brightness-105 group-disabled/miscadd:opacity-55"
-                      style={glassShineStyle("#16A34A")}
-                    >
-                      <Plus size={20} strokeWidth={2.6} />
-                    </span>
-                  </button>
-                ) : (
-                  <div>
-                    <div
-                      className={`grid items-center gap-2 pb-1 pt-1 ${orderColumnLabelClass}`}
-                      style={{ color: "var(--text-main)", gridTemplateColumns: orderMiscGrid }}
-                    >
-                      <p>Item</p>
-                      <p className="text-center">Qty</p>
-                      <p />
-                    </div>
-                    <div>
-                      {orderMiscLines.map((line, lineIndex) => (
-                        <div
-                          key={`order_misc_${line.key}`}
-                          className="group/orderline row-glow-anchor grid min-h-11 items-center gap-2 border-t py-1.5 transition-[border-color] duration-150 first:border-t-0"
-                          style={{
-                            // (Its X hovered — its red glow on it, or on the line above: its line between them gone.)
-                            borderColor:
-                              hoveredOrderDeleteRowId &&
-                              (line.key === hoveredOrderDeleteRowId || orderMiscLines[lineIndex - 1]?.key === hoveredOrderDeleteRowId)
-                                ? "transparent"
-                                : orderRuleColor,
-                            gridTemplateColumns: orderMiscGrid,
-                          }}
-                        >
-                          {/* (Just the line — not over those either side.) */}
-                          <div className="row-glow" data-active={hoveredOrderDeleteRowId === line.key} style={{ top: 0, bottom: 0, left: -4, right: -4 }} />
+              {/* Misc: anything else to order — a line each: its X, its item, its notes taking the rest of the line (under
+                  the item where the card's narrow), and how many at the right end. */}
+              <section id="order-misc" className={orderCardClass} style={{ ...glassShineStyle("#16A34A"), scrollMarginTop: orderScrollMargin }}>
+                {orderSectionHeading({ title: "Misc", accent: "#16A34A" })}
+                <div className="@container">
+                  {orderMiscLines.length
+                    ? orderTableHead(
+                        "minmax(0,1fr)",
+                        <span className="grid gap-1 @min-[240px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @min-[240px]:gap-2">
+                          <span />
+                          <span className="hidden pl-2.5 @min-[240px]:block">Notes</span>
+                        </span>,
+                        "Qty",
+                        true,
+                        "Item",
+                      )
+                    : null}
+                  <div className="space-y-1">
+                    {orderMiscLines.map((line) => (
+                      <div key={`order_misc_${line.key}`} {...orderRowProps(`misc:${line.key}`, "minmax(0,1fr)", true)}>
+                        {orderRowGlow(line.key)}
+                        {orderRowLead(`misc:${line.key}`)}
+                        <div className="grid min-w-0 gap-1 @min-[240px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @min-[240px]:gap-2">
                           <input
                             type="text"
                             disabled={productionReadOnly}
@@ -52299,7 +55006,13 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                             placeholder="Item"
                             aria-label="Item"
                             onChange={(e) => onOrderMiscDraftChange(line.key, { name: e.target.value })}
-                            onBlur={(e) => void onOrderMiscDraftBlur(line.key, { name: e.target.value })}
+                            onFocus={(e) => {
+                              orderFieldStartRef.current = e.target.value;
+                            }}
+                            // (Saved as it's left — only if it's changed.)
+                            onBlur={(e) => {
+                              if (e.target.value !== orderFieldStartRef.current) void onOrderMiscDraftBlur(line.key, { name: e.target.value });
+                            }}
                             className={`${orderFieldClass} w-full min-w-0 font-medium`}
                             style={{ color: "var(--text-main)" }}
                           />
@@ -52310,81 +55023,74 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                             placeholder="Notes"
                             aria-label="Notes"
                             onChange={(e) => onOrderMiscDraftChange(line.key, { notes: e.target.value })}
-                            onBlur={(e) => void onOrderMiscDraftBlur(line.key, { notes: e.target.value })}
-                            className={`${orderFieldClass} w-full min-w-0`}
-                            // The notes on their own line, under the item and its qty.
-                            style={{ color: "var(--text-main)", order: 1, gridColumn: "1 / 3" }}
-                          />
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            disabled={productionReadOnly}
-                            value={line.qty}
-                            placeholder="0"
-                            aria-label="Quantity"
-                            onChange={(e) => onOrderMiscDraftChange(line.key, { qty: e.target.value.replace(/\D+/g, "") })}
-                            onBlur={(e) => void onOrderMiscDraftBlur(line.key, { qty: e.target.value.replace(/\D+/g, "") })}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") e.currentTarget.blur();
+                            onFocus={(e) => {
+                              orderFieldStartRef.current = e.target.value;
                             }}
-                            className={`${orderFieldClass} w-full text-center font-semibold`}
+                            onBlur={(e) => {
+                              if (e.target.value !== orderFieldStartRef.current) void onOrderMiscDraftBlur(line.key, { notes: e.target.value });
+                            }}
+                            className={`${orderFieldClass} w-full min-w-0`}
                             style={{ color: "var(--text-main)" }}
                           />
-                          {orderDeleteButton(line.key, () => void onDeleteOrderMiscRow(line.key))}
                         </div>
-                      ))}
-                    </div>
+                        {orderQtyBubble({
+                          value: line.qty,
+                          color: "#16A34A",
+                          onColor: "#0F172A",
+                          label: `${line.name || "Item"} quantity`,
+                          onChange: (value) => onOrderMiscDraftChange(line.key, { qty: value }),
+                          onCommit: (value) => void onOrderMiscDraftBlur(line.key, { qty: value }),
+                        })}
+                      </div>
+                    ))}
+                    {productionReadOnly
+                      ? orderMiscLines.length
+                        ? null
+                        : orderEmptyRow("Nothing else on the order")
+                      : orderAddRow("Add misc item", () => void onAddOrderMiscRow(), "#16A34A", "#FFFFFF")}
                   </div>
-                )}
+                </div>
               </section>
-              </div>
 
-              {/* Boards, with Edge tape beside it on the right (under it on a phone / tablet) — as Hardware and Misc above. */}
-              <div
-                className={orderColumns ? "grid items-start gap-5" : "space-y-5"}
-                style={orderColumns ? { gridTemplateColumns: "minmax(0,3fr) minmax(0,1fr)" } : undefined}
-              >
-              <section className={orderCardClass} style={glassShineStyle("var(--brand)")}>
-                {orderSectionHeading({ title: "Boards", accent: "var(--brand)", detail: formatPartCount(cutlistRows.length) })}
+              {/* Boards: what the cutlist needs of each — its sheets in the Qty column, as every other card's quantities. */}
+              <section id="order-boards" className={orderCardClass} style={{ ...glassShineStyle("var(--brand)"), scrollMarginTop: orderScrollMargin }}>
+                {orderSectionHeading({ title: "Boards", accent: "var(--brand)", detail: formatPartCount(cutlistRows.length), strongDetail: true })}
                 {orderBoardSummary.length === 0 ? (
-                  orderEmptyNote({ icon: <ShoppingCart size={16} />, title: "No boards to order yet", hint: "The boards the cutlist needs are listed here." })
+                  orderEmptyRow("No boards to order yet", "The boards the cutlist needs are listed here.")
                 ) : (
                   <div>
-                    {orderColumns ? (
-                      <div
-                        className={`grid items-center gap-3 pb-1 pt-1 ${orderColumnLabelClass}`}
-                        style={{ color: "var(--text-main)", gridTemplateColumns: orderBoardGrid }}
-                      >
-                        <p>Board</p>
-                        <p>Size</p>
-                        <p>Thickness</p>
-                        <p>Finish</p>
-                        <p className="text-center">Sheets</p>
-                        <p className="text-center">Edge tape</p>
-                      </div>
-                    ) : null}
-                    <div>
+                    {orderTableHead(
+                      orderBoardLead,
+                      orderColumns ? (
+                        <>
+                          <span>Board</span>
+                          <span className="text-center">Size</span>
+                          <span>Thickness</span>
+                          <span>Finish</span>
+                          <span>Edge tape</span>
+                        </>
+                      ) : (
+                        <span>Board</span>
+                      ),
+                      "Sheets",
+                      isOrderSelectMode,
+                    )}
+                    <div className="space-y-1">
                       {orderBoardSummary.map((row) => (
-                        <div
-                          key={`order_board_full_${row.id}`}
-                          className="grid min-h-12 items-center gap-3 border-t py-2 text-[13px] first:border-t-0"
-                          style={{ borderColor: orderRuleColor, gridTemplateColumns: orderColumns ? orderBoardGrid : "minmax(0,1fr) auto" }}
-                        >
+                        <div key={`order_board_full_${row.id}`} {...orderRowProps(`board:${row.id}`, orderBoardLead, isOrderSelectMode)}>
+                          {isOrderSelectMode ? orderRowTick(`board:${row.id}`) : null}
                           {orderColumns ? (
                             <>
-                              <p className="truncate font-medium" style={{ color: "var(--text-main)" }}>
-                                {row.boardLabel}
-                              </p>
-                              <p className="truncate" style={{ color: "var(--text-main)" }}>{row.boardSize}</p>
-                              <p className="truncate" style={{ color: "var(--text-main)" }}>{row.thickness}</p>
-                              <p className="truncate" style={{ color: "var(--text-main)" }}>{row.finish}</p>
+                              <p className="truncate font-medium">{row.boardLabel}</p>
+                              <p className="truncate text-center">{row.boardSize}</p>
+                              <p className="truncate">{row.thickness}</p>
+                              <p className="truncate">{row.finish}</p>
+                              <p className="truncate">{row.edgeTape ? `${row.edgeTape} m` : "-"}</p>
                             </>
                           ) : (
                             <div className="min-w-0">
-                              <p className="truncate font-medium" style={{ color: "var(--text-main)" }}>
-                                {row.boardLabel}
-                              </p>
-                              <p className="truncate text-[12px]" style={{ color: "var(--text-main)" }}>
+                              <p className="truncate font-medium">{row.boardLabel}</p>
+                              <p className="truncate text-[12px]" style={{ color: projectPalette.textMuted }}>
                                 {[row.boardSize, row.thickness, row.finish, row.edgeTape ? `${row.edgeTape} m edge tape` : ""]
                                   .filter((part) => part && part !== "-")
                                   .join(" · ") || "-"}
@@ -52392,73 +55098,936 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                             </div>
                           )}
                           <span className="flex justify-center">{orderCountBubble(row.sheetsRequired, "var(--brand)")}</span>
-                          {orderColumns ? (
-                            <p className="truncate text-center" style={{ color: "var(--text-main)" }}>{orderEdgeTapeText(row.edgeTape)}</p>
-                          ) : null}
                         </div>
                       ))}
                     </div>
                   </div>
                 )}
               </section>
-              {/* Edge tape that isn't a board's own (Board Settings' Edge tape): what to order of each, with the excess. */}
-                <section className={orderCardClass} style={glassShineStyle("var(--brand)")}>
-                  {orderSectionHeading({ title: "Edge tape", accent: "var(--brand)" })}
-                  {edgeTapeOrderTotals.length === 0 && !manualEdgeTapes.some((entry) => entry.colour || manualEdgeTapeMetres(entry.metres))
-                    ? orderEmptyNote({
-                        icon: <ShoppingCart size={16} />,
-                        title: "No other edge tape",
-                        hint: "Edges set to a different tape in the cutlist, and any added on the Edge Tape card, show here. Each board's own is beside it.",
-                      })
-                    : null}
-                  <div>
-                    {edgeTapeOrderTotals.map((line) => (
-                      <div
-                        key={`order_edge_tape_${line.tapeId}`}
-                        className="flex min-h-11 items-center gap-3 border-t py-2 text-[13px] first:border-t-0"
-                        style={{ borderColor: orderRuleColor }}
-                      >
-                        <p className="min-w-0 flex-1 truncate font-medium" style={{ color: "var(--text-main)" }}>
-                          {line.label}
-                        </p>
-                        <p className="w-[72px] shrink-0 text-right font-semibold" style={{ color: "var(--text-main)" }}>
-                          {line.total ? `${line.total} m` : "-"}
-                        </p>
-                      </div>
-                    ))}
-                    {manualEdgeTapes
-                      .filter((entry) => entry.colour || manualEdgeTapeMetres(entry.metres))
-                      .map((entry) => {
-                        const metresText = manualEdgeTapeMetres(entry.metres);
-                        return (
-                          <div
-                            key={`order_manual_edge_tape_${entry.id}`}
-                            className="flex min-h-11 items-center gap-3 border-t py-2 text-[13px] first:border-t-0"
-                            style={{ borderColor: orderRuleColor }}
-                          >
-                            <p className="min-w-0 flex-1 truncate font-medium" style={{ color: "var(--text-main)" }}>
-                              {entry.colour || "Edge tape"}
-                            </p>
-                            <p className="w-[72px] shrink-0 text-right font-semibold" style={{ color: "var(--text-main)" }}>
-                              {metresText ? `${metresText} m` : "-"}
-                            </p>
+
+              {/* Edge tape that isn't a board's own (Board Settings' Edge tape): what to order of each, with the excess —
+                  its metres in the Qty column. */}
+              <section className={orderCardClass} style={glassShineStyle("var(--brand)")}>
+                {orderSectionHeading({ title: "Edge tape", accent: "var(--brand)" })}
+                {(() => {
+                  const manualShown = manualEdgeTapes.filter((entry) => entry.colour || manualEdgeTapeMetres(entry.metres));
+                  if (!edgeTapeOrderTotals.length && !manualShown.length) {
+                    return orderEmptyRow(
+                      "No other edge tape",
+                      "Edges set to a different tape in the cutlist, and any added on the Edge Tape card, show here.",
+                    );
+                  }
+                  return (
+                    <div>
+                      {orderTableHead("minmax(0,1fr)", <span>Edge tape</span>, "Metres", isOrderSelectMode)}
+                      <div className="space-y-1">
+                        {edgeTapeOrderTotals.map((line) => (
+                          <div key={`order_edge_tape_${line.tapeId}`} {...orderRowProps(`tape:${line.tapeId}`, "minmax(0,1fr)", isOrderSelectMode)}>
+                            {isOrderSelectMode ? orderRowTick(`tape:${line.tapeId}`) : null}
+                            <p className="truncate font-medium">{line.label}</p>
+                            <span className="flex justify-center">{orderCountBubble(line.total || "-", "var(--brand)")}</span>
                           </div>
-                        );
-                      })}
-                  </div>
-                </section>
+                        ))}
+                        {manualShown.map((entry) => (
+                          <div key={`order_manual_edge_tape_${entry.id}`} {...orderRowProps(`mtape:${entry.id}`, "minmax(0,1fr)", isOrderSelectMode)}>
+                            {isOrderSelectMode ? orderRowTick(`mtape:${entry.id}`) : null}
+                            <p className="truncate font-medium">{entry.colour || "Edge tape"}</p>
+                            <span className="flex justify-center">{orderCountBubble(manualEdgeTapeMetres(entry.metres) || "-", "var(--brand)")}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </section>
+              </div>
               </div>
             </div>
           </div>
-          {cutlistFieldWarningBubblesPortal}
+          {cutlistWarningBubble}
           {addRoomModalPortal}
           {unlockEditModalPortal}
           {remedialsModalPortal}
           <DragGhostLayer controller={orderLibraryDragGhost} />
+          {orderRowMenuPortal}
+          {orderAddMenuPortal}
+          {orderBar}
+          {orderCopiedToast}
         </div>
       </ProtectedRoute>
     );
   }
+
+  // Board Settings' boards — its container's, and the cutlist's Board Settings drawer's: a row each, and Add board.
+  const renderBoardSettingsRows = () => (
+                  <div className="p-3 text-[12px]">
+                    {isCompactProjectViewport ? (
+                      <>
+                        <div className="mb-2 grid items-center gap-3" style={{ gridTemplateColumns: "minmax(0,1fr) 56px 76px" }}>
+                          <p />
+                          <p className="text-right text-[10px] font-bold uppercase tracking-[0.5px]" style={{ color: projectPalette.textMuted }}>
+                            Sheets
+                          </p>
+                          <p className="text-right text-[10px] font-bold uppercase tracking-[0.5px]" style={{ color: projectPalette.textMuted }}>
+                            Edgetape
+                          </p>
+                        </div>
+                        <div className="space-y-2">
+                          {productionForm.boardTypes.map((row, rowIndex) => {
+                            const requiredSheets = requiredSheetCountByBoardRowId[row.id] ?? 0;
+                            const requiredEdgetape = requiredEdgetapeByBoardRowId[row.id] ?? row.edgetape;
+                            return (
+                              <button
+                                key={row.id}
+                                type="button"
+                                onClick={(e) => {
+                                  boardRowDetailOriginElRef.current = e.currentTarget;
+                                  setBoardRowDetailOrigin(captureGlassModalOrigin(e));
+                                  setBoardRowDetailId(row.id);
+                                  setIsBoardRowDetailOpen(true);
+                                }}
+                                className="grid w-full items-center gap-3 rounded-[12px] border p-3 text-left hover:brightness-95"
+                                style={{
+                                  gridTemplateColumns: "minmax(0,1fr) 56px 76px",
+                                  borderColor: projectPalette.border,
+                                  backgroundColor: projectPalette.panelMuted,
+                                }}
+                              >
+                                <span className="flex min-w-0 items-center gap-2">
+                                  <BoardSizeBubble size={shortSheetHeight(String(row.sheetSize || ""))} />
+                                  <span className="min-w-0 truncate text-[12px] font-medium tracking-[0.7px]" style={{ color: "var(--text-main)" }}>
+                                    {row.colour
+                                      ? [row.colour, row.thickness ? activeLength(row.thickness) : "", row.finish].filter(Boolean).join(" ")
+                                      : `Board ${rowIndex + 1}`}
+                                  </span>
+                                </span>
+                                <p className="text-right text-[12px] font-semibold" style={{ color: "var(--text-main)" }}>
+                                  {requiredSheets}
+                                </p>
+                                <p className="text-right text-[12px] font-semibold" style={{ color: "var(--text-main)" }}>
+                                  {requiredEdgetape}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="grid items-center gap-2 text-[11px] font-bold" style={{ color: projectPalette.textMuted, gridTemplateColumns: boardSettingsRowGridTemplate }}>
+                          <p></p>
+                          <p>Colour</p>
+                          <p className="text-center">Thickness</p>
+                          <p className="text-center">Finish</p>
+                          <p className="text-center">Edging</p>
+                          <p className="text-center">Grain</p>
+                          <p className="text-center">Lacquer</p>
+                          <p className="text-center">Sheet Size</p>
+                          <p className="text-center">Sheets</p>
+                          <p className="text-center">Edgetape</p>
+                        </div>
+                        <div className="mt-2 space-y-2">
+                          {productionForm.boardTypes.map((row) => (
+                            <div key={row.id} className="row-glow-anchor grid items-center gap-2" style={{ gridTemplateColumns: boardSettingsRowGridTemplate }}>
+                              <div className="row-glow" data-active={hoveredBoardRemoveRowId === row.id} />
+                              {(() => {
+                                const requiredSheets = requiredSheetCountByBoardRowId[row.id] ?? 0;
+                                return (
+                                  <>
+                              <button
+                                disabled={productionReadOnly}
+                                onClick={(e) => { boardRowDeleteBlockedOriginElRef.current = e.currentTarget; setBoardRowModalOrigin(captureGlassModalOrigin(e)); void onRemoveBoardRow(row.id); }}
+                                onMouseEnter={() => setHoveredBoardRemoveRowId(row.id)}
+                                onMouseLeave={() => setHoveredBoardRemoveRowId((prev) => (prev === row.id ? "" : prev))}
+                                // Round, with the glass shine (lib/glass-shine.ts) in red — as the Design tab's Rooms.
+                                className="glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
+                                style={glassShineStyle("#EF4444")}
+                                aria-label="Remove board"
+                              >
+                                <X size={17} className="mx-auto" strokeWidth={2.75} />
+                              </button>
+                              <div className="relative z-20">
+                                <input
+                                  // No browser autofill — its own suggestions list opens here (an autocomplete value
+                                  // the browser doesn't recognise; "off" isn't always kept to).
+                                  autoComplete="cs-board-field"
+                                  ref={(el) => { boardColourInputRefs.current[row.id] = el; }}
+                                  disabled={productionReadOnly}
+                                  value={row.colour}
+                                  onFocus={() => {
+                                    boardColourEditStartRef.current[row.id] = String(row.colour || "").trim();
+                                    setActiveBoardColourSuggestionsRowId(row.id);
+                                  }}
+                                  onChange={(e) => {
+                                    onBoardFieldDraftChange(row.id, { colour: e.target.value });
+                                    setActiveBoardColourSuggestionsRowId(row.id);
+                                  }}
+                                  onBlur={(e) => {
+                                    const previousColour = String(
+                                      boardColourEditStartRef.current[row.id] ?? row.colour ?? "",
+                                    ).trim();
+                                    delete boardColourEditStartRef.current[row.id];
+                                    window.setTimeout(() => {
+                                      setActiveBoardColourSuggestionsRowId((prev) => (prev === row.id ? null : prev));
+                                    }, 120);
+                                    commitBoardColourChange(row.id, e.target.value, previousColour);
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Escape") {
+                                      setActiveBoardColourSuggestionsRowId(null);
+                                    }
+                                  }}
+                                  className="h-7 w-full rounded-[8px] border px-2 text-[12px]"
+                                  style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
+                                />
+                                {activeBoardColourSuggestionsRowId === row.id && boardColourDropdownRect &&
+                                  typeof document !== "undefined" &&
+                                  (() => {
+                                    const query = String(row.colour || "").trim().toLowerCase();
+                                    const starts = boardColourSuggestions.filter((c) => c.toLowerCase().startsWith(query));
+                                    const contains = boardColourSuggestions.filter(
+                                      (c) => !c.toLowerCase().startsWith(query) && c.toLowerCase().includes(query),
+                                    );
+                                    const filtered = (query ? [...starts, ...contains] : boardColourSuggestions).slice(0, 20);
+                                    if (!filtered.length) return null;
+                                    return createPortal(
+                                      <div
+                                        data-board-suggestions-menu="true"
+                                        className="fixed max-h-[220px] w-[220px] overflow-auto rounded-[8px] border p-1 shadow-[0_12px_28px_rgba(15,23,42,0.14)]"
+                                        style={{
+                                          left: boardColourDropdownRect.left,
+                                          top: boardColourDropdownRect.top,
+                                          zIndex: 2147483647,
+                                          borderColor: projectPalette.border,
+                                          backgroundColor: projectPalette.panelBg,
+                                        }}
+                                        onMouseDown={(ev) => ev.preventDefault()}
+                                      >
+                                        {filtered.map((colour) => (
+                                          <button
+                                            key={`${row.id}_${colour}`}
+                                            type="button"
+                                            onMouseDown={(ev) => ev.preventDefault()}
+                                            onClick={() => {
+                                              const previousColour = String(
+                                                boardColourEditStartRef.current[row.id] ?? row.colour ?? "",
+                                              ).trim();
+                                              delete boardColourEditStartRef.current[row.id];
+                                              setActiveBoardColourSuggestionsRowId(null);
+                                              commitBoardColourChange(row.id, colour, previousColour);
+                                            }}
+                                            className="block w-full rounded-[6px] px-2 py-1 text-left text-[12px] font-semibold hover:bg-[color-mix(in_srgb,var(--text-main)_7%,transparent)] max-md:rounded-[8px] max-md:px-3 max-md:py-2.5 max-md:text-[15px]"
+                                            style={{ color: "var(--text-main)" }}
+                                          >
+                                            {colour}
+                                          </button>
+                                        ))}
+                                      </div>,
+                                      document.body,
+                                    );
+                                  })()}
+                              </div>
+                              <GlassSelectDropdown
+                                fullWidth
+                                noTruncate
+                                disabled={productionReadOnly}
+                                value={row.thickness}
+                                options={["", ...boardThicknessOptions]}
+                                getLabel={(opt) => (opt ? activeLength(opt, { withUnit: false }) : "")}
+                                fieldSuffix={activeUnitLabel()}
+                                onChange={(next) => void onBoardFieldCommit(row.id, { thickness: next })}
+                                className="h-7 rounded-[8px] border px-2 text-[12px]"
+                                style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
+                              />
+                              <GlassSelectDropdown
+                                fullWidth
+                                noTruncate
+                                disabled={productionReadOnly}
+                                value={row.finish}
+                                options={["", ...boardFinishOptions]}
+                                onChange={(next) => void onBoardFieldCommit(row.id, { finish: next })}
+                                className="h-7 rounded-[8px] border px-2 text-[12px]"
+                                style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
+                              />
+                              <div className="relative z-20 min-w-0">
+                                <button
+                                  type="button"
+                                  disabled={productionReadOnly}
+                                  onClick={(e) => toggleEdgingMenu(row.id, e.currentTarget)}
+                                  aria-haspopup="menu"
+                                  aria-expanded={edgingMenu?.rowId === row.id}
+                                  aria-label="Edging"
+                                  title={row.edging || undefined}
+                                  className="flex h-7 w-full min-w-0 items-center gap-0.5 rounded-[8px] border px-1.5 text-left text-[12px] disabled:opacity-70"
+                                  style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
+                                >
+                                  <span className="min-w-0 flex-1 truncate">{boardEdgingShownName(row.edging)}</span>
+                                  <ChevronDown size={12} className={`shrink-0 transition-transform duration-150 motion-reduce:transition-none ${edgingMenu?.rowId === row.id ? "rotate-180" : ""}`} style={{ color: "var(--text-muted)" }} />
+                                </button>
+                              </div>
+                              <div className="flex justify-center">
+                                <QuoteExtraToggleSwitch
+                                  size="medium"
+                                  disabled={productionReadOnly}
+                                  checked={row.grain}
+                                  onChange={(checked) => void onBoardFieldCommit(row.id, { grain: checked })}
+                                />
+                              </div>
+                              <div className="flex justify-center">
+                                <QuoteExtraToggleSwitch
+                                  size="medium"
+                                  disabled={productionReadOnly}
+                                  checked={row.lacquer}
+                                  onChange={(checked) => void onBoardFieldCommit(row.id, { lacquer: checked })}
+                                />
+                              </div>
+                              <GlassSelectDropdown
+                                fullWidth
+                                noTruncate
+                                disabled={productionReadOnly}
+                                value={row.sheetSize}
+                                options={["", ...sheetSizeOptions.map((opt) => `${opt.h} x ${opt.w}`)]}
+                                onChange={(next) => void onBoardFieldCommit(row.id, { sheetSize: next })}
+                                className="h-7 rounded-[8px] border px-2 text-[12px]"
+                                style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
+                              />
+                              <p className="text-center text-[12px] font-semibold" style={{ color: "var(--text-main)" }}>{requiredSheets}</p>
+                              <p className="text-center text-[12px] font-semibold" style={{ color: "var(--text-main)" }}>
+                                {requiredEdgetapeByBoardRowId[row.id] ?? row.edgetape}
+                              </p>
+                                  </>
+                                );
+                              })()}
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      disabled={productionReadOnly}
+                      onClick={(e) => void onAddBoardRow(e)}
+                      // Round, with the glass shine (lib/glass-shine.ts) in green — as the Design tab's Rooms.
+                      className="glass-shine mt-3 inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
+                      style={glassShineStyle("#16A34A")}
+                      title="Add board"
+                      aria-label="Add board"
+                    >
+                      {/* The same + as the Design tab's Add room (round ends). */}
+                      <Plus size={24} strokeWidth={3} />
+                    </button>
+                  </div>
+  );
+  // ...and what opens from them: a board's Edging menu, a phone's board row, and a board in use that can't be removed.
+  const renderBoardSettingsPopups = () => (
+    <>
+                {edgingMenu
+                  ? (() => {
+                      const row = productionForm.boardTypes.find((entry) => entry.id === edgingMenu.rowId);
+                      if (!row) return null;
+                      const options = boardEdgingMenuOptions(row.edging, row.thickness);
+                      const now = String(row.edging || "").trim().toLowerCase();
+                      return (
+                        <EdgeTapeMenu
+                          key={edgingMenu.rowId}
+                          at={{ rect: edgingMenu.rect }}
+                          label="Edging"
+                          options={options}
+                          selectedId={options.find((option) => option.id.toLowerCase() === now)?.id ?? null}
+                          onPick={(value) => {
+                            setEdgingMenu(null);
+                            void onBoardFieldCommit(row.id, { edging: value }, false, undefined, true, String(row.edging || "").trim());
+                          }}
+                          onClose={closeEdgingMenu}
+                          onAddTape={productionReadOnly ? undefined : addTapeForEdging}
+                          defaultThicknessMm={mostUsedEdgeTapeThicknessMm}
+                          triggerRef={edgingMenuTriggerRef}
+                        />
+                      );
+                    })()
+                  : null}
+                {shouldRenderBoardRowDeleteBlockedModal && displayBoardRowDeleteBlocked && typeof document !== "undefined" && createPortal(
+                  <div className="fixed inset-0 z-[1700] flex items-center justify-center px-4 py-4">
+                    <button
+                      type="button"
+                      aria-label="Close board delete warning backdrop"
+                      onClick={() => setBoardRowDeleteBlocked(null)}
+                      className="absolute inset-0 glass-modal-backdrop"
+                    />
+                    <div ref={boardRowDeleteBlockedPanelRef} className="glass-modal-panel relative z-[1701] w-[min(720px,96vw)] overflow-hidden">
+                      <GlassModalHeader title="Colour in use" onClose={() => setBoardRowDeleteBlocked(null)} />
+                      <p className="px-5 pt-4 text-[13px] font-medium" style={{ color: "var(--text-main)" }}>
+                        {displayBoardRowDeleteBlocked.colour} is in use on this cutlist, it cannot be deleted.
+                      </p>
+                      <div className="flex items-center justify-end gap-2 px-5 py-4">
+                        <button
+                          type="button"
+                          onClick={() => setBoardRowDeleteBlocked(null)}
+                          className="h-9 rounded-[9px] border px-4 text-[12px] font-semibold hover:brightness-95"
+                          style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }}
+                        >
+                          OK
+                        </button>
+                      </div>
+                    </div>
+                  </div>,
+                  document.body,
+                )}
+                {shouldRenderBoardRowDetail && boardRowDetailId && (() => {
+                  const rowIndex = productionForm.boardTypes.findIndex((r) => r.id === boardRowDetailId);
+                  const row = productionForm.boardTypes[rowIndex];
+                  if (!row) return null;
+                  const requiredSheets = requiredSheetCountByBoardRowId[row.id] ?? 0;
+                  const requiredEdgetape = requiredEdgetapeByBoardRowId[row.id] ?? row.edgetape;
+                  const closeBoardRowDetail = () => setIsBoardRowDetailOpen(false);
+                  // Same flat colours as the CNC Cutlist mobile popup (shouldRenderCncMobileRowDetail) —
+                  // no per-item theming, just the default glass panel with black text and a light grey banner bar.
+                  const detailBarBg = "color-mix(in srgb, var(--text-main) 10%, transparent)";
+                  const detailLabel = "text-[13px] font-bold tracking-[0.6px]";
+                  // Portaled straight to document.body (same as the delete-blocked modal right above
+                  // this) so the backdrop's blur genuinely sits over everything — the global app tab
+                  // bar and this page's own sticky headers included — instead of being trapped inside
+                  // whatever nested stacking context this section happens to render within.
+                  if (typeof document === "undefined") return null;
+                  return createPortal(
+                    <div
+                      className="glass-modal-backdrop fixed inset-0 z-[1650] flex items-center justify-center p-4"
+                      onClick={closeBoardRowDetail}
+                    >
+                      <div
+                        ref={boardRowDetailPanelRef}
+                        className="glass-modal-panel flex w-fit min-w-[320px] max-w-[94vw] flex-col overflow-hidden"
+                        style={{ maxHeight: "calc(100svh - 32px)" }}
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="flex min-h-0 flex-1 flex-col">
+                          <div className="glass-modal-header relative flex h-[56px] shrink-0 items-center justify-between gap-3 px-5">
+                            <span className="flex min-w-0 items-center gap-2">
+                              <BoardSizeBubble size={shortSheetHeight(String(row.sheetSize || ""))} />
+                              <p className="min-w-0 truncate text-[14px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-main)" }}>Board {rowIndex + 1}</p>
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={productionReadOnly}
+                                onClick={(e) => { boardRowDeleteBlockedOriginElRef.current = e.currentTarget; setBoardRowModalOrigin(captureGlassModalOrigin(e)); void onRemoveBoardRow(row.id); }}
+                                onMouseEnter={() => setHoveredBoardRemoveRowId(row.id)}
+                                onMouseLeave={() => setHoveredBoardRemoveRowId((prev) => (prev === row.id ? "" : prev))}
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-white hover:brightness-95 disabled:opacity-55 max-md:h-10 max-md:w-10"
+                                style={{ backgroundImage: "var(--danger-gradient)", borderColor: "var(--danger-strong)" }}
+                                title="Remove board"
+                              >
+                                <Trash2 size={15} strokeWidth={2.2} />
+                              </button>
+                              <button type="button" onClick={closeBoardRowDetail} className={modalCloseButtonClass} aria-label="Close">
+                                <X size={16} />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="min-h-0 flex-1 overflow-auto p-4 text-[15px]" style={{ color: "var(--text-main)" }}>
+                            <div className="rounded-[8px] px-3 py-1.5" style={{ backgroundColor: detailBarBg }}>
+                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Colour</p>
+                            </div>
+                            <div className="relative z-20 px-3 pt-1.5">
+                              <input
+                                // No browser autofill — its own suggestions list opens here (an autocomplete value
+                                // the browser doesn't recognise; "off" isn't always kept to).
+                                autoComplete="cs-board-field"
+                                ref={(el) => { boardColourInputRefs.current[row.id] = el; }}
+                                disabled={productionReadOnly}
+                                value={row.colour}
+                                onFocus={() => {
+                                  boardColourEditStartRef.current[row.id] = String(row.colour || "").trim();
+                                  setActiveBoardColourSuggestionsRowId(row.id);
+                                }}
+                                onChange={(e) => {
+                                  onBoardFieldDraftChange(row.id, { colour: e.target.value });
+                                  setActiveBoardColourSuggestionsRowId(row.id);
+                                }}
+                                onBlur={(e) => {
+                                  const previousColour = String(
+                                    boardColourEditStartRef.current[row.id] ?? row.colour ?? "",
+                                  ).trim();
+                                  delete boardColourEditStartRef.current[row.id];
+                                  window.setTimeout(() => {
+                                    setActiveBoardColourSuggestionsRowId((prev) => (prev === row.id ? null : prev));
+                                  }, 120);
+                                  commitBoardColourChange(row.id, e.target.value, previousColour);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Escape") {
+                                    setActiveBoardColourSuggestionsRowId(null);
+                                  }
+                                }}
+                                className="h-9 w-full rounded-[8px] border px-3 text-[13px]"
+                                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
+                              />
+                              {activeBoardColourSuggestionsRowId === row.id && boardColourDropdownRect &&
+                                typeof document !== "undefined" &&
+                                (() => {
+                                  const query = String(row.colour || "").trim().toLowerCase();
+                                  const starts = boardColourSuggestions.filter((c) => c.toLowerCase().startsWith(query));
+                                  const contains = boardColourSuggestions.filter(
+                                    (c) => !c.toLowerCase().startsWith(query) && c.toLowerCase().includes(query),
+                                  );
+                                  const filtered = (query ? [...starts, ...contains] : boardColourSuggestions).slice(0, 20);
+                                  if (!filtered.length) return null;
+                                  return createPortal(
+                                    <div
+                                      data-board-suggestions-menu="true"
+                                      className="fixed max-h-[220px] overflow-auto rounded-[8px] border p-1 shadow-[0_12px_28px_rgba(15,23,42,0.14)] max-md:max-h-[320px] max-md:rounded-[12px] max-md:p-1.5"
+                                      style={{
+                                        left: boardColourDropdownRect.left,
+                                        top: boardColourDropdownRect.top,
+                                        width: boardColourDropdownRect.width,
+                                        zIndex: 2147483647,
+                                        borderColor: "var(--glass-border)",
+                                        backgroundColor: "var(--panel-bg)",
+                                      }}
+                                      onMouseDown={(ev) => ev.preventDefault()}
+                                    >
+                                      {filtered.map((colour) => (
+                                        <button
+                                          key={`${row.id}_${colour}`}
+                                          type="button"
+                                          onMouseDown={(ev) => ev.preventDefault()}
+                                          onClick={() => {
+                                            const previousColour = String(
+                                              boardColourEditStartRef.current[row.id] ?? row.colour ?? "",
+                                            ).trim();
+                                            delete boardColourEditStartRef.current[row.id];
+                                            setActiveBoardColourSuggestionsRowId(null);
+                                            commitBoardColourChange(row.id, colour, previousColour);
+                                          }}
+                                          className="block w-full rounded-[6px] px-2 py-1 text-left text-[12px] font-semibold hover:bg-[color-mix(in_srgb,var(--text-main)_7%,transparent)] max-md:rounded-[8px] max-md:px-3 max-md:py-2.5 max-md:text-[15px]"
+                                          style={{ color: "var(--text-main)" }}
+                                        >
+                                          {colour}
+                                        </button>
+                                      ))}
+                                    </div>,
+                                    document.body,
+                                  );
+                                })()}
+                            </div>
+
+                            <div className="mt-4 grid grid-cols-2 gap-4 rounded-[8px] px-3 py-1.5 text-center" style={{ backgroundColor: detailBarBg }}>
+                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Thickness</p>
+                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Finish</p>
+                            </div>
+                            <div className="grid grid-cols-2 gap-4 px-3 pt-1.5">
+                              <GlassSelectDropdown
+                                fullWidth
+                                noTruncate
+                                disabled={productionReadOnly}
+                                value={row.thickness}
+                                options={["", ...boardThicknessOptions]}
+                                getLabel={(opt) => (opt ? activeLength(opt, { withUnit: false }) : "")}
+                                fieldSuffix={activeUnitLabel()}
+                                onChange={(next) => void onBoardFieldCommit(row.id, { thickness: next })}
+                                className="h-9 rounded-[8px] border px-3 text-[13px]"
+                                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
+                              />
+                              <GlassSelectDropdown
+                                fullWidth
+                                noTruncate
+                                disabled={productionReadOnly}
+                                value={row.finish}
+                                options={["", ...boardFinishOptions]}
+                                onChange={(next) => void onBoardFieldCommit(row.id, { finish: next })}
+                                className="h-9 rounded-[8px] border px-3 text-[13px]"
+                                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
+                              />
+                            </div>
+
+                            <div className="mt-4 rounded-[8px] px-3 py-1.5" style={{ backgroundColor: detailBarBg }}>
+                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Edging</p>
+                            </div>
+                            <div className="relative z-20 px-3 pt-1.5">
+                              <button
+                                type="button"
+                                disabled={productionReadOnly}
+                                onClick={(e) => toggleEdgingMenu(row.id, e.currentTarget)}
+                                aria-haspopup="menu"
+                                aria-expanded={edgingMenu?.rowId === row.id}
+                                aria-label="Edging"
+                                className="flex h-9 w-full min-w-0 items-center gap-1 rounded-[8px] border px-3 text-left text-[13px] disabled:opacity-70"
+                                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
+                              >
+                                <span className="min-w-0 flex-1 truncate">{boardEdgingShownName(row.edging)}</span>
+                                <ChevronDown size={14} className={`shrink-0 transition-transform duration-150 motion-reduce:transition-none ${edgingMenu?.rowId === row.id ? "rotate-180" : ""}`} style={{ color: "var(--text-muted)" }} />
+                              </button>
+                            </div>
+
+                            <div className="mt-4 grid grid-cols-3 gap-4 rounded-[8px] px-3 py-1.5 text-center" style={{ backgroundColor: detailBarBg }}>
+                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Grain</p>
+                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Lacquer</p>
+                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Sheet Size</p>
+                            </div>
+                            <div className="grid grid-cols-3 gap-4 px-3 pt-1.5">
+                              <div className="flex h-9 items-center justify-center">
+                                <QuoteExtraToggleSwitch
+                                  size="large"
+                                  disabled={productionReadOnly}
+                                  checked={row.grain}
+                                  onChange={(checked) => void onBoardFieldCommit(row.id, { grain: checked })}
+                                />
+                              </div>
+                              <div className="flex h-9 items-center justify-center">
+                                <QuoteExtraToggleSwitch
+                                  size="large"
+                                  disabled={productionReadOnly}
+                                  checked={row.lacquer}
+                                  onChange={(checked) => void onBoardFieldCommit(row.id, { lacquer: checked })}
+                                />
+                              </div>
+                              <GlassSelectDropdown
+                                fullWidth
+                                noTruncate
+                                disabled={productionReadOnly}
+                                value={row.sheetSize}
+                                options={["", ...sheetSizeOptions.map((opt) => `${opt.h} x ${opt.w}`)]}
+                                onChange={(next) => void onBoardFieldCommit(row.id, { sheetSize: next })}
+                                className="h-9 rounded-[8px] border px-2 text-[12px]"
+                                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
+                              />
+                            </div>
+                          </div>
+                          <div className="grid shrink-0 grid-cols-2 gap-[5px] px-[5px] pb-[5px]">
+                            <div className="flex flex-col items-center">
+                              <p className="pb-1.5 pt-3 text-[12px] font-bold uppercase tracking-[0.6px]" style={{ color: "var(--text-main)" }}>Sheets</p>
+                              <div
+                                className="flex w-full flex-1 items-center justify-center rounded-[15px] py-3 text-white"
+                                style={{ backgroundImage: "var(--success-gradient)" }}
+                              >
+                                <p className="text-[18px] font-medium leading-none" style={{ color: "#FFFFFF" }}>{requiredSheets}</p>
+                              </div>
+                            </div>
+                            <div className="flex flex-col items-center">
+                              <p className="pb-1.5 pt-3 text-[12px] font-bold uppercase tracking-[0.6px]" style={{ color: "var(--text-main)" }}>Edgetape</p>
+                              <div
+                                className="flex w-full flex-1 items-center justify-center rounded-[15px] py-3 text-white"
+                                style={{ backgroundImage: "var(--brand-gradient)" }}
+                              >
+                                <p className="text-[18px] font-medium leading-none" style={{ color: "#FFFFFF" }}>{requiredEdgetape}</p>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>,
+                    document.body,
+                  );
+                })()}
+    </>
+  );
+  // Board Settings (Production's overview, and a small job's Boards pop-up): its boards, Add board, and their pop-ups — a
+  // phone's board row, and a board in use that can't be removed.
+  // (Always — it's where edge tape is typed in by hand too.)
+  const showEdgeTapeCard = true;
+  const renderBoardSettings = () => (
+    <>
+              {/* Board Settings, and Edge Tape beside it when there's room for both (the width they're given — a container
+                  query, so the small job's narrower Boards pop-up stacks too) — the two the same height there — or below it. */}
+              <div className="@container">
+                <div className={`grid gap-4 ${showEdgeTapeCard ? "@min-[1300px]:grid-cols-[minmax(0,1fr)_minmax(380px,32%)]" : ""}`}>
+                <section
+                  className="glass-shine glass-shine-neutral glass-shine-panel relative z-10 min-w-0 overflow-visible rounded-[18px] border"
+                  style={tabContainerStyle}
+                >
+                  <div className="flex h-[50px] items-center justify-between rounded-t-[18px] border-b px-4" style={{ borderColor: "var(--glass-border)", backgroundColor: productionContainerHeaderBg }}>
+                    <p className="text-[14px] font-medium uppercase tracking-[1px]" style={{ color: "var(--text-main)" }}>Board Settings</p>
+                    <button
+                      type="button"
+                      disabled={productionReadOnly}
+                      onClick={(e) => void onAddBoardRow(e)}
+                      // Round, with the glass shine (lib/glass-shine.ts) in green — as the Design tab's Rooms.
+                      className="glass-shine inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
+                      style={glassShineStyle("#16A34A")}
+                      title="Add board"
+                      aria-label="Add board"
+                    >
+                      {/* The same + as the Design tab's Add room (round ends). */}
+                      <Plus size={24} strokeWidth={3} />
+                    </button>
+                  </div>
+                  {renderBoardSettingsRows()}
+                </section>
+                {/* Edge tape that isn't a board's own (edges set to it on pieces' drawings): each tape's colour, thickness and
+                    width, the metres the cutlist actually uses, and the metres with the excess (what to order). */}
+                {showEdgeTapeCard ? (
+                  <section
+                    className="glass-shine glass-shine-neutral glass-shine-panel @container relative min-w-0 overflow-visible rounded-[18px] border"
+                    style={tabContainerStyle}
+                  >
+                    <div className="flex h-[50px] items-center justify-between rounded-t-[18px] border-b px-4" style={{ borderColor: "var(--glass-border)", backgroundColor: productionContainerHeaderBg }}>
+                      <p className="text-[14px] font-medium uppercase tracking-[1px]" style={{ color: "var(--text-main)" }}>Edge Tape</p>
+                      <button
+                        type="button"
+                        disabled={productionReadOnly}
+                        onClick={addManualEdgeTape}
+                        // The same round green + as Board Settings' Add board.
+                        className="glass-shine inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
+                        style={glassShineStyle("#16A34A")}
+                        title="Add edge tape"
+                        aria-label="Add edge tape"
+                      >
+                        <Plus size={24} strokeWidth={3} />
+                      </button>
+                    </div>
+                    <div className="p-3 text-[12px]">
+                      {edgeTapeOrderTotals.length === 0 && manualEdgeTapes.length === 0 ? null : (
+                        <>
+                          <div className={`${EDGE_TAPE_CARD_GRID} items-center gap-1.5 px-2.5 text-[11px] font-bold`} style={{ color: projectPalette.textMuted }}>
+                            <p />
+                            <p>Colour</p>
+                            <p className="hidden text-center @min-[400px]:block">Thickness</p>
+                            <p className="hidden text-center @min-[400px]:block">Width</p>
+                            <p className="text-center" title="What the cutlist actually uses">Metres</p>
+                            <p className="text-right" title="With the excess at each end and the allowances in Company Settings › Production › Edge Tape — what to order">
+                              Total
+                            </p>
+                          </div>
+                          <div className="mt-2 space-y-2">
+                            {edgeTapeOrderTotals.map((line) => (
+                              <div
+                                key={line.tapeId}
+                                className={`${EDGE_TAPE_CARD_GRID} min-h-8 items-center gap-1.5 rounded-[10px] border px-2.5 py-1.5 text-[12px] font-medium`}
+                                style={{ color: "var(--text-main)", borderColor: projectPalette.border, backgroundColor: projectPalette.panelMuted }}
+                              >
+                                <span />
+                                <span className="min-w-0" title={line.label}>
+                                  <span className="block truncate">{line.name}</span>
+                                  {line.thicknessMm > 0 || line.widthMm > 0 ? (
+                                    <span className="block truncate text-[11px] @min-[400px]:hidden" style={{ color: projectPalette.textMuted }}>
+                                      {[line.thicknessMm, line.widthMm].filter((mm) => mm > 0).map((mm) => activeLength(mm)).join(" × ")}
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <span className="hidden text-center @min-[400px]:block">{line.thicknessMm > 0 ? activeLength(line.thicknessMm) : "-"}</span>
+                                <span className="hidden text-center @min-[400px]:block">{line.widthMm > 0 ? activeLength(line.widthMm) : "-"}</span>
+                                <span className="text-center">{line.actual ? `${line.actual} m` : "-"}</span>
+                                <span className="text-right font-semibold">{line.total ? `${line.total} m` : "-"}</span>
+                              </div>
+                            ))}
+                            {/* Typed in by hand: its colour, and the metres to order (as typed — nothing added). */}
+                            {manualEdgeTapes.map((entry) => {
+                              const metresText = manualEdgeTapeMetres(manualEdgeTapeDrafts[entry.id]?.metres ?? entry.metres);
+                              return (
+                                <div
+                                  key={entry.id}
+                                  className={`${EDGE_TAPE_CARD_GRID} min-h-8 items-center gap-1.5 rounded-[10px] border px-2.5 py-1.5 text-[12px] font-medium`}
+                                  style={{ color: "var(--text-main)", borderColor: projectPalette.border, backgroundColor: projectPalette.panelMuted }}
+                                >
+                                  <button
+                                    type="button"
+                                    disabled={productionReadOnly}
+                                    onClick={() => void saveManualEdgeTapes(manualEdgeTapes.filter((row) => row.id !== entry.id))}
+                                    // Board Settings' remove button: round, the glass shine in red.
+                                    className="glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
+                                    style={glassShineStyle("#EF4444")}
+                                    aria-label="Remove edge tape"
+                                    title="Remove"
+                                  >
+                                    <X size={17} className="mx-auto" strokeWidth={2.75} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={productionReadOnly}
+                                    ref={(el) => {
+                                      // (Just added with a +: its picker open straight away.)
+                                      if (el && entry.id === justAddedManualEdgeTapeId) {
+                                        setJustAddedManualEdgeTapeId("");
+                                        window.requestAnimationFrame(() => openManualEdgeTapeMenu(entry.id, el));
+                                      }
+                                    }}
+                                    onClick={(e) => {
+                                      if (manualEdgeTapeMenu?.id === entry.id) setManualEdgeTapeMenu(null);
+                                      else openManualEdgeTapeMenu(entry.id, e.currentTarget);
+                                    }}
+                                    aria-haspopup="menu"
+                                    aria-expanded={manualEdgeTapeMenu?.id === entry.id}
+                                    aria-label="Edge tape colour"
+                                    title={entry.colour || undefined}
+                                    className="flex h-7 w-full min-w-0 items-center gap-0.5 rounded-[8px] border px-2 text-left text-[12px] font-medium disabled:opacity-60"
+                                    style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
+                                  >
+                                    <span className="min-w-0 flex-1 truncate" style={entry.colour ? undefined : { color: projectPalette.textMuted }}>
+                                      {entry.colour ? boardEdgingShownName(entry.colour) : "Colour"}
+                                    </span>
+                                    <ChevronDown
+                                      size={12}
+                                      className={`shrink-0 transition-transform duration-150 motion-reduce:transition-none ${manualEdgeTapeMenu?.id === entry.id ? "rotate-180" : ""}`}
+                                      style={{ color: "var(--text-muted)" }}
+                                    />
+                                  </button>
+                                  {(() => {
+                                    const tape = edgeTapeForManualColour(entry.colour);
+                                    return (
+                                      <>
+                                        <span className="hidden text-center @min-[400px]:block">{tape && tape.thicknessMm > 0 ? activeLength(tape.thicknessMm) : "-"}</span>
+                                        <span className="hidden text-center @min-[400px]:block">{tape && tape.widthMm > 0 ? activeLength(tape.widthMm) : "-"}</span>
+                                      </>
+                                    );
+                                  })()}
+                                  <input
+                                    inputMode="decimal"
+                                    autoComplete="cs-edge-tape-metres"
+                                    disabled={productionReadOnly}
+                                    value={manualEdgeTapeDrafts[entry.id]?.metres ?? entry.metres}
+                                    onChange={(e) => {
+                                      const value = e.target.value.replace(/[^0-9.,]/g, "");
+                                      setManualEdgeTapeDrafts((prev) => ({ ...prev, [entry.id]: { ...(prev[entry.id] ?? {}), metres: value } }));
+                                    }}
+                                    onBlur={() => commitManualEdgeTapeField(entry.id, "metres")}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
+                                    }}
+                                    placeholder="m"
+                                    aria-label="Edge tape metres"
+                                    className="h-7 w-full min-w-0 rounded-[8px] border px-1 text-center text-[12px] font-medium disabled:opacity-60"
+                                    style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
+                                  />
+                                  <span className="text-right font-semibold" title="Ordered as typed">{metresText ? `${metresText} m` : "-"}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        disabled={productionReadOnly}
+                        onClick={addManualEdgeTape}
+                        // As Board Settings' + under its boards.
+                        className="glass-shine mt-3 inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
+                        style={glassShineStyle("#16A34A")}
+                        title="Add edge tape"
+                        aria-label="Add edge tape"
+                      >
+                        <Plus size={24} strokeWidth={3} />
+                      </button>
+                    </div>
+                  </section>
+                ) : null}
+                </div>
+              </div>
+                {manualEdgeTapeMenu
+                  ? (() => {
+                      const entry = manualEdgeTapes.find((row) => row.id === manualEdgeTapeMenu.id);
+                      if (!entry) return null;
+                      const options = edgeTapesSorted.map((tape) => ({ id: edgeTapeLabel(tape), label: edgeTapeLabel(tape) }));
+                      const now = String(entry.colour || "").trim();
+                      if (now && !options.some((option) => option.id.toLowerCase() === now.toLowerCase())) options.unshift({ id: now, label: now });
+                      const pick = (value: string) => {
+                        setManualEdgeTapeMenu(null);
+                        if (value === entry.colour) return;
+                        void saveManualEdgeTapes(manualEdgeTapes.map((row) => (row.id === entry.id ? { ...row, colour: value } : row)));
+                      };
+                      return (
+                        <EdgeTapeMenu
+                          key={manualEdgeTapeMenu.id}
+                          at={{ rect: manualEdgeTapeMenu.rect }}
+                          label="Edge tape colour"
+                          options={options}
+                          selectedId={options.find((option) => option.id.toLowerCase() === now.toLowerCase())?.id ?? null}
+                          onPick={(value) => {
+                            const tape = edgeTapesSorted.find((entryTape) => edgeTapeLabel(entryTape) === value);
+                            if (tape) pickEdgeTape(tape.id);
+                            pick(value);
+                          }}
+                          onClose={closeManualEdgeTapeMenu}
+                          onAddTape={productionReadOnly ? undefined : addTapeForEdging}
+                          defaultThicknessMm={mostUsedEdgeTapeThicknessMm}
+                          triggerRef={manualEdgeTapeMenuTriggerRef}
+                        />
+                      );
+                    })()
+                  : null}
+                {renderBoardSettingsPopups()}
+    </>
+  );
+  const renderCutlistBoardsDrawer = () => (
+    <>
+      <CutlistSideDrawer
+        open={isCutlistBoardsOpen}
+        label="Board Settings"
+        storageKey={`${String(user?.uid || "").trim()}:boards`}
+        isDarkMode={isDarkMode}
+        icon={<Layers size={14} />}
+        onClose={closeCutlistBoardsDrawer}
+        onDock={() => closeOtherCutlistDrawersInTheSide("boards")}
+        barButtonIds={["boards"]}
+        dockedWidth={920}
+        floatSize={{ w: 900, h: 360 }}
+        zIndex={cutlistDrawerZ("boards")}
+        onActivate={() => bringCutlistDrawerToFront("boards")}
+        drawerId="boards"
+      >
+        <CutlistDrawerHeader
+          title="Board Settings"
+          icon={<Layers size={15} />}
+          onClose={closeCutlistBoardsDrawer}
+          style={{
+            backgroundColor: "color-mix(in srgb, var(--panel-muted) 35%, transparent)",
+            backdropFilter: "blur(6px)",
+            WebkitBackdropFilter: "blur(6px)",
+            borderBottomColor: "var(--panel-border)",
+          }}
+        />
+        {/* (Narrower than its columns need — made smaller, popped out — it scrolls across.) */}
+        <div className="glass-scroll min-h-0 flex-1 overflow-auto">
+          <div className="min-w-[820px] px-1 pb-4">{renderBoardSettingsRows()}</div>
+        </div>
+      </CutlistSideDrawer>
+      {isCutlistBoardsOpen ? renderBoardSettingsPopups() : null}
+    </>
+  );
+  // A board renamed while the cutlist's rows are on it: whether to move them onto the new one (offerBoardChangeForCutlist) —
+  // on Production, and on the cutlist screen (its Board Settings drawer).
+  const boardChangePromptPortal =
+          shouldRenderBoardChangePrompt && boardChangePrompt && typeof document !== "undefined"
+            ? createPortal(
+                <div className="fixed inset-0 flex items-center justify-center px-4 py-4" style={{ zIndex: 2147483647 }}>
+                  {/* No way out but its two buttons: clicking off it does nothing — the rows on the old board have to be
+                      kept or changed. */}
+                  <div aria-hidden className="glass-modal-backdrop absolute inset-0" />
+                  <div ref={boardChangePromptPanelRef} role="alertdialog" aria-modal="true" className="glass-modal-panel relative w-[min(440px,96vw)] overflow-hidden" style={{ zIndex: 2147483647 }}>
+                    <GlassModalHeader title="Update the Cutlist?" />
+                    <div className="space-y-4 px-5 py-4 text-[12.5px]" style={{ color: "var(--text-main)" }}>
+                      <p>
+                        {`${boardChangePrompt.rowCount} ${boardChangePrompt.rowCount === 1 ? "row" : "rows"} in the cutlist ${
+                          boardChangePrompt.rowCount === 1 ? "uses" : "use"
+                        } `}
+                        <span className="font-semibold">{boardChangePrompt.oldLabel}</span>. Change {boardChangePrompt.rowCount === 1 ? "it" : "them"} to{" "}
+                        <span className="font-semibold">{boardChangePrompt.newLabel}</span>?
+                      </p>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={isApplyingBoardChange}
+                          onClick={() => setIsBoardChangePromptOpen(false)}
+                          className="h-9 rounded-[9px] border px-4 text-[12px] font-semibold hover:brightness-95 disabled:opacity-55"
+                          style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }}
+                        >
+                          Keep as Is
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isApplyingBoardChange}
+                          onClick={() => void applyBoardChangeToCutlist()}
+                          className="h-9 rounded-[9px] border px-4 text-[12px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
+                          style={{ backgroundImage: "var(--brand-gradient)", borderColor: "var(--brand-strong)" }}
+                        >
+                          {isApplyingBoardChange ? "Changing…" : `Change ${boardChangePrompt.rowCount} ${boardChangePrompt.rowCount === 1 ? "Row" : "Rows"}`}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>,
+                document.body,
+              )
+            : null;
 
   if (isSalesInitialFullscreen) {
     if (isCompactProjectViewport) {
@@ -52515,7 +56084,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   value={draft.board}
                   options={initialMeasureBoardOptions}
                   disabled={salesReadOnly}
-                  title={warningForCell(draft.id, "board") || undefined}
                   className={warningClassForCell(draft.id, "board")}
                   bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
                   border={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
@@ -52533,7 +56101,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 disabled={salesReadOnly}
                 value={draft.name}
                 onChange={(e) => updateInitialDraftCutlistRow(draft.id, { name: e.target.value })}
-                title={warningForCell(draft.id, "name") || undefined}
+                aria-description={warningForCell(draft.id, "name") || undefined}
                 className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] ${warningClassForCell(draft.id, "name")}`}
                 style={warningStyleForCell(draft.id, "name", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
               />
@@ -52584,7 +56152,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                       value={String(draft.height || "")}
                       options={drawerHeightLetterOptions}
                       disabled={salesReadOnly}
-                      title={warningForCell(draft.id, "height") || undefined}
                       className={warningClassForCell(draft.id, "height")}
                       bg={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
                       border={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
@@ -52600,7 +56167,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                     inputMode="decimal"
                     value={draft.height}
                     onChange={(e) => updateInitialDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })}
-                    title={warningForCell(draft.id, "height") || undefined}
+                    aria-description={warningForCell(draft.id, "height") || undefined}
                     className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`}
                     style={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
                   />
@@ -52614,7 +56181,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   inputMode="decimal"
                   value={draft.width}
                   onChange={(e) => updateInitialDraftCutlistRow(draft.id, { width: dimensionMathText(e.target.value) })}
-                  title={warningForCell(draft.id, "width") || undefined}
+                  aria-description={warningForCell(draft.id, "width") || undefined}
                   className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`}
                   style={warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
                 />
@@ -52627,7 +56194,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   inputMode="decimal"
                   value={draft.depth}
                   onChange={(e) => updateInitialDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })}
-                  title={warningForCell(draft.id, "depth") || undefined}
+                  aria-description={warningForCell(draft.id, "depth") || undefined}
                   className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "depth")}`}
                   style={warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
                 />
@@ -52644,7 +56211,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   pattern="[0-9]*"
                   value={draft.quantity}
                   onChange={(e) => updateInitialDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })}
-                  title={warningForCell(draft.id, "quantity") || undefined}
+                  aria-description={warningForCell(draft.id, "quantity") || undefined}
                   className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`}
                   style={warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
                 />
@@ -52937,7 +56504,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   activeKey={initialCutlistRoomFilter}
                   onSelect={setInitialCutlistRoomFilter}
                   onAddRoom={openAddRoom}
-                  canAddRoom={salesAccess.edit && !isSavingSalesRooms}
+                  canAddRoom={canAddRoomInDesign && !isSavingSalesRooms}
                 />
               </div>
             )}
@@ -52998,7 +56565,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
               activeKey={initialCutlistRoomFilter}
               onSelect={setInitialCutlistRoomFilter}
               onAddRoom={openAddRoom}
-              canAddRoom={salesAccess.edit && !isSavingSalesRooms}
+              canAddRoom={canAddRoomInDesign && !isSavingSalesRooms}
             />
             <CutlistIssuesSheet
               open={cutlistMobileIssuesScope === "initial" && issueItems.length > 0}
@@ -53079,6 +56646,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
               ) : null}
             </CutlistSheet>
             {cutlistShapeEditorPortal}
+            {cutlistWarningBubble}
             {addRoomModalPortal}
           </div>
         </ProtectedRoute>
@@ -53092,6 +56660,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         {renderInitialEntryRowMenu()}
         {renderCutlistRowHistoryPopup()}
         {renderCutlistPieceEditPopup()}
+{renderCabinetDrawingPopup()}
         {renderPieceNotice()}
         <div className="flex h-[100svh] min-h-0 flex-col overflow-hidden bg-[var(--bg-app)]">
           {/* Split into a fixed backdrop + content pair — see the mobile branch's own identical
@@ -53233,7 +56802,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                     })}
                   <button
                     type="button"
-                    disabled={!salesAccess.edit || isSavingSalesRooms}
+                    disabled={!canAddRoomInDesign || isSavingSalesRooms}
                     onClick={(e) => { addRoomPilotOriginElRef.current = e.currentTarget; addRoomFullscreenOriginElRef.current = e.currentTarget; setRoomModalOrigin(captureGlassModalOrigin(e)); void onAddCutlistRoom(); }}
                     className={`glass-shine relative z-[1] mt-2 ${CUTLIST_SIDEBAR_BUTTON_CLASS}`}
                     // (Green with the glass shine, as the production cutlist's.)
@@ -53771,7 +57340,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                           <td
                                             ref={registerCutlistWarnCellRef(row.id, key)}
                                             key={`im_full_list_c_${row.id}_${key}`}
-                                            className={`px-2 py-[3px] align-middle ${cutlistCellAlignClass(key)}`}
+                                            className={`px-2 py-[3px] align-middle ${cutlistCellAlignClass(key)} ${warningClassForCell(row.id, key)}`}
                                             style={{
                                               ...cutlistListColumnStyle(key),
                                               color: groupTextColor,
@@ -53789,7 +57358,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                           <td
                                             ref={registerCutlistWarnCellRef(row.id, key)}
                                             key={`im_full_list_c_${row.id}_${key}`}
-                                            className="px-2 py-[3px] text-center align-middle"
+                                            className={`px-2 py-[3px] text-center align-middle ${warningClassForCell(row.id, key)}`}
                                             style={{ ...cutlistListColumnStyle(key), color: groupTextColor }}
                                             title="Clashing — set on the shape"
                                             onDoubleClick={(e) => openCutlistShapeEditor(e, { mode: "row", rowId: row.id, scope: "initial" })}
@@ -53804,7 +57373,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                           <td
                                             ref={registerCutlistWarnCellRef(row.id, key)}
                                             key={`im_full_list_c_${row.id}_${key}`}
-                                            className={`px-2 py-[3px] align-middle ${cutlistCellAlignClass(key)}`}
+                                            className={`px-2 py-[3px] align-middle ${cutlistCellAlignClass(key)} ${warningClassForCell(row.id, key)}`}
                                             style={{ ...cutlistListColumnStyle(key), color: groupTextColor }}
                                             onDoubleClick={() => startInitialCellEdit(row, key)}
                                           >
@@ -53853,7 +57422,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                           <td
                                             ref={registerCutlistWarnCellRef(row.id, key)}
                                             key={`im_full_list_c_${row.id}_${key}`}
-                                            className={`px-2 py-[3px] align-middle ${cutlistCellAlignClass(key)}`}
+                                            className={`px-2 py-[3px] align-middle ${cutlistCellAlignClass(key)} ${warningClassForCell(row.id, key)}`}
                                             style={{ ...cutlistListColumnStyle(key), color: groupTextColor }}
                                             onDoubleClick={() => startInitialCellEdit(row, key)}
                                           >
@@ -53907,7 +57476,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                           <td
                                             ref={registerCutlistWarnCellRef(row.id, key)}
                                             key={`im_full_list_c_${row.id}_${key}`}
-                                            className={`px-2 py-[3px] align-middle ${cutlistCellAlignClass(key)}`}
+                                            className={`px-2 py-[3px] align-middle ${cutlistCellAlignClass(key)} ${warningClassForCell(row.id, key)}`}
                                             style={{ ...initialMeasureGroupGrainColumnStyle, color: groupTextColor }}
                                           >
                                             {rowBoardAllowsGrain ? (
@@ -53934,7 +57503,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                         <td
                                           ref={registerCutlistWarnCellRef(row.id, key)}
                                           key={`im_full_list_c_${row.id}_${key}`}
-                                          className={`px-2 py-[3px] align-middle ${cutlistCellAlignClass(key)}`}
+                                          className={`px-2 py-[3px] align-middle ${cutlistCellAlignClass(key)} ${warningClassForCell(row.id, key)}`}
                                           style={{ ...cutlistListColumnStyle(key), color: groupTextColor }}
                                           onDoubleClick={() => startInitialCellEdit(row, key)}
                                         >
@@ -54069,7 +57638,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
               </section>
             </div>
           </div>
-          {cutlistFieldWarningBubblesPortal}
+          {cutlistWarningBubble}
           {cutlistShapeEditorPortal}
           {addRoomModalPortal}
           {unlockEditModalPortal}
@@ -54132,27 +57701,32 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           {isFrontBankRow ? (() => {
             const boardManualArr = normalizeDoorFrontBoardManual(draft.doorFrontBoardManual, frontBankCount);
             const boardValuesArr = normalizeDoorFrontBoards(draft.doorFrontBoards, frontBankCount);
-            return renderFrontFieldStack(
+            const boardsShown = boardValuesArr.map((value, i) => (boardManualArr[i] ? value : value || draft.board));
+            return (
+              <div ref={registerCutlistWarnCellRef(draft.id, "board")}>
+                {renderFrontFieldStack(
               frontBankCount,
               boardManualArr,
               "Linked board — untick to give this front its own board",
               (index, linked) => onDraftFrontBoardLinkToggle(draft.id, index, linked),
               (index) => (
                 <BoardPillDropdown
-                  value={boardManualArr[index] ? boardValuesArr[index] : boardValuesArr[index] || draft.board}
+                  value={boardsShown[index]}
                   options={cutlistBoardOptions}
                   disabled={productionReadOnly}
-                  bg={draftFieldBg}
-                  border={draftFieldBorder}
-                  text={draftTextColor}
+                  bg={frontWarningFor(draft.id, "board", boardsShown, index).style({ backgroundColor: draftFieldBg }).backgroundColor}
+                  border={frontWarningFor(draft.id, "board", boardsShown, index).style({ borderColor: draftFieldBorder }).borderColor}
+                  text={frontWarningFor(draft.id, "board", boardsShown, index).style({ color: draftTextColor }).color}
                   size="compact"
-                  className="!h-8 !text-[11px]"
+                  className={`!h-8 !text-[11px]${frontWarningFor(draft.id, "board", boardsShown, index).className}`}
                   reserveRightIcon
                   getSize={boardSizeFor}
                   getLabel={boardDisplayLabel}
                   onChange={(next) => onDraftFrontBoardChange(draft.id, index, next)}
                 />
               ),
+            )}
+              </div>
             );
           })() : (
             <div ref={registerCutlistWarnCellRef(draft.id, "board")} className="relative z-[120] pointer-events-auto">
@@ -54160,7 +57734,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 value={draft.board}
                 options={cutlistBoardOptions}
                 disabled={productionReadOnly}
-                title={boardWarn || undefined}
                 className={warningClassForCell(draft.id, "board")}
                 bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
                 border={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
@@ -54182,6 +57755,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 isFrontBankRow ? (() => {
                   const nameManualArr = normalizeDoorFrontManualArray(draft.doorFrontNameManual, frontBankCount);
                   const nameValuesArr = normalizeDoorFrontTextArray(draft.doorFrontNames, frontBankCount);
+                  const namesShown = nameValuesArr.map((value, i) => (nameManualArr[i] ? value : value || draft.name));
                   return renderFrontFieldStack(
                     frontBankCount,
                     nameManualArr,
@@ -54190,20 +57764,19 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                     (index) => (
                       <PartNameSuggestionInput
                         disabled={productionReadOnly}
-                        value={nameManualArr[index] ? nameValuesArr[index] : nameValuesArr[index] || draft.name}
+                        value={namesShown[index]}
                         placeholder={nameManualArr[index] ? draft.name : undefined}
                         options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
                         matchPartType={draft.partType}
                         onChange={(next) => onDraftFrontNameChange(draft.id, index, next)}
-                        className="h-8 rounded-[6px] border bg-transparent px-1 pr-5 text-[11px] cs-frontbank-ghost"
-                        style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+                        className={`h-8 rounded-[6px] border bg-transparent px-1 pr-5 text-[11px] cs-frontbank-ghost${frontWarningFor(draft.id, "name", namesShown, index).className}`}
+                        style={frontWarningFor(draft.id, "name", namesShown, index).style({ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
                       />
                     ),
                   );
                 })() : (
                   <PartNameSuggestionInput
                     disabled={productionReadOnly}
-                    title={nameWarn || undefined}
                     value={draft.name}
                     options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
                         matchPartType={draft.partType}
@@ -54310,7 +57883,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                         value={draft.board}
                         options={cutlistBoardOptions}
                         disabled={productionReadOnly}
-                        title={boardWarn || undefined}
                         className={warningClassForCell(draft.id, "board")}
                         bg={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
                         border={warningStyleForCell(draft.id, "board", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
@@ -54326,7 +57898,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                       <p className="text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Part Name</p>
                       <PartNameSuggestionInput
                         disabled={productionReadOnly}
-                        title={nameWarn || undefined}
                         value={draft.name}
                         options={productionPartNameSuggestionsForRoom(draft.room, draft.name)}
                         matchPartType={draft.partType}
@@ -54350,15 +57921,15 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   <div className="grid grid-cols-5 gap-2">
                     <div className="space-y-1">
                       <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Height</p>
-                      <input ref={registerCutlistWarnCellRef(draft.id, "height")} disabled={productionReadOnly} inputMode="decimal" title={heightWarn || undefined} value={draft.height} onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+                      <input ref={registerCutlistWarnCellRef(draft.id, "height")} disabled={productionReadOnly} inputMode="decimal" aria-description={heightWarn || undefined} value={draft.height} onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) }, true)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`} style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
                     </div>
                     <div className="space-y-1">
                       <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Width</p>
-                      <input ref={registerCutlistWarnCellRef(draft.id, "width")} disabled={productionReadOnly} inputMode="decimal" title={widthWarn || undefined} value={draft.width} onChange={(e) => onDraftDoorOverallWidthChange(draft.id, e.target.value)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+                      <input ref={registerCutlistWarnCellRef(draft.id, "width")} disabled={productionReadOnly} inputMode="decimal" aria-description={widthWarn || undefined} value={draft.width} onChange={(e) => onDraftDoorOverallWidthChange(draft.id, e.target.value)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`} style={{ ...warningStyleForCell(draft.id, "width", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
                     </div>
                     <div className="space-y-1">
                       <p className="text-center text-[11px] font-bold" style={{ color: "var(--text-main)" }}>Quantity</p>
-                      <input ref={registerCutlistWarnCellRef(draft.id, "quantity")} disabled={productionReadOnly} inputMode="numeric" pattern="[0-9]*" title={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "quantity")}`} style={warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })} />
+                      <input ref={registerCutlistWarnCellRef(draft.id, "quantity")} disabled={productionReadOnly} inputMode="numeric" pattern="[0-9]*" aria-description={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "quantity")}`} style={warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })} />
                     </div>
                     <div className="space-y-1 col-span-2">
                       <div className="flex items-center justify-center gap-2">
@@ -54539,7 +58110,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 options={drawerHeightLetterOptionsForRoom(draft.room)}
                 optionValues={drawerBreakdownForRoom(draft.room).letterValueMap}
                 disabled={productionReadOnly}
-                title={heightWarn || undefined}
                 className={warningClassForCell(draft.id, "height")}
                 bg={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).backgroundColor ?? draftFieldBg}
                 border={warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }).borderColor ?? draftFieldBorder}
@@ -54592,6 +58162,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             ) : isFrontBankRow ? (() => {
               const heightManualArr = normalizeDoorFrontHeightManual(draft.doorFrontHeightManual, frontBankCount);
               const heightValuesArr = normalizeDoorFrontHeights(draft.doorFrontHeights, frontBankCount);
+              const heightsShown = heightValuesArr.map((value, i) => (heightManualArr[i] ? value : value || draft.height));
               return (
                 <div ref={registerCutlistWarnCellRef(draft.id, "height")}>
                   {renderFrontFieldStack(
@@ -54600,17 +58171,17 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 "Linked height — untick to give this front its own height",
                 (index, linked) => onDraftFrontHeightLinkToggle(draft.id, index, linked),
                 (index) => {
-                  const frontHeightValue = heightManualArr[index] ? heightValuesArr[index] : heightValuesArr[index] || draft.height;
+                  const frontHeightValue = heightsShown[index];
                   return (
                   <input
                     disabled={productionReadOnly}
                     inputMode="decimal"
-                    title={`Front ${index + 1} height`} data-sum-cell={`${draft.id}::frontHeight_${index}`}
+                    title={frontWarningFor(draft.id, "height", heightsShown, index).red ? undefined : `Front ${index + 1} height`} data-sum-cell={`${draft.id}::frontHeight_${index}`}
                     value={frontHeightValue}
                     placeholder={heightManualArr[index] ? draft.height : undefined}
                     onChange={(e) => onDraftFrontHeightChange(draft.id, index, e.target.value)}
-                    className="cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-1 pr-5 text-[11px] text-center cs-frontbank-ghost"
-                    style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor, ...(grainAxisSelected(String(draft.grainValue ?? ""), "height", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
+                    className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-1 pr-5 text-[11px] text-center cs-frontbank-ghost${frontWarningFor(draft.id, "height", heightsShown, index).className}`}
+                    style={{ ...frontWarningFor(draft.id, "height", heightsShown, index).style({ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(grainAxisSelected(String(draft.grainValue ?? ""), "height", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
                   />
                   );
                 },
@@ -54622,9 +58193,9 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 ref={registerCutlistWarnCellRef(draft.id, "height")}
                 disabled={productionReadOnly}
                 inputMode="decimal"
-                title={heightWarn || undefined}
+                aria-description={heightWarn || undefined}
                 value={draft.height}
-                onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) })}
+                onChange={(e) => updateDraftCutlistRow(draft.id, { height: dimensionMathText(e.target.value) }, true)}
                 className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "height")}`}
                 style={{ ...warningStyleForCell(draft.id, "height", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
               />
@@ -54677,6 +58248,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             })() : isFrontBankRow ? (() => {
               const widthManualArr = normalizeDoorFrontWidthManual(draft.doorFrontWidthManual, frontBankCount);
               const widthValuesArr = normalizeDoorFrontWidths(draft.doorFrontWidths, frontBankCount);
+              const widthsShown = widthValuesArr.map((value, i) => (widthManualArr[i] ? value : value || draft.width));
               return (
                 <div ref={registerCutlistWarnCellRef(draft.id, "width")}>
                   {renderFrontFieldStack(
@@ -54685,17 +58257,17 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 "Linked width — untick to give this front its own width",
                 (index, linked) => onDraftFrontWidthLinkToggle(draft.id, index, linked),
                 (index) => {
-                  const frontWidthValue = widthManualArr[index] ? widthValuesArr[index] : widthValuesArr[index] || draft.width;
+                  const frontWidthValue = widthsShown[index];
                   return (
                   <input
                     disabled={productionReadOnly}
                     inputMode="decimal"
-                    title={`Front ${index + 1} width`} data-sum-cell={`${draft.id}::frontWidth_${index}`}
+                    title={frontWarningFor(draft.id, "width", widthsShown, index).red ? undefined : `Front ${index + 1} width`} data-sum-cell={`${draft.id}::frontWidth_${index}`}
                     value={frontWidthValue}
                     placeholder={widthManualArr[index] ? draft.width : undefined}
                     onChange={(e) => onDraftFrontWidthChange(draft.id, index, e.target.value)}
-                    className="cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-1 pr-5 text-[11px] text-center cs-frontbank-ghost"
-                    style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor, ...(grainAxisSelected(String(draft.grainValue ?? ""), "width", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
+                    className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-1 pr-5 text-[11px] text-center cs-frontbank-ghost${frontWarningFor(draft.id, "width", widthsShown, index).className}`}
+                    style={{ ...frontWarningFor(draft.id, "width", widthsShown, index).style({ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(grainAxisSelected(String(draft.grainValue ?? ""), "width", draftBoardAllowsGrain ? grainDimensionChoicesForRow(draft) : undefined) ? { fontWeight: 700, textDecoration: "underline" } : {}) }}
                   />
                   );
                 },
@@ -54707,7 +58279,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 ref={registerCutlistWarnCellRef(draft.id, "width")}
                 disabled={productionReadOnly}
                 inputMode="decimal"
-                title={widthWarn || undefined}
+                aria-description={widthWarn || undefined}
                 value={draft.width}
                 onChange={(e) => onDraftDoorOverallWidthChange(draft.id, e.target.value)}
                 className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "width")}`}
@@ -54728,7 +58300,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   )}
                 </div>
               ) : (
-                <input ref={registerCutlistWarnCellRef(draft.id, "depth")} disabled={productionReadOnly} inputMode="decimal" title={depthWarn || undefined} value={draft.depth} onChange={(e) => updateDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "depth")}`} style={{ ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+                <input ref={registerCutlistWarnCellRef(draft.id, "depth")} disabled={productionReadOnly} inputMode="decimal" aria-description={depthWarn || undefined} value={draft.depth} onChange={(e) => updateDraftCutlistRow(draft.id, { depth: dimensionMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell(draft.id, "depth")}`} style={{ ...warningStyleForCell(draft.id, "depth", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }), ...(draftDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
               )}
             </div>
           )}
@@ -54740,7 +58312,10 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             {isFrontBankRow ? (() => {
               const quantityManualArr = normalizeDoorFrontManualArray(draft.doorFrontQuantityManual, frontBankCount);
               const quantityValuesArr = normalizeDoorFrontTextArray(draft.doorFrontQuantities, frontBankCount);
-              return renderFrontFieldStack(
+              const quantitiesShown = quantityValuesArr.map((value, i) => (quantityManualArr[i] ? value : value || draft.quantity));
+              return (
+                <div ref={registerCutlistWarnCellRef(draft.id, "quantity")}>
+                  {renderFrontFieldStack(
                 frontBankCount,
                 quantityManualArr,
                 "Linked quantity — untick to give this front its own quantity",
@@ -54750,17 +58325,19 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                     disabled={productionReadOnly}
                     inputMode="numeric"
                     pattern="[0-9]*"
-                    title={`Front ${index + 1} quantity`} data-sum-cell={`${draft.id}::frontQuantity_${index}`}
-                    value={quantityManualArr[index] ? quantityValuesArr[index] : quantityValuesArr[index] || draft.quantity}
+                    title={frontWarningFor(draft.id, "quantity", quantitiesShown, index).red ? undefined : `Front ${index + 1} quantity`} data-sum-cell={`${draft.id}::frontQuantity_${index}`}
+                    value={quantitiesShown[index]}
                     placeholder={quantityManualArr[index] ? draft.quantity : undefined}
                     onChange={(e) => onDraftFrontQuantityChange(draft.id, index, e.target.value)}
-                    className="cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-1 pr-5 text-[11px] text-center cs-frontbank-ghost"
-                    style={{ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor }}
+                    className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-1 pr-5 text-[11px] text-center cs-frontbank-ghost${frontWarningFor(draft.id, "quantity", quantitiesShown, index).className}`}
+                    style={frontWarningFor(draft.id, "quantity", quantitiesShown, index).style({ backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })}
                   />
                 ),
+              )}
+                </div>
               );
             })() : (
-              <input ref={registerCutlistWarnCellRef(draft.id, "quantity")} disabled={productionReadOnly || (isDrawerPartType(draft.partType) && !draftIsDoor)} inputMode="numeric" pattern="[0-9]*" title={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`} style={warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })} />
+              <input ref={registerCutlistWarnCellRef(draft.id, "quantity")} disabled={productionReadOnly || (isDrawerPartType(draft.partType) && !draftIsDoor)} inputMode="numeric" pattern="[0-9]*" aria-description={quantityWarn || undefined} value={draft.quantity} onChange={(e) => updateDraftCutlistRow(draft.id, { quantity: wholeMathText(e.target.value) })} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell(draft.id, "quantity")}`} style={warningStyleForCell(draft.id, "quantity", { backgroundColor: draftFieldBg, borderColor: draftFieldBorder, color: draftTextColor })} />
             )}
           </div>
           {!draftIsCabinetry ? (
@@ -54905,25 +58482,20 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       ) : null}
       {draftIsCabinetry ? (
         <div className="flex items-center gap-2">
-          <CabinetryKindToggle
+          <CabinetryKindTripleToggle
             value={draft.cabinetryKind || "base"}
             disabled={productionReadOnly}
-            onChange={(next) => updateDraftCutlistRow(draft.id, cabinetryKindChangePatch(draft, next))}
+            onChange={(next) => setCabinetDrawingShape(draft.id, { kind: next })}
           />
-          {(draft.cabinetryKind || "base") === "base" ? (
-            <label className="inline-flex items-center gap-1" title="Force a full Top instead of Rails on this Base cabinet">
-              <input
-                type="checkbox"
-                disabled={productionReadOnly}
-                checked={Boolean(draft.cabinetryFullTop)}
-                onChange={(e) => updateDraftCutlistRow(draft.id, { cabinetryFullTop: e.target.checked })}
-                className="h-3.5 w-3.5"
-              />
+          {(draft.cabinetryKind || "base") !== "wall" ? (
+            <label className="inline-flex items-center gap-1 gap-1.5" title="Force a full Top instead of Rails on this Base cabinet">
+              <GlassSwitch size="sm" checked={Boolean(draft.cabinetryFullTop)} disabled={productionReadOnly} ariaLabel="Full Top" onChange={(on) => updateDraftCutlistRow(draft.id, { cabinetryFullTop: on, cabinetryFullTopByTall: false })} />
               <span className="whitespace-nowrap text-[11px] font-medium" style={{ color: draftTextColor }}>Full Top</span>
             </label>
           ) : null}
         </div>
       ) : null}
+      {isDrawerPartType(draft.partType) && !isDoorPartType(draft.partType) ? renderNewHardwareSwitch(draft, draftTextColor) : null}
       <div className={`grid gap-1 ${wide ? "sm:col-span-2" : ""}`}>
         <p className="text-[10px] font-bold uppercase tracking-[1px]" style={{ color: draftTextColor }}>Information</p>
         {informationLinesFromValue(draft.information).map((line, idx) => (
@@ -55300,7 +58872,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   activeKey={cutlistRoomFilter}
                   onSelect={setCutlistRoomFilter}
                   onAddRoom={openAddRoom}
-                  canAddRoom={salesAccess.edit && !isSavingSalesRooms}
+                  canAddRoom={canAddRoomInProduction && !isSavingSalesRooms}
                   footer={notesButton}
                 />
               </div>
@@ -55421,7 +58993,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
               activeKey={cutlistRoomFilter}
               onSelect={setCutlistRoomFilter}
               onAddRoom={openAddRoom}
-              canAddRoom={salesAccess.edit && !isSavingSalesRooms}
+              canAddRoom={canAddRoomInProduction && !isSavingSalesRooms}
             />
             <CutlistIssuesSheet
               open={cutlistMobileIssuesScope === "production" && issueItems.length > 0}
@@ -55619,6 +59191,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             {renderCutlistCabinetryDrawer()}
             {cutlistLeaveCheckPortal}
             {cutlistShapeEditorPortal}
+            {cutlistWarningBubble}
             {addRoomModalPortal}
           </div>
         </ProtectedRoute>
@@ -55661,8 +59234,10 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
         {/* (Over it: a row's right-click menu — the List's or the Entry's — and Edit piece's pop-up from it.) */}
         {renderCutlistRowMenu()}
         {renderEntryRowMenu()}
+        {renderCabinetBubbleMenu()}
         {renderCutlistRowHistoryPopup()}
         {renderCutlistPieceEditPopup()}
+{renderCabinetDrawingPopup()}
         {renderPieceNotice()}
         <div className="flex h-[100svh] min-h-0 flex-col overflow-hidden bg-[var(--bg-app)]">
           <div ref={productionCutlistFullscreenScrollCallbackRef} className="min-h-0 flex-1 overflow-y-auto hide-native-scrollbar">
@@ -55816,7 +59391,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                     })}
                   <button
                     type="button"
-                    disabled={!salesAccess.edit || isSavingSalesRooms}
+                    disabled={!canAddRoomInProduction || isSavingSalesRooms}
                     onClick={(e) => { addRoomPilotOriginElRef.current = e.currentTarget; addRoomFullscreenOriginElRef.current = e.currentTarget; setRoomModalOrigin(captureGlassModalOrigin(e)); void onAddCutlistRoom(); }}
                     className={`glass-shine relative z-[1] mt-2 ${CUTLIST_SIDEBAR_BUTTON_CLASS}`}
                     // (The glass shine in green — as the Board Settings' and the Design tab's + buttons.)
@@ -55978,7 +59553,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                     </p>
                   </div>
                   <div className="ml-auto flex shrink-0 items-center gap-2 pr-1">
-                    {/* Select: tickboxes on the rows, to change several at once (renderCutlistBulkBar). */}
+                    {/* Select: tickboxes on the rows, to change several at once (renderCutlistBulkTools). */}
                     {!productionReadOnly ? (
                       <button
                         type="button"
@@ -56441,7 +60016,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                     const key = col.key as CutlistEditableField;
                                     const editing = isEditing(row.id, key);
                                     const alignClass = cutlistCellAlignClass(key);
-                                    const cellWarn = warningForCell(row.id, key);
                                     const cellWarnClass = warningClassForCell(row.id, key);
                                     if (col.key === "partType") {
                                       const options = Array.from(new Set([row.partType, ...partTypeOptions].filter(Boolean)));
@@ -56449,8 +60023,9 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                       const rowPartTextColor = isLightHex(rowPartColor) ? "#000000" : "#FFFFFF";
                                       return (
                                         <td
+                                          ref={registerCutlistWarnCellRef(row.id, key)}
                                           key={`${row.id}_${col.label}`}
-                                          className={`px-2 py-[3px] align-middle ${alignClass}`}
+                                          className={`px-2 py-[3px] align-middle ${alignClass} ${cellWarnClass}`}
                                           onDoubleClick={() => startCellEdit(row, "partType")}
                                           rowSpan={rowHasCabinetryRow ? 2 : undefined}
                                           style={{ ...cutlistListColumnStyle("partType"), color: groupTextColor }}
@@ -56489,8 +60064,9 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                       const options = Array.from(new Set([row.board, ...cutlistBoardOptions].filter(Boolean)));
                                       return (
                                         <td
+                                          ref={registerCutlistWarnCellRef(row.id, key)}
                                           key={`${row.id}_${col.label}`}
-                                          className={`px-2 py-[3px] align-middle ${alignClass}`}
+                                          className={`px-2 py-[3px] align-middle ${alignClass} ${cellWarnClass}`}
                                           onDoubleClick={() => startCellEdit(row, "board")}
                                           style={{ ...cutlistListColumnStyle("board"), color: groupTextColor }}
                                         >
@@ -56536,8 +60112,9 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                       const grainBubbleCenterPct = grainActiveIndex * grainSegmentWidthPct + grainSegmentWidthPct / 2;
                                       return (
                                         <td
+                                          ref={registerCutlistWarnCellRef(row.id, key)}
                                           key={`${row.id}_${col.label}`}
-                                          className={`px-2 py-[3px] align-middle ${alignClass}`}
+                                          className={`px-2 py-[3px] align-middle ${alignClass} ${cellWarnClass}`}
                                           style={{ ...cutlistListColumnStyle("grain"), color: groupTextColor }}
                                         >
                                           {rowBoardAllowsGrain ? (
@@ -56576,8 +60153,9 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                       const sizeGrainMatched = Boolean(sizeValue) && matchesGrainDimension(effectiveGrainValueForRow(row), sizeValue, col.key);
                                       return (
                                         <td
+                                          ref={registerCutlistWarnCellRef(row.id, key)}
                                           key={`${row.id}_${col.label}`}
-                                          className={`px-2 py-[3px] align-middle ${alignClass}`}
+                                          className={`px-2 py-[3px] align-middle ${alignClass} ${cellWarnClass}`}
                                           onDoubleClick={() => toggleShapeRowExpand(`production:${row.id}`)}
                                           title="Set by the shape"
                                           style={{
@@ -56594,8 +60172,9 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                     if (col.key === "depth" && isDrawerPartType(row.partType) && drawerDepthKeys(row).length > 0) {
                                       return (
                                         <td
+                                          ref={registerCutlistWarnCellRef(row.id, key)}
                                           key={`${row.id}_${col.label}`}
-                                          className={`px-2 py-[3px] align-middle ${alignClass}`}
+                                          className={`px-2 py-[3px] align-middle ${alignClass} ${cellWarnClass}`}
                                           style={{ ...cutlistListColumnStyle("depth"), color: groupTextColor }}
                                         >
                                           {renderDrawerDepthLines(row, drawerKeysInHeightOrder(row), groupTextColor)}
@@ -56628,7 +60207,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                                 options={drawerHeightLetterOptionsForRoom(row.room)}
                                                 optionValues={drawerBreakdownForRoom(row.room).letterValueMap}
                                                 compact
-                                                title={cellWarn || undefined}
                                                 className={cellWarnClass}
                                                 bg={warningStyleForCell(row.id, key, { backgroundColor: "var(--panel-bg)", borderColor: "var(--glass-border)", color: "var(--text-main)" }).backgroundColor ?? "var(--panel-bg)"}
                                                 border={warningStyleForCell(row.id, key, { backgroundColor: "var(--panel-bg)", borderColor: "var(--glass-border)", color: "var(--text-main)" }).borderColor ?? "var(--glass-border)"}
@@ -56774,8 +60352,9 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                       const mainEditingInfoLines = editingInfoLines;
                                       return (
                                         <td
+                                          ref={registerCutlistWarnCellRef(row.id, key)}
                                           key={`${row.id}_${col.label}`}
-                                          className={`px-2 py-[3px] align-middle ${alignClass}`}
+                                          className={`px-2 py-[3px] align-middle ${alignClass} ${cellWarnClass}`}
                                           onDoubleClick={() => startCellEdit(row, key, 0)}
                                           rowSpan={rowHasCabinetryRow ? 2 : undefined}
                                           style={{ ...cutlistListColumnStyle(key), color: groupTextColor }}
@@ -56886,11 +60465,18 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                             className={`cutlist-field h-6 w-full rounded-[8px] border border-[var(--glass-border)] bg-[var(--panel-bg)] px-1 text-[11px] text-[var(--text-main)] ${alignClass}`}
                                           />
                                         ) : (
-                                          isGrainMatchedDimension ? (
-                                            <span>{displayValue}</span>
-                                          ) : (
-                                            displayValue
-                                          )
+                                          <>
+                                            {isGrainMatchedDimension ? <span>{displayValue}</span> : displayValue}
+                                            {key === "name" && row.existingHardware && isDrawerPartType(row.partType) ? (
+                                              <span
+                                                className="ml-1.5 inline-flex rounded-full border px-1.5 text-[10px] font-medium"
+                                                style={{ borderColor: "var(--glass-border)", color: "var(--text-muted)" }}
+                                                title="New Hardware is off: its drawers aren't ordered in Hardware"
+                                              >
+                                                Existing hardware
+                                              </span>
+                                            ) : null}
+                                          </>
                                         )}
                                       </td>
                                     );
@@ -56921,7 +60507,15 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                       className="relative z-[60] overflow-visible px-2 pb-[4px] pt-0"
                                       style={{ width: "auto", maxWidth: "none" }}
                                     >
-                                      {renderCabinetryRowFields(cabinetRow, { readOnly: productionReadOnly, textColor: groupTextColor, divider: palette.divider })}
+                                      {renderCabinetryRowFields(cabinetRow, {
+                                        readOnly: productionReadOnly,
+                                        textColor: groupTextColor,
+                                        divider: palette.divider,
+                                        onDrawing:
+                                          !rowCustomCabinet && !row.parentRowId && !isCompactProjectViewport && isCabinetryPartType(row.partType)
+                                            ? () => openCutlistListEdit("production", row.id, { drawing: true })
+                                            : undefined,
+                                      })}
                                     </td>
                                       );
                                     })}
@@ -57074,6 +60668,32 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                       if (col.key === "clashing") value = joinClashing(piece.clashLeft, piece.clashRight);
                                       if (col.key === "information") value = overflowInfoLines[pieceIdx] ?? "";
                                       if (col.key === "grain") value = "";
+                                      // (Under its part type, on the drop-down's first line: its New Hardware switch.)
+                                      if (col.key === "partType" && pieceIdx === 0 && !rowIsDoor) {
+                                        return (
+                                          <td
+                                            key={`${row.id}_${piece.key}_${col.key}`}
+                                            className="relative z-[5] overflow-visible px-2 py-[3px] align-middle"
+                                            style={cutlistListColumnStyle(key)}
+                                          >
+                                            <label
+                                              className="inline-flex items-center gap-1.5 whitespace-nowrap"
+                                              title={row.existingHardware ? "Using the client's existing hardware: its drawers aren't ordered in Hardware" : "New runners for its drawers, ordered in Hardware"}
+                                            >
+                                              <GlassSwitch
+                                                size="sm"
+                                                checked={!row.existingHardware}
+                                                disabled={productionReadOnly}
+                                                ariaLabel="New Hardware"
+                                                onChange={(on) => void setCutlistRowNewHardware(row.id, on)}
+                                              />
+                                              <span className="text-[11px] font-medium" style={{ color: groupTextColor }}>
+                                                New Hardware
+                                              </span>
+                                            </label>
+                                          </td>
+                                        );
+                                      }
                                       return (
                                         <td
                                           key={`${row.id}_${piece.key}_${col.key}`}
@@ -57168,18 +60788,19 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             </div>
           </div>
           </div>
-          {cutlistFieldWarningBubblesPortal}
+          {cutlistWarningBubble}
           {cutlistLeaveCheckPortal}
           {cutlistShapeEditorPortal}
           {addRoomModalPortal}
           {unlockEditModalPortal}
           {/* The floating bar: Notes and Contractors, at the bottom of the screen over the cutlist — the Quote window's
               pill (its look, and popping in and out). Pops away once the screen's scrolled right down (and back up as
-              it's scrolled up again); stays when there's nothing to scroll. Centred on the cutlist (the rooms column's
-              190px off its left on a wide screen). Popping in with a little bounce, and away with a pop
+              it's scrolled up again); stays when there's nothing to scroll, and while the list's Select is on — its tools
+              then in place of the bar's own buttons. Centred on the cutlist (the rooms column's 190px off its left on a
+              wide screen). Popping in with a little bounce, and away with a pop
               (glass-bar-pop / -pop-away — globals.css). */}
-          {isCutlistSelectMode ? renderCutlistBulkBar() : renderCutlistAttentionBubble()}
-          {productionCutlistBarShown && !isCutlistSelectMode ? (
+          {renderCutlistAttentionBubble()}
+          {productionCutlistBarShown ? (
             <div data-bottom-bar=""
               className="cutlist-floating-bar pointer-events-none fixed bottom-6 right-0 z-[96] flex justify-center px-4"
               // (Moving with the Rooms column: at once as it opens, once its rooms have slid out as it closes.)
@@ -57189,7 +60810,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
               }}
             >
               <div
-                className={`pointer-events-auto flex items-center gap-1.5 rounded-full border p-1.5 ${
+                // (No gap of its own: it's in its buttons' places.)
+                className={`pointer-events-auto flex flex-wrap items-center justify-center rounded-[25px] border px-[3px] py-1.5 ${
                   productionCutlistBarLeaving ? "glass-bar-pop-away" : "glass-bar-pop"
                 }`}
                 style={{
@@ -57200,13 +60822,14 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   boxShadow: "inset 0 1px 0 var(--glass-highlight), var(--shadow-glass), 0 16px 40px rgba(15,23,42,0.25)",
                 }}
                 role="toolbar"
-                aria-label="Cutlist"
+                aria-label={isCutlistSelectMode ? "Change the picked parts" : "Cutlist"}
               >
                 {/* Each one's drawer opened by its button; open, brought to the front — or, in front already, closed.
                     The contractors a button each when there are few enough and room for them, else one menu. */}
                 {renderCutlistBarButtons(
                   contractorOptions.length <= CUTLIST_BAR_MAX_CONTRACTOR_BUTTONS && cutlistBarFitsContractors,
                 )}
+                {renderCutlistBulkTools()}
               </div>
             </div>
           ) : null}
@@ -57227,6 +60850,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           {renderProductionNotesDrawer()}
           {renderContractorNotesDrawers()}
           {renderCutlistCabinetryDrawer()}
+          {renderCutlistBoardsDrawer()}
+          {boardChangePromptPortal}
           {contractorsMenuRect && typeof document !== "undefined"
             ? createPortal(
                 <div
@@ -57750,6 +61375,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           {/* (Over it: the CNC Cutlist's menu and Edit piece's pop-up — a phone's, the Edit sheet.) */}
           {renderCncPieceMenu()}
           {renderCutlistPieceEditPopup()}
+{renderCabinetDrawingPopup()}
           {isCompactProjectViewport ? renderProductionListEditSheet() : null}
           {renderPieceNotice()}
           {/* Same shared-backdrop-behind-a-fixed-bar treatment as the Quote/Specifications
@@ -60422,7 +64048,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
               page's own background, which would show through the pill's blur as a mismatched seam. */}
           {!isCompactProjectViewport && (
             <div data-bottom-bar=""
-              className="fixed bottom-6 left-1/2 z-[95] flex -translate-x-1/2 items-center gap-1.5 rounded-full border p-1.5"
+              // (No gap of its own: it's in its buttons' places — FloatingBarSlot.)
+              className="glass-bar-pop fixed bottom-6 left-1/2 z-[95] flex -translate-x-1/2 items-center rounded-full border px-[3px] py-1.5"
               style={{
                 borderColor: "var(--glass-border)",
                 backgroundColor: "var(--glass-modal-bg)",
@@ -60533,7 +64160,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   key={quoteGridEditorKey}
                   value={displayedQuoteGrid}
                   onChange={onQuoteGridChange}
-                  commitWhileTyping
                   className="flex w-full flex-col"
                   companyLogoUrl={quoteCompanyLogoPath || undefined}
                   companyColor={companyThemeColor || undefined}
@@ -61991,7 +65617,8 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
               page's own background, which would show through the pill's blur as a mismatched seam. */}
           {!isCompactProjectViewport && (
             <div data-bottom-bar=""
-              className="fixed bottom-6 left-1/2 z-[95] flex -translate-x-1/2 items-center gap-1.5 rounded-full border p-1.5"
+              // (No gap of its own: it's in its buttons' places — FloatingBarSlot.)
+              className="glass-bar-pop fixed bottom-6 left-1/2 z-[95] flex -translate-x-1/2 items-center rounded-full border px-[3px] py-1.5"
               style={{
                 borderColor: "var(--glass-border)",
                 backgroundColor: "var(--glass-modal-bg)",
@@ -62089,7 +65716,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                   key={specsSheetEditorKey}
                   value={displayedSpecsSheetGrid}
                   onChange={onSpecsSheetChange}
-                  commitWhileTyping
                   className="flex w-full flex-col"
                   companyLogoUrl={quoteCompanyLogoPath || undefined}
                   companyColor={companyThemeColor || undefined}
@@ -62900,6 +66526,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             <input
               value={comparisonNameDraft}
               onChange={(e) => setComparisonNameDraft(e.target.value)}
+              onBlur={() => saveActiveComparisonRef.current()}
               disabled={!salesAccess.edit}
               placeholder="Name it, e.g. Lacquer upgrade"
               aria-label="Upgrade name"
@@ -63518,7 +67145,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
               sight however far the pieces are scrolled (a computer has the summary beside them). */}
           {isCompactProjectViewport && salesAccess.view && initialCutlistRows.length > 0 ? (
             <div data-bottom-bar=""
-              className="fixed bottom-6 left-1/2 z-[95] flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-3 rounded-full border py-1.5 pl-4 pr-1.5"
+              className="fixed bottom-6 left-1/2 z-[95] flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 items-center rounded-full border py-1.5 pl-4 pr-1.5"
               style={{
                 borderColor: "var(--glass-border)",
                 backgroundColor: "var(--glass-modal-bg)",
@@ -63530,17 +67157,24 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
               <span className="text-[11px] font-bold uppercase tracking-[0.6px]" style={{ color: "var(--text-main)" }}>
                 Difference
               </span>
-              {upgradeDeltaBubble(comparisonPricing.hasTarget ? comparisonPricing.delta : 0, false)}
-              <button
-                type="button"
-                disabled={!comparisonWordingText}
-                onClick={() => void copyComparisonWording()}
-                className="glass-shine inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[12px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
-                style={glassShineStyle("var(--brand)")}
-              >
-                <Copy size={12} />
-                {comparisonCopyFeedback ? "Copied!" : "Copy"}
-              </button>
+              {/* (Each its own place in the bar — BarMorphSlot: it keeps to their width as the difference changes.) */}
+              <BarMorphSlot visible>
+                <div className="flex px-3">{upgradeDeltaBubble(comparisonPricing.hasTarget ? comparisonPricing.delta : 0, false)}</div>
+              </BarMorphSlot>
+              {[false, true].map((copied) => (
+                <BarMorphSlot key={copied ? "copied" : "copy"} visible={Boolean(comparisonCopyFeedback) === copied}>
+                  <button
+                    type="button"
+                    disabled={!comparisonWordingText}
+                    onClick={() => void copyComparisonWording()}
+                    className="glass-shine inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
+                    style={glassShineStyle("var(--brand)")}
+                  >
+                    <Copy size={12} />
+                    {copied ? "Copied!" : "Copy"}
+                  </button>
+                </BarMorphSlot>
+              ))}
             </div>
           ) : null}
           {shouldRenderNewComparisonConfirmModal && typeof document !== "undefined"
@@ -63709,785 +67343,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     );
   }
 
-  // Board Settings (Production's overview, and a small job's Boards pop-up): its boards, Add board, and their pop-ups — a
-  // phone's board row, and a board in use that can't be removed.
-  // (Always — it's where edge tape is typed in by hand too.)
-  const showEdgeTapeCard = true;
-  const renderBoardSettings = () => (
-    <>
-              {/* Board Settings, and Edge Tape beside it when there's room for both (the width they're given — a container
-                  query, so the small job's narrower Boards pop-up stacks too) — the two the same height there — or below it. */}
-              <div className="@container">
-                <div className={`grid gap-4 ${showEdgeTapeCard ? "@min-[1300px]:grid-cols-[minmax(0,1fr)_minmax(380px,32%)]" : ""}`}>
-                <section
-                  className="glass-shine glass-shine-neutral glass-shine-panel relative z-10 min-w-0 overflow-visible rounded-[18px] border"
-                  style={tabContainerStyle}
-                >
-                  <div className="flex h-[50px] items-center justify-between rounded-t-[18px] border-b px-4" style={{ borderColor: "var(--glass-border)", backgroundColor: productionContainerHeaderBg }}>
-                    <p className="text-[14px] font-medium uppercase tracking-[1px]" style={{ color: "var(--text-main)" }}>Board Settings</p>
-                    <button
-                      type="button"
-                      disabled={productionReadOnly}
-                      onClick={(e) => void onAddBoardRow(e)}
-                      // Round, with the glass shine (lib/glass-shine.ts) in green — as the Design tab's Rooms.
-                      className="glass-shine inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
-                      style={glassShineStyle("#16A34A")}
-                      title="Add board"
-                      aria-label="Add board"
-                    >
-                      {/* The same + as the Design tab's Add room (round ends). */}
-                      <Plus size={24} strokeWidth={3} />
-                    </button>
-                  </div>
-                  <div className="p-3 text-[12px]">
-                    {isCompactProjectViewport ? (
-                      <>
-                        <div className="mb-2 grid items-center gap-3" style={{ gridTemplateColumns: "minmax(0,1fr) 56px 76px" }}>
-                          <p />
-                          <p className="text-right text-[10px] font-bold uppercase tracking-[0.5px]" style={{ color: projectPalette.textMuted }}>
-                            Sheets
-                          </p>
-                          <p className="text-right text-[10px] font-bold uppercase tracking-[0.5px]" style={{ color: projectPalette.textMuted }}>
-                            Edgetape
-                          </p>
-                        </div>
-                        <div className="space-y-2">
-                          {productionForm.boardTypes.map((row, rowIndex) => {
-                            const requiredSheets = requiredSheetCountByBoardRowId[row.id] ?? 0;
-                            const requiredEdgetape = requiredEdgetapeByBoardRowId[row.id] ?? row.edgetape;
-                            return (
-                              <button
-                                key={row.id}
-                                type="button"
-                                onClick={(e) => {
-                                  boardRowDetailOriginElRef.current = e.currentTarget;
-                                  setBoardRowDetailOrigin(captureGlassModalOrigin(e));
-                                  setBoardRowDetailId(row.id);
-                                  setIsBoardRowDetailOpen(true);
-                                }}
-                                className="grid w-full items-center gap-3 rounded-[12px] border p-3 text-left hover:brightness-95"
-                                style={{
-                                  gridTemplateColumns: "minmax(0,1fr) 56px 76px",
-                                  borderColor: projectPalette.border,
-                                  backgroundColor: projectPalette.panelMuted,
-                                }}
-                              >
-                                <span className="flex min-w-0 items-center gap-2">
-                                  <BoardSizeBubble size={shortSheetHeight(String(row.sheetSize || ""))} />
-                                  <span className="min-w-0 truncate text-[12px] font-medium tracking-[0.7px]" style={{ color: "var(--text-main)" }}>
-                                    {row.colour
-                                      ? [row.colour, row.thickness ? activeLength(row.thickness) : "", row.finish].filter(Boolean).join(" ")
-                                      : `Board ${rowIndex + 1}`}
-                                  </span>
-                                </span>
-                                <p className="text-right text-[12px] font-semibold" style={{ color: "var(--text-main)" }}>
-                                  {requiredSheets}
-                                </p>
-                                <p className="text-right text-[12px] font-semibold" style={{ color: "var(--text-main)" }}>
-                                  {requiredEdgetape}
-                                </p>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </>
-                    ) : (
-                      <>
-                        <div className="grid items-center gap-2 text-[11px] font-bold" style={{ color: projectPalette.textMuted, gridTemplateColumns: boardSettingsRowGridTemplate }}>
-                          <p></p>
-                          <p>Colour</p>
-                          <p className="text-center">Thickness</p>
-                          <p className="text-center">Finish</p>
-                          <p className="text-center">Edging</p>
-                          <p className="text-center">Grain</p>
-                          <p className="text-center">Lacquer</p>
-                          <p className="text-center">Sheet Size</p>
-                          <p className="text-center">Sheets</p>
-                          <p className="text-center">Edgetape</p>
-                        </div>
-                        <div className="mt-2 space-y-2">
-                          {productionForm.boardTypes.map((row) => (
-                            <div key={row.id} className="row-glow-anchor grid items-center gap-2" style={{ gridTemplateColumns: boardSettingsRowGridTemplate }}>
-                              <div className="row-glow" data-active={hoveredBoardRemoveRowId === row.id} />
-                              {(() => {
-                                const requiredSheets = requiredSheetCountByBoardRowId[row.id] ?? 0;
-                                return (
-                                  <>
-                              <button
-                                disabled={productionReadOnly}
-                                onClick={(e) => { boardRowDeleteBlockedOriginElRef.current = e.currentTarget; setBoardRowModalOrigin(captureGlassModalOrigin(e)); void onRemoveBoardRow(row.id); }}
-                                onMouseEnter={() => setHoveredBoardRemoveRowId(row.id)}
-                                onMouseLeave={() => setHoveredBoardRemoveRowId((prev) => (prev === row.id ? "" : prev))}
-                                // Round, with the glass shine (lib/glass-shine.ts) in red — as the Design tab's Rooms.
-                                className="glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
-                                style={glassShineStyle("#EF4444")}
-                                aria-label="Remove board"
-                              >
-                                <X size={17} className="mx-auto" strokeWidth={2.75} />
-                              </button>
-                              <div className="relative z-20">
-                                <input
-                                  // No browser autofill — its own suggestions list opens here (an autocomplete value
-                                  // the browser doesn't recognise; "off" isn't always kept to).
-                                  autoComplete="cs-board-field"
-                                  ref={(el) => { boardColourInputRefs.current[row.id] = el; }}
-                                  disabled={productionReadOnly}
-                                  value={row.colour}
-                                  onFocus={() => {
-                                    boardColourEditStartRef.current[row.id] = String(row.colour || "").trim();
-                                    setActiveBoardColourSuggestionsRowId(row.id);
-                                  }}
-                                  onChange={(e) => {
-                                    onBoardFieldDraftChange(row.id, { colour: e.target.value });
-                                    setActiveBoardColourSuggestionsRowId(row.id);
-                                  }}
-                                  onBlur={(e) => {
-                                    const previousColour = String(
-                                      boardColourEditStartRef.current[row.id] ?? row.colour ?? "",
-                                    ).trim();
-                                    delete boardColourEditStartRef.current[row.id];
-                                    window.setTimeout(() => {
-                                      setActiveBoardColourSuggestionsRowId((prev) => (prev === row.id ? null : prev));
-                                    }, 120);
-                                    commitBoardColourChange(row.id, e.target.value, previousColour);
-                                  }}
-                                  onKeyDown={(e) => {
-                                    if (e.key === "Escape") {
-                                      setActiveBoardColourSuggestionsRowId(null);
-                                    }
-                                  }}
-                                  className="h-7 w-full rounded-[8px] border px-2 text-[12px]"
-                                  style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
-                                />
-                                {activeBoardColourSuggestionsRowId === row.id && boardColourDropdownRect &&
-                                  typeof document !== "undefined" &&
-                                  (() => {
-                                    const query = String(row.colour || "").trim().toLowerCase();
-                                    const starts = boardColourSuggestions.filter((c) => c.toLowerCase().startsWith(query));
-                                    const contains = boardColourSuggestions.filter(
-                                      (c) => !c.toLowerCase().startsWith(query) && c.toLowerCase().includes(query),
-                                    );
-                                    const filtered = (query ? [...starts, ...contains] : boardColourSuggestions).slice(0, 20);
-                                    if (!filtered.length) return null;
-                                    return createPortal(
-                                      <div
-                                        data-board-suggestions-menu="true"
-                                        className="fixed max-h-[220px] w-[220px] overflow-auto rounded-[8px] border p-1 shadow-[0_12px_28px_rgba(15,23,42,0.14)]"
-                                        style={{
-                                          left: boardColourDropdownRect.left,
-                                          top: boardColourDropdownRect.top,
-                                          zIndex: 2147483647,
-                                          borderColor: projectPalette.border,
-                                          backgroundColor: projectPalette.panelBg,
-                                        }}
-                                        onMouseDown={(ev) => ev.preventDefault()}
-                                      >
-                                        {filtered.map((colour) => (
-                                          <button
-                                            key={`${row.id}_${colour}`}
-                                            type="button"
-                                            onMouseDown={(ev) => ev.preventDefault()}
-                                            onClick={() => {
-                                              const previousColour = String(
-                                                boardColourEditStartRef.current[row.id] ?? row.colour ?? "",
-                                              ).trim();
-                                              delete boardColourEditStartRef.current[row.id];
-                                              setActiveBoardColourSuggestionsRowId(null);
-                                              commitBoardColourChange(row.id, colour, previousColour);
-                                            }}
-                                            className="block w-full rounded-[6px] px-2 py-1 text-left text-[12px] font-semibold hover:bg-[color-mix(in_srgb,var(--text-main)_7%,transparent)] max-md:rounded-[8px] max-md:px-3 max-md:py-2.5 max-md:text-[15px]"
-                                            style={{ color: "var(--text-main)" }}
-                                          >
-                                            {colour}
-                                          </button>
-                                        ))}
-                                      </div>,
-                                      document.body,
-                                    );
-                                  })()}
-                              </div>
-                              <GlassSelectDropdown
-                                fullWidth
-                                noTruncate
-                                disabled={productionReadOnly}
-                                value={row.thickness}
-                                options={["", ...boardThicknessOptions]}
-                                getLabel={(opt) => (opt ? activeLength(opt, { withUnit: false }) : "")}
-                                fieldSuffix={activeUnitLabel()}
-                                onChange={(next) => void onBoardFieldCommit(row.id, { thickness: next })}
-                                className="h-7 rounded-[8px] border px-2 text-[12px]"
-                                style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
-                              />
-                              <GlassSelectDropdown
-                                fullWidth
-                                noTruncate
-                                disabled={productionReadOnly}
-                                value={row.finish}
-                                options={["", ...boardFinishOptions]}
-                                onChange={(next) => void onBoardFieldCommit(row.id, { finish: next })}
-                                className="h-7 rounded-[8px] border px-2 text-[12px]"
-                                style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
-                              />
-                              <div className="relative z-20 min-w-0">
-                                <button
-                                  type="button"
-                                  disabled={productionReadOnly}
-                                  onClick={(e) => toggleEdgingMenu(row.id, e.currentTarget)}
-                                  aria-haspopup="menu"
-                                  aria-expanded={edgingMenu?.rowId === row.id}
-                                  aria-label="Edging"
-                                  title={row.edging || undefined}
-                                  className="flex h-7 w-full min-w-0 items-center gap-0.5 rounded-[8px] border px-1.5 text-left text-[12px] disabled:opacity-70"
-                                  style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
-                                >
-                                  <span className="min-w-0 flex-1 truncate">{boardEdgingShownName(row.edging)}</span>
-                                  <ChevronDown size={12} className={`shrink-0 transition-transform duration-150 motion-reduce:transition-none ${edgingMenu?.rowId === row.id ? "rotate-180" : ""}`} style={{ color: "var(--text-muted)" }} />
-                                </button>
-                              </div>
-                              <div className="flex justify-center">
-                                <QuoteExtraToggleSwitch
-                                  size="medium"
-                                  disabled={productionReadOnly}
-                                  checked={row.grain}
-                                  onChange={(checked) => void onBoardFieldCommit(row.id, { grain: checked })}
-                                />
-                              </div>
-                              <div className="flex justify-center">
-                                <QuoteExtraToggleSwitch
-                                  size="medium"
-                                  disabled={productionReadOnly}
-                                  checked={row.lacquer}
-                                  onChange={(checked) => void onBoardFieldCommit(row.id, { lacquer: checked })}
-                                />
-                              </div>
-                              <GlassSelectDropdown
-                                fullWidth
-                                noTruncate
-                                disabled={productionReadOnly}
-                                value={row.sheetSize}
-                                options={["", ...sheetSizeOptions.map((opt) => `${opt.h} x ${opt.w}`)]}
-                                onChange={(next) => void onBoardFieldCommit(row.id, { sheetSize: next })}
-                                className="h-7 rounded-[8px] border px-2 text-[12px]"
-                                style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
-                              />
-                              <p className="text-center text-[12px] font-semibold" style={{ color: "var(--text-main)" }}>{requiredSheets}</p>
-                              <p className="text-center text-[12px] font-semibold" style={{ color: "var(--text-main)" }}>
-                                {requiredEdgetapeByBoardRowId[row.id] ?? row.edgetape}
-                              </p>
-                                  </>
-                                );
-                              })()}
-                            </div>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      disabled={productionReadOnly}
-                      onClick={(e) => void onAddBoardRow(e)}
-                      // Round, with the glass shine (lib/glass-shine.ts) in green — as the Design tab's Rooms.
-                      className="glass-shine mt-3 inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
-                      style={glassShineStyle("#16A34A")}
-                      title="Add board"
-                      aria-label="Add board"
-                    >
-                      {/* The same + as the Design tab's Add room (round ends). */}
-                      <Plus size={24} strokeWidth={3} />
-                    </button>
-                  </div>
-                </section>
-                {/* Edge tape that isn't a board's own (edges set to it on pieces' drawings): each tape's colour, thickness and
-                    width, the metres the cutlist actually uses, and the metres with the excess (what to order). */}
-                {showEdgeTapeCard ? (
-                  <section
-                    className="glass-shine glass-shine-neutral glass-shine-panel @container relative min-w-0 overflow-visible rounded-[18px] border"
-                    style={tabContainerStyle}
-                  >
-                    <div className="flex h-[50px] items-center justify-between rounded-t-[18px] border-b px-4" style={{ borderColor: "var(--glass-border)", backgroundColor: productionContainerHeaderBg }}>
-                      <p className="text-[14px] font-medium uppercase tracking-[1px]" style={{ color: "var(--text-main)" }}>Edge Tape</p>
-                      <button
-                        type="button"
-                        disabled={productionReadOnly}
-                        onClick={addManualEdgeTape}
-                        // The same round green + as Board Settings' Add board.
-                        className="glass-shine inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
-                        style={glassShineStyle("#16A34A")}
-                        title="Add edge tape"
-                        aria-label="Add edge tape"
-                      >
-                        <Plus size={24} strokeWidth={3} />
-                      </button>
-                    </div>
-                    <div className="p-3 text-[12px]">
-                      {edgeTapeOrderTotals.length === 0 && manualEdgeTapes.length === 0 ? null : (
-                        <>
-                          <div className={`${EDGE_TAPE_CARD_GRID} items-center gap-1.5 px-2.5 text-[11px] font-bold`} style={{ color: projectPalette.textMuted }}>
-                            <p />
-                            <p>Colour</p>
-                            <p className="hidden text-center @min-[400px]:block">Thickness</p>
-                            <p className="hidden text-center @min-[400px]:block">Width</p>
-                            <p className="text-center" title="What the cutlist actually uses">Metres</p>
-                            <p className="text-right" title="With the excess at each end and the allowances in Company Settings › Production › Edge Tape — what to order">
-                              Total
-                            </p>
-                          </div>
-                          <div className="mt-2 space-y-2">
-                            {edgeTapeOrderTotals.map((line) => (
-                              <div
-                                key={line.tapeId}
-                                className={`${EDGE_TAPE_CARD_GRID} min-h-8 items-center gap-1.5 rounded-[10px] border px-2.5 py-1.5 text-[12px] font-medium`}
-                                style={{ color: "var(--text-main)", borderColor: projectPalette.border, backgroundColor: projectPalette.panelMuted }}
-                              >
-                                <span />
-                                <span className="min-w-0" title={line.label}>
-                                  <span className="block truncate">{line.name}</span>
-                                  {line.thicknessMm > 0 || line.widthMm > 0 ? (
-                                    <span className="block truncate text-[11px] @min-[400px]:hidden" style={{ color: projectPalette.textMuted }}>
-                                      {[line.thicknessMm, line.widthMm].filter((mm) => mm > 0).map((mm) => activeLength(mm)).join(" × ")}
-                                    </span>
-                                  ) : null}
-                                </span>
-                                <span className="hidden text-center @min-[400px]:block">{line.thicknessMm > 0 ? activeLength(line.thicknessMm) : "-"}</span>
-                                <span className="hidden text-center @min-[400px]:block">{line.widthMm > 0 ? activeLength(line.widthMm) : "-"}</span>
-                                <span className="text-center">{line.actual ? `${line.actual} m` : "-"}</span>
-                                <span className="text-right font-semibold">{line.total ? `${line.total} m` : "-"}</span>
-                              </div>
-                            ))}
-                            {/* Typed in by hand: its colour, and the metres to order (as typed — nothing added). */}
-                            {manualEdgeTapes.map((entry) => {
-                              const metresText = manualEdgeTapeMetres(manualEdgeTapeDrafts[entry.id]?.metres ?? entry.metres);
-                              return (
-                                <div
-                                  key={entry.id}
-                                  className={`${EDGE_TAPE_CARD_GRID} min-h-8 items-center gap-1.5 rounded-[10px] border px-2.5 py-1.5 text-[12px] font-medium`}
-                                  style={{ color: "var(--text-main)", borderColor: projectPalette.border, backgroundColor: projectPalette.panelMuted }}
-                                >
-                                  <button
-                                    type="button"
-                                    disabled={productionReadOnly}
-                                    onClick={() => void saveManualEdgeTapes(manualEdgeTapes.filter((row) => row.id !== entry.id))}
-                                    // Board Settings' remove button: round, the glass shine in red.
-                                    className="glass-shine inline-flex h-7 w-7 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
-                                    style={glassShineStyle("#EF4444")}
-                                    aria-label="Remove edge tape"
-                                    title="Remove"
-                                  >
-                                    <X size={17} className="mx-auto" strokeWidth={2.75} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={productionReadOnly}
-                                    ref={(el) => {
-                                      // (Just added with a +: its picker open straight away.)
-                                      if (el && entry.id === justAddedManualEdgeTapeId) {
-                                        setJustAddedManualEdgeTapeId("");
-                                        window.requestAnimationFrame(() => openManualEdgeTapeMenu(entry.id, el));
-                                      }
-                                    }}
-                                    onClick={(e) => {
-                                      if (manualEdgeTapeMenu?.id === entry.id) setManualEdgeTapeMenu(null);
-                                      else openManualEdgeTapeMenu(entry.id, e.currentTarget);
-                                    }}
-                                    aria-haspopup="menu"
-                                    aria-expanded={manualEdgeTapeMenu?.id === entry.id}
-                                    aria-label="Edge tape colour"
-                                    title={entry.colour || undefined}
-                                    className="flex h-7 w-full min-w-0 items-center gap-0.5 rounded-[8px] border px-2 text-left text-[12px] font-medium disabled:opacity-60"
-                                    style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
-                                  >
-                                    <span className="min-w-0 flex-1 truncate" style={entry.colour ? undefined : { color: projectPalette.textMuted }}>
-                                      {entry.colour ? boardEdgingShownName(entry.colour) : "Colour"}
-                                    </span>
-                                    <ChevronDown
-                                      size={12}
-                                      className={`shrink-0 transition-transform duration-150 motion-reduce:transition-none ${manualEdgeTapeMenu?.id === entry.id ? "rotate-180" : ""}`}
-                                      style={{ color: "var(--text-muted)" }}
-                                    />
-                                  </button>
-                                  {(() => {
-                                    const tape = edgeTapeForManualColour(entry.colour);
-                                    return (
-                                      <>
-                                        <span className="hidden text-center @min-[400px]:block">{tape && tape.thicknessMm > 0 ? activeLength(tape.thicknessMm) : "-"}</span>
-                                        <span className="hidden text-center @min-[400px]:block">{tape && tape.widthMm > 0 ? activeLength(tape.widthMm) : "-"}</span>
-                                      </>
-                                    );
-                                  })()}
-                                  <input
-                                    inputMode="decimal"
-                                    autoComplete="cs-edge-tape-metres"
-                                    disabled={productionReadOnly}
-                                    value={manualEdgeTapeDrafts[entry.id]?.metres ?? entry.metres}
-                                    onChange={(e) => {
-                                      const value = e.target.value.replace(/[^0-9.,]/g, "");
-                                      setManualEdgeTapeDrafts((prev) => ({ ...prev, [entry.id]: { ...(prev[entry.id] ?? {}), metres: value } }));
-                                    }}
-                                    onBlur={() => commitManualEdgeTapeField(entry.id, "metres")}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter") (e.currentTarget as HTMLInputElement).blur();
-                                    }}
-                                    placeholder="m"
-                                    aria-label="Edge tape metres"
-                                    className="h-7 w-full min-w-0 rounded-[8px] border px-1 text-center text-[12px] font-medium disabled:opacity-60"
-                                    style={{ borderColor: projectPalette.border, backgroundColor: projectPalette.inputBg, color: "var(--text-main)" }}
-                                  />
-                                  <span className="text-right font-semibold" title="Ordered as typed">{metresText ? `${metresText} m` : "-"}</span>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </>
-                      )}
-                      <button
-                        type="button"
-                        disabled={productionReadOnly}
-                        onClick={addManualEdgeTape}
-                        // As Board Settings' + under its boards.
-                        className="glass-shine mt-3 inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:brightness-105 disabled:opacity-55"
-                        style={glassShineStyle("#16A34A")}
-                        title="Add edge tape"
-                        aria-label="Add edge tape"
-                      >
-                        <Plus size={24} strokeWidth={3} />
-                      </button>
-                    </div>
-                  </section>
-                ) : null}
-                </div>
-              </div>
-                {manualEdgeTapeMenu
-                  ? (() => {
-                      const entry = manualEdgeTapes.find((row) => row.id === manualEdgeTapeMenu.id);
-                      if (!entry) return null;
-                      const options = edgeTapesSorted.map((tape) => ({ id: edgeTapeLabel(tape), label: edgeTapeLabel(tape) }));
-                      const now = String(entry.colour || "").trim();
-                      if (now && !options.some((option) => option.id.toLowerCase() === now.toLowerCase())) options.unshift({ id: now, label: now });
-                      const pick = (value: string) => {
-                        setManualEdgeTapeMenu(null);
-                        if (value === entry.colour) return;
-                        void saveManualEdgeTapes(manualEdgeTapes.map((row) => (row.id === entry.id ? { ...row, colour: value } : row)));
-                      };
-                      return (
-                        <EdgeTapeMenu
-                          key={manualEdgeTapeMenu.id}
-                          at={{ rect: manualEdgeTapeMenu.rect }}
-                          label="Edge tape colour"
-                          options={options}
-                          selectedId={options.find((option) => option.id.toLowerCase() === now.toLowerCase())?.id ?? null}
-                          onPick={(value) => {
-                            const tape = edgeTapesSorted.find((entryTape) => edgeTapeLabel(entryTape) === value);
-                            if (tape) pickEdgeTape(tape.id);
-                            pick(value);
-                          }}
-                          onClose={closeManualEdgeTapeMenu}
-                          onAddTape={productionReadOnly ? undefined : addTapeForEdging}
-                          defaultThicknessMm={mostUsedEdgeTapeThicknessMm}
-                          triggerRef={manualEdgeTapeMenuTriggerRef}
-                        />
-                      );
-                    })()
-                  : null}
-                {edgingMenu
-                  ? (() => {
-                      const row = productionForm.boardTypes.find((entry) => entry.id === edgingMenu.rowId);
-                      if (!row) return null;
-                      const options = boardEdgingMenuOptions(row.edging, row.thickness);
-                      const now = String(row.edging || "").trim().toLowerCase();
-                      return (
-                        <EdgeTapeMenu
-                          key={edgingMenu.rowId}
-                          at={{ rect: edgingMenu.rect }}
-                          label="Edging"
-                          options={options}
-                          selectedId={options.find((option) => option.id.toLowerCase() === now)?.id ?? null}
-                          onPick={(value) => {
-                            setEdgingMenu(null);
-                            void onBoardFieldCommit(row.id, { edging: value }, false, undefined, true, String(row.edging || "").trim());
-                          }}
-                          onClose={closeEdgingMenu}
-                          onAddTape={productionReadOnly ? undefined : addTapeForEdging}
-                          defaultThicknessMm={mostUsedEdgeTapeThicknessMm}
-                          triggerRef={edgingMenuTriggerRef}
-                        />
-                      );
-                    })()
-                  : null}
-                {shouldRenderBoardRowDeleteBlockedModal && displayBoardRowDeleteBlocked && typeof document !== "undefined" && createPortal(
-                  <div className="fixed inset-0 z-[1700] flex items-center justify-center px-4 py-4">
-                    <button
-                      type="button"
-                      aria-label="Close board delete warning backdrop"
-                      onClick={() => setBoardRowDeleteBlocked(null)}
-                      className="absolute inset-0 glass-modal-backdrop"
-                    />
-                    <div ref={boardRowDeleteBlockedPanelRef} className="glass-modal-panel relative z-[1701] w-[min(720px,96vw)] overflow-hidden">
-                      <GlassModalHeader title="Colour in use" onClose={() => setBoardRowDeleteBlocked(null)} />
-                      <p className="px-5 pt-4 text-[13px] font-medium" style={{ color: "var(--text-main)" }}>
-                        {displayBoardRowDeleteBlocked.colour} is in use on this cutlist, it cannot be deleted.
-                      </p>
-                      <div className="flex items-center justify-end gap-2 px-5 py-4">
-                        <button
-                          type="button"
-                          onClick={() => setBoardRowDeleteBlocked(null)}
-                          className="h-9 rounded-[9px] border px-4 text-[12px] font-semibold hover:brightness-95"
-                          style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }}
-                        >
-                          OK
-                        </button>
-                      </div>
-                    </div>
-                  </div>,
-                  document.body,
-                )}
-                {shouldRenderBoardRowDetail && boardRowDetailId && (() => {
-                  const rowIndex = productionForm.boardTypes.findIndex((r) => r.id === boardRowDetailId);
-                  const row = productionForm.boardTypes[rowIndex];
-                  if (!row) return null;
-                  const requiredSheets = requiredSheetCountByBoardRowId[row.id] ?? 0;
-                  const requiredEdgetape = requiredEdgetapeByBoardRowId[row.id] ?? row.edgetape;
-                  const closeBoardRowDetail = () => setIsBoardRowDetailOpen(false);
-                  // Same flat colours as the CNC Cutlist mobile popup (shouldRenderCncMobileRowDetail) —
-                  // no per-item theming, just the default glass panel with black text and a light grey banner bar.
-                  const detailBarBg = "color-mix(in srgb, var(--text-main) 10%, transparent)";
-                  const detailLabel = "text-[13px] font-bold tracking-[0.6px]";
-                  // Portaled straight to document.body (same as the delete-blocked modal right above
-                  // this) so the backdrop's blur genuinely sits over everything — the global app tab
-                  // bar and this page's own sticky headers included — instead of being trapped inside
-                  // whatever nested stacking context this section happens to render within.
-                  if (typeof document === "undefined") return null;
-                  return createPortal(
-                    <div
-                      className="glass-modal-backdrop fixed inset-0 z-[1650] flex items-center justify-center p-4"
-                      onClick={closeBoardRowDetail}
-                    >
-                      <div
-                        ref={boardRowDetailPanelRef}
-                        className="glass-modal-panel flex w-fit min-w-[320px] max-w-[94vw] flex-col overflow-hidden"
-                        style={{ maxHeight: "calc(100svh - 32px)" }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="flex min-h-0 flex-1 flex-col">
-                          <div className="glass-modal-header relative flex h-[56px] shrink-0 items-center justify-between gap-3 px-5">
-                            <span className="flex min-w-0 items-center gap-2">
-                              <BoardSizeBubble size={shortSheetHeight(String(row.sheetSize || ""))} />
-                              <p className="min-w-0 truncate text-[14px] font-bold uppercase tracking-[1px]" style={{ color: "var(--text-main)" }}>Board {rowIndex + 1}</p>
-                            </span>
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                disabled={productionReadOnly}
-                                onClick={(e) => { boardRowDeleteBlockedOriginElRef.current = e.currentTarget; setBoardRowModalOrigin(captureGlassModalOrigin(e)); void onRemoveBoardRow(row.id); }}
-                                onMouseEnter={() => setHoveredBoardRemoveRowId(row.id)}
-                                onMouseLeave={() => setHoveredBoardRemoveRowId((prev) => (prev === row.id ? "" : prev))}
-                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-white hover:brightness-95 disabled:opacity-55 max-md:h-10 max-md:w-10"
-                                style={{ backgroundImage: "var(--danger-gradient)", borderColor: "var(--danger-strong)" }}
-                                title="Remove board"
-                              >
-                                <Trash2 size={15} strokeWidth={2.2} />
-                              </button>
-                              <button type="button" onClick={closeBoardRowDetail} className={modalCloseButtonClass} aria-label="Close">
-                                <X size={16} />
-                              </button>
-                            </div>
-                          </div>
-                          <div className="min-h-0 flex-1 overflow-auto p-4 text-[15px]" style={{ color: "var(--text-main)" }}>
-                            <div className="rounded-[8px] px-3 py-1.5" style={{ backgroundColor: detailBarBg }}>
-                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Colour</p>
-                            </div>
-                            <div className="relative z-20 px-3 pt-1.5">
-                              <input
-                                // No browser autofill — its own suggestions list opens here (an autocomplete value
-                                // the browser doesn't recognise; "off" isn't always kept to).
-                                autoComplete="cs-board-field"
-                                ref={(el) => { boardColourInputRefs.current[row.id] = el; }}
-                                disabled={productionReadOnly}
-                                value={row.colour}
-                                onFocus={() => {
-                                  boardColourEditStartRef.current[row.id] = String(row.colour || "").trim();
-                                  setActiveBoardColourSuggestionsRowId(row.id);
-                                }}
-                                onChange={(e) => {
-                                  onBoardFieldDraftChange(row.id, { colour: e.target.value });
-                                  setActiveBoardColourSuggestionsRowId(row.id);
-                                }}
-                                onBlur={(e) => {
-                                  const previousColour = String(
-                                    boardColourEditStartRef.current[row.id] ?? row.colour ?? "",
-                                  ).trim();
-                                  delete boardColourEditStartRef.current[row.id];
-                                  window.setTimeout(() => {
-                                    setActiveBoardColourSuggestionsRowId((prev) => (prev === row.id ? null : prev));
-                                  }, 120);
-                                  commitBoardColourChange(row.id, e.target.value, previousColour);
-                                }}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Escape") {
-                                    setActiveBoardColourSuggestionsRowId(null);
-                                  }
-                                }}
-                                className="h-9 w-full rounded-[8px] border px-3 text-[13px]"
-                                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
-                              />
-                              {activeBoardColourSuggestionsRowId === row.id && boardColourDropdownRect &&
-                                typeof document !== "undefined" &&
-                                (() => {
-                                  const query = String(row.colour || "").trim().toLowerCase();
-                                  const starts = boardColourSuggestions.filter((c) => c.toLowerCase().startsWith(query));
-                                  const contains = boardColourSuggestions.filter(
-                                    (c) => !c.toLowerCase().startsWith(query) && c.toLowerCase().includes(query),
-                                  );
-                                  const filtered = (query ? [...starts, ...contains] : boardColourSuggestions).slice(0, 20);
-                                  if (!filtered.length) return null;
-                                  return createPortal(
-                                    <div
-                                      data-board-suggestions-menu="true"
-                                      className="fixed max-h-[220px] overflow-auto rounded-[8px] border p-1 shadow-[0_12px_28px_rgba(15,23,42,0.14)] max-md:max-h-[320px] max-md:rounded-[12px] max-md:p-1.5"
-                                      style={{
-                                        left: boardColourDropdownRect.left,
-                                        top: boardColourDropdownRect.top,
-                                        width: boardColourDropdownRect.width,
-                                        zIndex: 2147483647,
-                                        borderColor: "var(--glass-border)",
-                                        backgroundColor: "var(--panel-bg)",
-                                      }}
-                                      onMouseDown={(ev) => ev.preventDefault()}
-                                    >
-                                      {filtered.map((colour) => (
-                                        <button
-                                          key={`${row.id}_${colour}`}
-                                          type="button"
-                                          onMouseDown={(ev) => ev.preventDefault()}
-                                          onClick={() => {
-                                            const previousColour = String(
-                                              boardColourEditStartRef.current[row.id] ?? row.colour ?? "",
-                                            ).trim();
-                                            delete boardColourEditStartRef.current[row.id];
-                                            setActiveBoardColourSuggestionsRowId(null);
-                                            commitBoardColourChange(row.id, colour, previousColour);
-                                          }}
-                                          className="block w-full rounded-[6px] px-2 py-1 text-left text-[12px] font-semibold hover:bg-[color-mix(in_srgb,var(--text-main)_7%,transparent)] max-md:rounded-[8px] max-md:px-3 max-md:py-2.5 max-md:text-[15px]"
-                                          style={{ color: "var(--text-main)" }}
-                                        >
-                                          {colour}
-                                        </button>
-                                      ))}
-                                    </div>,
-                                    document.body,
-                                  );
-                                })()}
-                            </div>
-
-                            <div className="mt-4 grid grid-cols-2 gap-4 rounded-[8px] px-3 py-1.5 text-center" style={{ backgroundColor: detailBarBg }}>
-                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Thickness</p>
-                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Finish</p>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4 px-3 pt-1.5">
-                              <GlassSelectDropdown
-                                fullWidth
-                                noTruncate
-                                disabled={productionReadOnly}
-                                value={row.thickness}
-                                options={["", ...boardThicknessOptions]}
-                                getLabel={(opt) => (opt ? activeLength(opt, { withUnit: false }) : "")}
-                                fieldSuffix={activeUnitLabel()}
-                                onChange={(next) => void onBoardFieldCommit(row.id, { thickness: next })}
-                                className="h-9 rounded-[8px] border px-3 text-[13px]"
-                                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
-                              />
-                              <GlassSelectDropdown
-                                fullWidth
-                                noTruncate
-                                disabled={productionReadOnly}
-                                value={row.finish}
-                                options={["", ...boardFinishOptions]}
-                                onChange={(next) => void onBoardFieldCommit(row.id, { finish: next })}
-                                className="h-9 rounded-[8px] border px-3 text-[13px]"
-                                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
-                              />
-                            </div>
-
-                            <div className="mt-4 rounded-[8px] px-3 py-1.5" style={{ backgroundColor: detailBarBg }}>
-                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Edging</p>
-                            </div>
-                            <div className="relative z-20 px-3 pt-1.5">
-                              <button
-                                type="button"
-                                disabled={productionReadOnly}
-                                onClick={(e) => toggleEdgingMenu(row.id, e.currentTarget)}
-                                aria-haspopup="menu"
-                                aria-expanded={edgingMenu?.rowId === row.id}
-                                aria-label="Edging"
-                                className="flex h-9 w-full min-w-0 items-center gap-1 rounded-[8px] border px-3 text-left text-[13px] disabled:opacity-70"
-                                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
-                              >
-                                <span className="min-w-0 flex-1 truncate">{boardEdgingShownName(row.edging)}</span>
-                                <ChevronDown size={14} className={`shrink-0 transition-transform duration-150 motion-reduce:transition-none ${edgingMenu?.rowId === row.id ? "rotate-180" : ""}`} style={{ color: "var(--text-muted)" }} />
-                              </button>
-                            </div>
-
-                            <div className="mt-4 grid grid-cols-3 gap-4 rounded-[8px] px-3 py-1.5 text-center" style={{ backgroundColor: detailBarBg }}>
-                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Grain</p>
-                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Lacquer</p>
-                              <p className={detailLabel} style={{ color: "var(--text-main)" }}>Sheet Size</p>
-                            </div>
-                            <div className="grid grid-cols-3 gap-4 px-3 pt-1.5">
-                              <div className="flex h-9 items-center justify-center">
-                                <QuoteExtraToggleSwitch
-                                  size="large"
-                                  disabled={productionReadOnly}
-                                  checked={row.grain}
-                                  onChange={(checked) => void onBoardFieldCommit(row.id, { grain: checked })}
-                                />
-                              </div>
-                              <div className="flex h-9 items-center justify-center">
-                                <QuoteExtraToggleSwitch
-                                  size="large"
-                                  disabled={productionReadOnly}
-                                  checked={row.lacquer}
-                                  onChange={(checked) => void onBoardFieldCommit(row.id, { lacquer: checked })}
-                                />
-                              </div>
-                              <GlassSelectDropdown
-                                fullWidth
-                                noTruncate
-                                disabled={productionReadOnly}
-                                value={row.sheetSize}
-                                options={["", ...sheetSizeOptions.map((opt) => `${opt.h} x ${opt.w}`)]}
-                                onChange={(next) => void onBoardFieldCommit(row.id, { sheetSize: next })}
-                                className="h-9 rounded-[8px] border px-2 text-[12px]"
-                                style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
-                              />
-                            </div>
-                          </div>
-                          <div className="grid shrink-0 grid-cols-2 gap-[5px] px-[5px] pb-[5px]">
-                            <div className="flex flex-col items-center">
-                              <p className="pb-1.5 pt-3 text-[12px] font-bold uppercase tracking-[0.6px]" style={{ color: "var(--text-main)" }}>Sheets</p>
-                              <div
-                                className="flex w-full flex-1 items-center justify-center rounded-[15px] py-3 text-white"
-                                style={{ backgroundImage: "var(--success-gradient)" }}
-                              >
-                                <p className="text-[18px] font-medium leading-none" style={{ color: "#FFFFFF" }}>{requiredSheets}</p>
-                              </div>
-                            </div>
-                            <div className="flex flex-col items-center">
-                              <p className="pb-1.5 pt-3 text-[12px] font-bold uppercase tracking-[0.6px]" style={{ color: "var(--text-main)" }}>Edgetape</p>
-                              <div
-                                className="flex w-full flex-1 items-center justify-center rounded-[15px] py-3 text-white"
-                                style={{ backgroundImage: "var(--brand-gradient)" }}
-                              >
-                                <p className="text-[18px] font-medium leading-none" style={{ color: "#FFFFFF" }}>{requiredEdgetape}</p>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>,
-                    document.body,
-                  );
-                })()}
-    </>
-  );
   // The computer's Nesting: the board showing (the one picked in its rail, else the first) — and its sheet on the right
   // (nestingSheetPreview), one of its own, its first until another's picked.
   const nestingDesktopBoard = nestingBoardLayouts.find((group) => group.boardKey === nestingDesktopBoardKey) ?? nestingBoardLayouts[0] ?? null;
@@ -64634,6 +67489,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           {/* (Over it: Edit piece's pop-up (from its piece menu) — a phone's, the Edit sheet.) */}
           {renderCncPieceMenu()}
           {renderCutlistPieceEditPopup()}
+{renderCabinetDrawingPopup()}
           {isCompactProjectViewport ? renderProductionListEditSheet() : null}
           {renderPieceNotice()}
           {/* Same shared-backdrop-behind-a-fixed-bar treatment as CNC's own — one static-height
@@ -66099,7 +68955,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                               {cutlistImport.order
                                 ? part(
                                     "order",
-                                    "Order",
+                                    "Hardware",
                                     [
                                       [cutlistImport.order.hinges.length, "hinge"],
                                       [cutlistImport.order.other.length, "other item"],
@@ -67488,48 +70344,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                 document.body,
               )
             : null}
-          {shouldRenderBoardChangePrompt && boardChangePrompt && typeof document !== "undefined"
-            ? createPortal(
-                <div className="fixed inset-0 flex items-center justify-center px-4 py-4" style={{ zIndex: 2147483647 }}>
-                  {/* No way out but its two buttons: clicking off it does nothing — the rows on the old board have to be
-                      kept or changed. */}
-                  <div aria-hidden className="glass-modal-backdrop absolute inset-0" />
-                  <div ref={boardChangePromptPanelRef} role="alertdialog" aria-modal="true" className="glass-modal-panel relative w-[min(440px,96vw)] overflow-hidden" style={{ zIndex: 2147483647 }}>
-                    <GlassModalHeader title="Update the Cutlist?" />
-                    <div className="space-y-4 px-5 py-4 text-[12.5px]" style={{ color: "var(--text-main)" }}>
-                      <p>
-                        {`${boardChangePrompt.rowCount} ${boardChangePrompt.rowCount === 1 ? "row" : "rows"} in the cutlist ${
-                          boardChangePrompt.rowCount === 1 ? "uses" : "use"
-                        } `}
-                        <span className="font-semibold">{boardChangePrompt.oldLabel}</span>. Change {boardChangePrompt.rowCount === 1 ? "it" : "them"} to{" "}
-                        <span className="font-semibold">{boardChangePrompt.newLabel}</span>?
-                      </p>
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          disabled={isApplyingBoardChange}
-                          onClick={() => setIsBoardChangePromptOpen(false)}
-                          className="h-9 rounded-[9px] border px-4 text-[12px] font-semibold hover:brightness-95 disabled:opacity-55"
-                          style={{ borderColor: "var(--glass-border)", backgroundColor: "var(--panel-muted)", color: "var(--text-main)" }}
-                        >
-                          Keep as Is
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isApplyingBoardChange}
-                          onClick={() => void applyBoardChangeToCutlist()}
-                          className="h-9 rounded-[9px] border px-4 text-[12px] font-semibold text-white hover:brightness-95 disabled:opacity-55"
-                          style={{ backgroundImage: "var(--brand-gradient)", borderColor: "var(--brand-strong)" }}
-                        >
-                          {isApplyingBoardChange ? "Changing…" : `Change ${boardChangePrompt.rowCount} ${boardChangePrompt.rowCount === 1 ? "Row" : "Rows"}`}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>,
-                document.body,
-              )
-            : null}
+          {boardChangePromptPortal}
 
           {project &&
             projectStatusMenuPos &&
@@ -68819,7 +71634,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                             })}
                           <button
                             type="button"
-                            disabled={!salesAccess.edit || isSavingSalesRooms}
+                            disabled={!canAddRoomInDesign || isSavingSalesRooms}
                             onClick={(e) => { addRoomPilotOriginElRef.current = e.currentTarget; addRoomFullscreenOriginElRef.current = e.currentTarget; setRoomModalOrigin(captureGlassModalOrigin(e)); void onAddCutlistRoom(); }}
                             className="mt-2 w-full rounded-[9px] border px-2 py-2 text-left text-[12px] font-semibold text-white disabled:opacity-55"
                             style={{ backgroundImage: "var(--brand-gradient)", borderColor: "var(--brand-strong)" }}
@@ -69123,7 +71938,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                       heading: "Project",
                       items: [
                         { label: "Cutlist", icon: Scissors, key: "cutlist" },
-                        { label: "Order", icon: ShoppingCart, key: "order" },
+                        { label: "Hardware", icon: ShoppingCart, key: "order" },
                         { label: "CNC Cutlist", icon: Cpu, key: "cnc" },
                         { label: "Nesting", icon: GitBranch, key: "nesting" },
                         { label: "Remedials", icon: Wrench, key: "remedials" },
@@ -69609,7 +72424,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                             })}
                           <button
                             type="button"
-                            disabled={!salesAccess.edit || isSavingSalesRooms}
+                            disabled={!canAddRoomInProduction || isSavingSalesRooms}
                             onClick={(e) => { addRoomPilotOriginElRef.current = e.currentTarget; addRoomFullscreenOriginElRef.current = e.currentTarget; setRoomModalOrigin(captureGlassModalOrigin(e)); void onAddCutlistRoom(); }}
                             className="mt-2 w-full rounded-[9px] border px-2 py-2 text-left text-[12px] font-semibold text-white disabled:opacity-55"
                             style={{ backgroundImage: "var(--brand-gradient)", borderColor: "var(--brand-strong)" }}
@@ -69688,7 +72503,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                           {(
                             <div
                               className={`glass-page-header sticky z-[500] space-y-2 px-1 py-2 ${warningClassForCell("single", "partType")}`}
-                              title={warningForCell("single", "partType") || undefined}
                               style={{ top: projectHeaderRowHeight + (isLgUpViewport ? 48 : 0) }}
                             >
                               <div className="flex flex-wrap items-center gap-2">
@@ -69787,7 +72601,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                       value={cutlistEntry.board}
                                       options={cutlistBoardOptions}
                                       disabled={productionReadOnly}
-                                      title={warningForCell("single", "board") || undefined}
                                       className={warningClassForCell("single", "board")}
                                       bg={warningStyleForCell("single", "board", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }).backgroundColor ?? activeCutlistEntryFieldBg}
                                       border={warningStyleForCell("single", "board", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }).borderColor ?? activeCutlistEntryFieldBorder}
@@ -69802,7 +72615,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                       <p className="text-[11px] font-bold" style={{ color: "#111111" }}>Part Name</p>
                                       <PartNameSuggestionInput
                                         disabled={productionReadOnly}
-                                        title={warningForCell("single", "name") || undefined}
                                         value={cutlistEntry.name}
                                         options={productionPartNameSuggestionsForRoom(cutlistEntryRoom, cutlistEntry.name)}
                                                 matchPartType={cutlistEntry.partType}
@@ -69826,15 +72638,15 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                   <div className="grid grid-cols-5 gap-2">
                                     <div className="space-y-1">
                                       <p className="text-center text-[11px] font-bold" style={{ color: "#111111" }}>Height</p>
-                                      <input ref={registerCutlistWarnCellRef("single", "height")} disabled={productionReadOnly} inputMode="decimal" title={singleEntrySuppressConfiguredHeightWarning ? undefined : (warningForCell("single", "height") || undefined)} value={cutlistEntry.height} onChange={(e) => onCutlistEntryDoorOverallHeightChange(e.target.value)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${singleEntrySuppressConfiguredHeightWarning ? "" : warningClassForCell("single", "height")}`} style={{ ...(singleEntrySuppressConfiguredHeightWarning ? { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor } : warningStyleForCell("single", "height", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor })), ...(singleEntryHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+                                      <input ref={registerCutlistWarnCellRef("single", "height")} disabled={productionReadOnly} inputMode="decimal" aria-description={singleEntrySuppressConfiguredHeightWarning ? undefined : (warningForCell("single", "height") || undefined)} value={cutlistEntry.height} onChange={(e) => onCutlistEntryDoorOverallHeightChange(e.target.value)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${singleEntrySuppressConfiguredHeightWarning ? "" : warningClassForCell("single", "height")}`} style={{ ...(singleEntrySuppressConfiguredHeightWarning ? { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor } : warningStyleForCell("single", "height", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor })), ...(singleEntryHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
                                     </div>
                                     <div className="space-y-1">
                                       <p className="text-center text-[11px] font-bold" style={{ color: "#111111" }}>Width</p>
-                                      <input ref={registerCutlistWarnCellRef("single", "width")} disabled={productionReadOnly} inputMode="decimal" title={warningForCell("single", "width") || undefined} value={cutlistEntry.width} onChange={(e) => onCutlistEntryDoorOverallWidthChange(e.target.value)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell("single", "width")}`} style={{ ...warningStyleForCell("single", "width", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }), ...(singleEntryWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
+                                      <input ref={registerCutlistWarnCellRef("single", "width")} disabled={productionReadOnly} inputMode="decimal" aria-description={warningForCell("single", "width") || undefined} value={cutlistEntry.width} onChange={(e) => onCutlistEntryDoorOverallWidthChange(e.target.value)} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell("single", "width")}`} style={{ ...warningStyleForCell("single", "width", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }), ...(singleEntryWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}) }} />
                                     </div>
                                     <div className="space-y-1">
                                       <p className="text-center text-[11px] font-bold" style={{ color: "#111111" }}>Quantity</p>
-                                      <input ref={registerCutlistWarnCellRef("single", "quantity")} disabled={productionReadOnly} inputMode="numeric" pattern="[0-9]*" title={warningForCell("single", "quantity") || undefined} value={cutlistEntry.quantity} onChange={(e) => { const nextQuantity = wholeMathText(e.target.value); setCutlistEntry((prev) => ({ ...prev, quantity: nextQuantity, hingeSide: deriveDoorHingeSideForQuantity(prev.partType, nextQuantity) ?? prev.hingeSide })); }} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell("single", "quantity")}`} style={{ ...warningStyleForCell("single", "quantity", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }) }} />
+                                      <input ref={registerCutlistWarnCellRef("single", "quantity")} disabled={productionReadOnly} inputMode="numeric" pattern="[0-9]*" aria-description={warningForCell("single", "quantity") || undefined} value={cutlistEntry.quantity} onChange={(e) => { const nextQuantity = wholeMathText(e.target.value); setCutlistEntry((prev) => ({ ...prev, quantity: nextQuantity, hingeSide: deriveDoorHingeSideForQuantity(prev.partType, nextQuantity) ?? prev.hingeSide })); }} className={`cutlist-field h-8 w-full rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell("single", "quantity")}`} style={{ ...warningStyleForCell("single", "quantity", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }) }} />
                                     </div>
                                     <div className="space-y-1 col-span-2">
                                       <p className="text-center text-[11px] font-bold" style={{ color: "#111111" }}>Clashing</p>
@@ -69971,7 +72783,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                 value={cutlistEntry.board}
                                 options={cutlistBoardOptions}
                                 disabled={productionReadOnly}
-                                title={warningForCell("single", "board") || undefined}
                                 className={warningClassForCell("single", "board")}
                                 bg={warningStyleForCell("single", "board", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }).backgroundColor ?? activeCutlistEntryFieldBg}
                                 border={warningStyleForCell("single", "board", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }).borderColor ?? activeCutlistEntryFieldBorder}
@@ -69988,7 +72799,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                             >
                                 <PartNameSuggestionInput
                                   disabled={productionReadOnly}
-                                  title={warningForCell("single", "name") || undefined}
                                   value={cutlistEntry.name}
                                   options={productionPartNameSuggestionsForRoom(cutlistEntryRoom, cutlistEntry.name)}
                                                 matchPartType={cutlistEntry.partType}
@@ -70084,7 +72894,6 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                   options={drawerHeightLetterOptionsForRoom(cutlistEntryRoom)}
                                   optionValues={drawerBreakdownForRoom(cutlistEntryRoom).letterValueMap}
                                   disabled={productionReadOnly}
-                                  title={warningForCell("single", "height") || undefined}
                                   className={warningClassForCell("single", "height")}
                                   bg={warningStyleForCell("single", "height", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }).backgroundColor ?? activeCutlistEntryFieldBg}
                                   border={warningStyleForCell("single", "height", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }).borderColor ?? activeCutlistEntryFieldBorder}
@@ -70094,15 +72903,15 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                                 />
                               </div>
                             ) : (
-                            <input ref={registerCutlistWarnCellRef("single", "height")} disabled={productionReadOnly} inputMode="decimal" title={singleEntrySuppressConfiguredHeightWarning ? undefined : (warningForCell("single", "height") || undefined)} value={cutlistEntry.height} onChange={(e) => onCutlistEntryDoorOverallHeightChange(e.target.value)} className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${singleEntrySuppressConfiguredHeightWarning ? "" : warningClassForCell("single", "height")}`} style={{ ...(singleEntrySuppressConfiguredHeightWarning ? { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor } : warningStyleForCell("single", "height", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor })), ...(singleEntryHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("height") }} />
+                            <input ref={registerCutlistWarnCellRef("single", "height")} disabled={productionReadOnly} inputMode="decimal" aria-description={singleEntrySuppressConfiguredHeightWarning ? undefined : (warningForCell("single", "height") || undefined)} value={cutlistEntry.height} onChange={(e) => onCutlistEntryDoorOverallHeightChange(e.target.value)} className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${singleEntrySuppressConfiguredHeightWarning ? "" : warningClassForCell("single", "height")}`} style={{ ...(singleEntrySuppressConfiguredHeightWarning ? { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor } : warningStyleForCell("single", "height", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor })), ...(singleEntryHeightGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("height") }} />
                             )}
-                            <input ref={registerCutlistWarnCellRef("single", "width")} disabled={productionReadOnly} inputMode="decimal" title={warningForCell("single", "width") || undefined} value={cutlistEntry.width} onChange={(e) => onCutlistEntryDoorOverallWidthChange(e.target.value)} className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell("single", "width")}`} style={{ ...warningStyleForCell("single", "width", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }), ...(singleEntryWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("width") }} />
+                            <input ref={registerCutlistWarnCellRef("single", "width")} disabled={productionReadOnly} inputMode="decimal" aria-description={warningForCell("single", "width") || undefined} value={cutlistEntry.width} onChange={(e) => onCutlistEntryDoorOverallWidthChange(e.target.value)} className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell("single", "width")}`} style={{ ...warningStyleForCell("single", "width", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }), ...(singleEntryWidthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("width") }} />
                             {isDoorPartType(cutlistEntry.partType) ? (
                               <div style={cutlistEntryCellStyle("depth")} />
                             ) : (
-                              <input ref={registerCutlistWarnCellRef("single", "depth")} disabled={productionReadOnly} inputMode="decimal" title={warningForCell("single", "depth") || undefined} value={cutlistEntry.depth} onChange={(e) => setCutlistEntry((prev) => autoSelectGrainValueForRow({ ...prev, depth: dimensionMathText(e.target.value) }))} className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell("single", "depth")}`} style={{ ...warningStyleForCell("single", "depth", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }), ...(singleEntryDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("depth") }} />
+                              <input ref={registerCutlistWarnCellRef("single", "depth")} disabled={productionReadOnly} inputMode="decimal" aria-description={warningForCell("single", "depth") || undefined} value={cutlistEntry.depth} onChange={(e) => setCutlistEntry((prev) => autoSelectGrainValueForRow({ ...prev, depth: dimensionMathText(e.target.value) }))} className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center ${warningClassForCell("single", "depth")}`} style={{ ...warningStyleForCell("single", "depth", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }), ...(singleEntryDepthGrainMatch ? { fontWeight: 700, textDecoration: "underline" } : {}), ...cutlistEntryCellStyle("depth") }} />
                             )}
-                              <input ref={registerCutlistWarnCellRef("single", "quantity")} disabled={productionReadOnly || (isDrawerPartType(cutlistEntry.partType) && !isDoorPartType(cutlistEntry.partType))} inputMode="numeric" pattern="[0-9]*" title={warningForCell("single", "quantity") || undefined} value={cutlistEntry.quantity} onChange={(e) => { const nextQuantity = wholeMathText(e.target.value); setCutlistEntry((prev) => ({ ...prev, quantity: nextQuantity, hingeSide: deriveDoorHingeSideForQuantity(prev.partType, nextQuantity) ?? prev.hingeSide })); }} className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell("single", "quantity")}`} style={{ ...warningStyleForCell("single", "quantity", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }), ...cutlistEntryCellStyle("quantity") }} />
+                              <input ref={registerCutlistWarnCellRef("single", "quantity")} disabled={productionReadOnly || (isDrawerPartType(cutlistEntry.partType) && !isDoorPartType(cutlistEntry.partType))} inputMode="numeric" pattern="[0-9]*" aria-description={warningForCell("single", "quantity") || undefined} value={cutlistEntry.quantity} onChange={(e) => { const nextQuantity = wholeMathText(e.target.value); setCutlistEntry((prev) => ({ ...prev, quantity: nextQuantity, hingeSide: deriveDoorHingeSideForQuantity(prev.partType, nextQuantity) ?? prev.hingeSide })); }} className={`cutlist-field h-8 rounded-[8px] border bg-transparent px-2 text-[12px] text-center disabled:opacity-90 ${warningClassForCell("single", "quantity")}`} style={{ ...warningStyleForCell("single", "quantity", { backgroundColor: activeCutlistEntryFieldBg, borderColor: activeCutlistEntryFieldBorder, color: activeCutlistEntryTextColor }), ...cutlistEntryCellStyle("quantity") }} />
                             <>
                               <div aria-hidden="true" style={cutlistEntrySubCellStyle("clashing", 0)} />
                               <div style={cutlistEntrySubCellStyle("clashing", 1)}>
@@ -71128,7 +73937,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
                     >
                       <div className="inline-flex items-center gap-2">
                         <ShoppingCart size={15} style={{ color: isDarkMode ? "#f1f1f1" : "#12345B" }} />
-                        <p className="text-[14px] font-medium uppercase tracking-[1px]" style={{ color: isDarkMode ? "#f1f1f1" : "#12345B" }}>Order</p>
+                        <p className="text-[14px] font-medium uppercase tracking-[1px]" style={{ color: isDarkMode ? "#f1f1f1" : "#12345B" }}>Hardware</p>
                         <span className="text-[12px]" style={{ color: projectPalette.textMuted }}>|</span>
                         <p className="text-[13px]" style={{ color: projectPalette.textSoft }}>{project?.name || "Project"}</p>
                       </div>
@@ -72991,53 +75800,9 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
           {renderCutlistImportUi()}
           {unlockEditModalPortal}
           {remedialsModalPortal}
-          {/* Always rendered now (not gated on showInitialMeasureCloseSummary here) — the
-              shrink-on-close animation needs the component to stay mounted one extra beat after
-              isOpen goes false to actually play; it renders nothing itself until its own internal
-              shouldRender says otherwise. See its own comment. */}
-          <InitialMeasureCloseSummaryModal
-            isOpen={showInitialMeasureCloseSummary}
-            origin={initialMeasureCloseSummaryOrigin}
-            rows={initialCutlistRows}
-            partTypeColors={partTypeColors}
-            sheetCounts={salesRoomSheetAnalysis.sheetCountsByProduct}
-            edgeTapeMetersByProductName={initialMeasureEdgeTapeMetersByProductName}
-            sessionBaseline={initialMeasureSummaryBaseline}
-            onClose={() => {
-              // Measured fresh right here, not reused from whenever this opened — the tab button
-              // can have moved since (e.g. the page scrolled while this was open), and shrinking
-              // toward a stale rect would visibly miss it. Both updates land in the same batch, so
-              // the closing animation always has this exact origin to work with.
-              const rect = initialMeasureTabButtonRef.current?.getBoundingClientRect();
-              setInitialMeasureCloseSummaryOrigin(
-                rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
-              );
-              setShowInitialMeasureCloseSummary(false);
-            }}
-            originElRef={initialMeasureTabButtonRef}
-          />
-          {/* Always rendered now (not gated on showProductionCutlistCloseSummary here) — same
-              reasoning as InitialMeasureCloseSummaryModal's own identical comment above. */}
-          <ProductionCutlistCloseSummaryModal
-            isOpen={showProductionCutlistCloseSummary}
-            origin={productionCutlistCloseSummaryOrigin}
-            productionRows={cutlistRows}
-            partTypeColors={partTypeColors}
-            sheetCounts={productionBoardSheetCounts}
-            sessionBaseline={productionSummaryBaseline}
-            onClose={() => {
-              // Measured fresh right here, not reused from whenever this opened — same reasoning
-              // as InitialMeasureCloseSummaryModal's own identical onClose above.
-              const rect = cutlistTabButtonRef.current?.getBoundingClientRect();
-              setProductionCutlistCloseSummaryOrigin(
-                rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null,
-              );
-              setShowProductionCutlistCloseSummary(false);
-            }}
-            originElRef={cutlistTabButtonRef}
-          />
           {renderCncPieceMenu()}
           {renderCutlistPieceEditPopup()}
+{renderCabinetDrawingPopup()}
           {renderPieceNotice()}
         </div>
   );

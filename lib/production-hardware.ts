@@ -302,7 +302,7 @@ function itemNumbersByName(raw: unknown[]): Record<string, string> {
     if (!entry || typeof entry !== "object") continue;
     const row = entry as Record<string, unknown>;
     const name = toStr(row.name ?? row.label).toLowerCase();
-    const itemNumber = toStr(row.itemNumber);
+    const itemNumber = joinItemNumbers(toStr(row.itemNumber));
     if (name && itemNumber) out[name] = itemNumber;
   }
   return out;
@@ -343,6 +343,36 @@ export function drawerHeightItemNumber(
   if (weight != null) return entry.weightItemNumbers.find((item) => item.weight === weight)?.itemNumber || entry.itemNumber;
   if (entry.itemNumber) return entry.itemNumber;
   return entry.weightItemNumbers.length === 1 ? entry.weightItemNumbers[0].itemNumber : "";
+}
+
+// An item's supplier codes. Most have one; one that comes as separate parts sold as a pair (a left and a right clip) has
+// a code for each, and a name for each if it's given them ("Left", "Right"), kept a line each in its one code — the code,
+// then a tab and its name: "ZML.1L\tLeft\nZML.1R\tRight" (Company Settings › Hardware, the + beside its code). On a
+// project's Hardware page each goes on the Copy for cart with the item's quantity, and right-clicking the item's line
+// switches one off by its name.
+export type ItemCode = { code: string; name: string };
+export function parseItemCodes(text: string | null | undefined): ItemCode[] {
+  return String(text ?? "")
+    .split(/\r?\n/)
+    .map((line) => {
+      const at = line.indexOf("\t");
+      return { code: (at < 0 ? line : line.slice(0, at)).trim(), name: at < 0 ? "" : line.slice(at + 1).trim() };
+    })
+    .filter((item) => item.code);
+}
+// Just its codes.
+export function splitItemNumbers(text: string | null | undefined): string[] {
+  return parseItemCodes(text).map((item) => item.code);
+}
+// Its codes tidied for saving: each (and its name) trimmed, those with no code dropped ("" — none).
+export function joinItemNumbers(text: string | null | undefined): string {
+  return parseItemCodes(text)
+    .map((item) => (item.name ? `${item.code}\t${item.name}` : item.code))
+    .join("\n");
+}
+// A code with its name before it, when it has one: "Left ZML.1L".
+export function itemCodeLabel(item: ItemCode): string {
+  return item.name ? `${item.name} ${item.code}` : item.code;
 }
 
 // The order's "Copy for cart": a line for each item on it, written the way the brand's supplier's quick order takes them —

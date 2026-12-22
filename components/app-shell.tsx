@@ -4,6 +4,8 @@ import { notesToDisplayHtml, plainTextToNotesHtml } from "@/lib/notes-html";
 import { setActiveCompanyFormats } from "@/lib/company-formats";
 import { GlobalSearch } from "@/components/global-search";
 import { CompanyBackupModal } from "@/components/company-backup-modal";
+import { CompanyLogoImage } from "@/components/company-logo-image";
+import { readSavedLogo } from "@/lib/saved-logo";
 import { ItemReminderModal } from "@/components/item-reminder-modal";
 import { ViewAsRoleBanner } from "@/components/view-as-role-banner";
 import { useViewAsRole } from "@/lib/view-as-role";
@@ -896,8 +898,10 @@ export function AppShell({
   // pops in a few seconds later" symptom this was meant to fix. A <link> is a real, persistent
   // DOM node (this effect holds the only reference, so it stays alive for as long as the
   // component does), which every major browser recognizes as a dedicated preload hint.
+  //
+  // (Not once there's a copy of it on this device — lib/saved-logo.ts: that's what's shown, so there's nothing to download.)
   useEffect(() => {
-    if (!companyLogoPath || typeof document === "undefined") return;
+    if (!companyLogoPath || typeof document === "undefined" || readSavedLogo(companyLogoPath)?.picture) return;
     const link = document.createElement("link");
     link.rel = "preload";
     link.as = "image";
@@ -3814,14 +3818,12 @@ export function AppShell({
             <div className="flex items-center px-4 py-3">
               <div className="flex min-h-[44px] w-full items-center">
                 {companyLogoPath ? (
-                  <img
-                    src={companyLogoPath}
+                  <CompanyLogoImage
+                    key={companyLogoPath}
+                    url={companyLogoPath}
                     alt={`${companyDisplayName} logo`}
                     className="block h-auto w-full object-contain"
                     style={{ maxHeight: 100 }}
-                    onError={(e) => {
-                      e.currentTarget.style.display = "none";
-                    }}
                   />
                 ) : companyDisplayName ? (
                   <p className="text-[13px] font-semibold text-[var(--text-main)]" style={{ color: shellPalette.text }}>{companyDisplayName}</p>
@@ -4118,14 +4120,7 @@ export function AppShell({
         {!isSidebarIconOnlyContent && (
           <div className="sidebar-label-fade-in border-b border-[var(--panel-border)]" style={{ borderColor: shellPalette.border }}>
             {companyLogoPath ? (
-              <img
-                src={companyLogoPath}
-                alt={`${companyDisplayName} logo`}
-                className="block h-auto w-full"
-                onError={(e) => {
-                  e.currentTarget.style.display = "none";
-                }}
-              />
+              <CompanyLogoImage key={companyLogoPath} url={companyLogoPath} alt={`${companyDisplayName} logo`} className="block h-auto w-full" />
             ) : companyDisplayName ? (
               <p className="truncate px-4 py-3 text-[13px] font-semibold text-[var(--text-main)]" style={{ color: shellPalette.text }}>{companyDisplayName}</p>
             ) : null}

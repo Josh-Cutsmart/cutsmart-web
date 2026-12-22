@@ -1605,6 +1605,8 @@ export default function UserSettingsPage() {
     if (!itemId) return;
     setEditingChecklistItemId("");
     const text = checklistItemDraft.trim();
+    // (Left as it was: nothing to save.)
+    if (text && template.items.find((item) => item.id === itemId)?.text === text) return;
     const items = text
       ? template.items.map((item) => (item.id === itemId ? { ...item, text } : item))
       : template.items.length > 1

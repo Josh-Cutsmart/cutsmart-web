@@ -13,8 +13,8 @@ import {
 import type { Project } from "@/lib/types";
 import type { CutlistSyncState } from "@/lib/use-project-cutlist";
 
-// Production › Order's lists — its hinges, other items and misc lines (the project's settings' ORDER_LIST_FIELD fields,
-// by hardware category) — kept up to date as a cutlist is (lib/use-project-cutlist.ts), while `enabled` (Order open):
+// Production › Hardware's lists — its hinges, other items and misc lines (the project's settings' ORDER_LIST_FIELD fields,
+// by hardware category) — kept up to date as a cutlist is (lib/use-project-cutlist.ts), while `enabled` (Hardware open):
 // someone else's change to them reaches `onLists` as it reaches the database (what the screen does with it — putting it
 // onto any edits there not saved yet — is the project page's), and whether this screen's changes to them have reached the
 // database (its save chip). Changes kept on this device from being offline (lib/firestore-data.ts) are sent the moment
@@ -121,7 +121,7 @@ export function useProjectOrderLive(
             if (settleTimer !== null) window.clearTimeout(settleTimer);
             settleTimer = null;
             setCacheOnlySettledKey("");
-            // Hearing from the server again: Order's changes kept here from being offline sent now.
+            // Hearing from the server again: Hardware's changes kept here from being offline sent now.
             for (const kind of ORDER_KINDS) {
               if (hasOfflineCutlistChange(ref.path, kind)) void sendOfflineCutlistChanges({ path: ref.path, kind });
             }

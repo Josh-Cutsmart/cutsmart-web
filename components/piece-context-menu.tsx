@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronRight } from "lucide-react";
+import { glassShineStyle } from "@/lib/glass-shine";
 
 // A piece's (or cutlist row's) right-click menu: the CNC Cutlist's, Nesting's, the Cutlist List's and the Cutlist Entry's.
 // Its name and size at the top, then its items — an item can open a list of its own beside it (Move › its rooms), on
@@ -19,6 +20,8 @@ export type PieceMenuItem =
       label: string;
       danger?: boolean;
       disabled?: boolean;
+      // Asks first: clicked once, a Confirm button takes its place — clicked, that runs it.
+      confirm?: boolean;
       run?: () => void;
       // Its own list, beside it: a heading over it, its choices, and what to say when there are none.
       submenu?: { title?: string; choices: PieceMenuChoice[]; empty?: string };
@@ -26,6 +29,8 @@ export type PieceMenuItem =
 
 const EDGE_PX = 8;
 const SUBMENU_WIDTH_PX = 220;
+// A Confirm isn't taken this soon after it's shown: a double-click on the item it took the place of.
+const CONFIRM_WAIT_MS = 300;
 // Every dropdown's open panel in the app (the project page's GLASS_DROPDOWN_MENU_STYLE).
 const MENU_STYLE: CSSProperties = {
   borderColor: "var(--glass-border)",
@@ -36,6 +41,9 @@ const MENU_STYLE: CSSProperties = {
 };
 const ITEM_CLASS =
   "flex w-full items-center gap-2.5 rounded-[8px] px-2.5 py-2 text-left text-[13px] font-medium transition hover:bg-[color-mix(in_srgb,var(--brand)_12%,transparent)] disabled:pointer-events-none disabled:opacity-45";
+// An item's Confirm: the same size (its edge out of its padding), so nothing in the menu moves.
+const CONFIRM_CLASS =
+  "glass-shine flex w-full items-center gap-2.5 rounded-[8px] border px-[9px] py-[7px] text-left text-[13px] font-medium text-white transition hover:brightness-105";
 
 export function PieceContextMenu({
   x,
@@ -44,6 +52,7 @@ export function PieceContextMenu({
   subtitle,
   items,
   width = 260,
+  blackText = false,
   onClose,
 }: {
   x: number;
@@ -52,14 +61,20 @@ export function PieceContextMenu({
   subtitle?: string;
   items: PieceMenuItem[];
   width?: number;
+  // Its small print (the subtitle, a list's heading) in the main text colour too, not grey.
+  blackText?: boolean;
   onClose: () => void;
 }) {
+  const smallPrint = blackText ? "var(--text-main)" : "var(--text-muted)";
   const menuRef = useRef<HTMLDivElement | null>(null);
   const subRef = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   // The item whose list is open beside it (its key), and where that list sits.
   const [openKey, setOpenKey] = useState("");
   const [subPos, setSubPos] = useState<{ left: number; top: number; maxHeight: number } | null>(null);
+  // The item that's asking (its key) — a Confirm in its place — and when it started to.
+  const [askingKey, setAskingKey] = useState("");
+  const askedAtRef = useRef(0);
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -84,7 +99,10 @@ export function PieceContextMenu({
       close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key !== "Escape") return;
+      // (Only the menu: a pop-up under it, closed by Escape too, stays.)
+      e.preventDefault();
+      close();
     };
     // (Not its own list scrolling — only the page's.)
     const onScroll = (e: Event) => {
@@ -143,7 +161,7 @@ export function PieceContextMenu({
             {title}
           </p>
           {subtitle ? (
-            <p className="truncate text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+            <p className="truncate text-[11px] font-medium" style={{ color: smallPrint }}>
               {subtitle}
             </p>
           ) : null}
@@ -170,18 +188,30 @@ export function PieceContextMenu({
                   else openSubmenu(item.key, e.currentTarget);
                   return;
                 }
+                if (item.confirm && askingKey !== item.key) {
+                  askedAtRef.current = e.timeStamp;
+                  setAskingKey(item.key);
+                  return;
+                }
+                if (item.confirm && e.timeStamp - askedAtRef.current < CONFIRM_WAIT_MS) return;
                 onClose();
                 item.run?.();
               }}
-              className={ITEM_CLASS}
-              style={{
-                color: item.danger ? "var(--danger)" : "var(--text-main)",
-                ...(item.submenu && openKey === item.key ? { backgroundColor: "color-mix(in srgb, var(--brand) 12%, transparent)" } : {}),
-              }}
+              aria-label={askingKey === item.key ? `Confirm: ${item.label}` : undefined}
+              className={askingKey === item.key ? CONFIRM_CLASS : ITEM_CLASS}
+              style={
+                askingKey === item.key
+                  ? // (Green, as every Delete that asks is.)
+                    glassShineStyle("#16A34A")
+                  : {
+                      color: item.danger ? "var(--danger)" : "var(--text-main)",
+                      ...(item.submenu && openKey === item.key ? { backgroundColor: "color-mix(in srgb, var(--brand) 12%, transparent)" } : {}),
+                    }
+              }
             >
-              <span className="inline-flex shrink-0">{item.icon}</span>
-              <span className="min-w-0 flex-1 truncate">{item.label}</span>
-              {item.submenu ? <ChevronRight size={14} className="shrink-0" style={{ color: "var(--text-muted)" }} /> : null}
+              <span className="inline-flex shrink-0">{askingKey === item.key ? <Check size={14} /> : item.icon}</span>
+              <span className="min-w-0 flex-1 truncate">{askingKey === item.key ? "Confirm" : item.label}</span>
+              {item.submenu ? <ChevronRight size={14} className="shrink-0" style={{ color: smallPrint }} /> : null}
             </button>
           ),
         )}
@@ -196,7 +226,7 @@ export function PieceContextMenu({
           onContextMenu={(e) => e.preventDefault()}
         >
           {open.submenu.title ? (
-            <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-[0.6px]" style={{ color: "var(--text-muted)" }}>
+            <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-[0.6px]" style={{ color: smallPrint }}>
               {open.submenu.title}
             </p>
           ) : null}
@@ -220,7 +250,7 @@ export function PieceContextMenu({
               </button>
             ))
           ) : (
-            <p className="px-2.5 py-2 text-[12px] font-medium" style={{ color: "var(--text-muted)" }}>
+            <p className="px-2.5 py-2 text-[12px] font-medium" style={{ color: smallPrint }}>
               {open.submenu.empty || "Nothing to pick"}
             </p>
           )}

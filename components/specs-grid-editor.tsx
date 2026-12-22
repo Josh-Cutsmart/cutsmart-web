@@ -183,9 +183,6 @@ export type SpecsGridEditorProps = {
   // Quote's live project sheet sets this — see its own mount in app/(app)/projects/[projectId]/page.tsx).
   // A cell that already has content, or sits in a group's rows, is completely unaffected either way.
   lockUngroupedBlankCells?: boolean;
-  // What's typed in a cell handed over a moment after the typing stops, not only as the cell's left (a sheet saved and shown
-  // to others as it's typed: the Quote's and Specifications').
-  commitWhileTyping?: boolean;
   // Draws a persistent solid border around every VISIBLE group whose rows the current viewer is
   // allowed to edit (per canEditSpecsGroup — a group with no editableByRoleIds restriction always
   // counts as editable) — purely a screen affordance so it's obvious at a glance which sections of a
@@ -1009,7 +1006,6 @@ export default function SpecsGridEditor({
   productOptions,
   canEditSpecsGroup,
   lockUngroupedBlankCells,
-  commitWhileTyping,
   showEditableGroupBorders,
   hideCellSelectionOutline,
   isSentToClient,
@@ -1325,6 +1321,8 @@ export default function SpecsGridEditor({
     if (!cell) return;
     const normalized = normalizeTextRuns(runs);
     const text = runsToPlainText(normalized);
+    // (Left just as it was — clicked into and out of, or typed back: nothing to save.)
+    if (text === (cell.text ?? "") && JSON.stringify(normalized) === JSON.stringify(normalizeTextRuns(getCellRuns(cell)))) return;
     const rows = liveGrid.rows.map((r, ri) => {
       if (ri !== row) return r;
       const cells = r.cells.map((c, ci) => (ci === col ? { ...c!, text, runs: normalized } : c));
@@ -4089,7 +4087,6 @@ export default function SpecsGridEditor({
                             runs={getCellRuns(cell)}
                             style={style}
                             isFocused={focusedKey === key}
-                            commitWhileTyping={commitWhileTyping}
                             onFocusCell={() => {
                               setFocusedKey(key);
                               if (fitToViewportOnMobile) cancelNativeFocusScrollOnMobile();
@@ -5574,7 +5571,6 @@ function SpecsCellTextArea({
   runs,
   style,
   isFocused,
-  commitWhileTyping,
   onFocusCell,
   onBlurCommitRuns,
   onLiveCommitRuns,
@@ -5589,7 +5585,6 @@ function SpecsCellTextArea({
   runs: SpecsTextRun[];
   style: SpecsCellStyle;
   isFocused: boolean;
-  commitWhileTyping?: boolean;
   onFocusCell: () => void;
   onBlurCommitRuns: (runs: SpecsTextRun[]) => void;
   // Fired right after a Ctrl+B/Ctrl+U (or the toolbar, via applyFormatCommand) formats a highlighted
@@ -5633,18 +5628,23 @@ function SpecsCellTextArea({
   dimmed?: boolean;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
-  // commitWhileTyping: handed over this long after the last key. (The box isn't redrawn while it's being typed in — the
-  // effect below — so the cursor stays put.)
-  const typedCommitTimerRef = useRef<number | null>(null);
+  // What's typed is handed over as the cell's left (onBlur) — and, still in it, as the page is hidden (another app or tab
+  // opened: a phone may never come back to it). (The box isn't redrawn while it's being typed in — the effect below — so
+  // the cursor stays put.)
+  const isTypedInRef = useRef(false);
   const commitRunsRef = useRef(onBlurCommitRuns);
   useEffect(() => {
     commitRunsRef.current = onBlurCommitRuns;
   });
-  const cancelTypedCommit = () => {
-    if (typedCommitTimerRef.current !== null) window.clearTimeout(typedCommitTimerRef.current);
-    typedCommitTimerRef.current = null;
-  };
-  useEffect(() => cancelTypedCommit, []);
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.visibilityState !== "hidden" || !isTypedInRef.current || !ref.current) return;
+      isTypedInRef.current = false;
+      commitRunsRef.current(parseHtmlToRuns(ref.current.innerHTML));
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    return () => document.removeEventListener("visibilitychange", onHidden);
+  }, []);
 
   useEffect(() => {
     if (isFocused) return;
@@ -5707,7 +5707,7 @@ function SpecsCellTextArea({
       suppressContentEditableWarning
       onFocus={onFocusCell}
       onBlur={(e) => {
-        cancelTypedCommit();
+        isTypedInRef.current = false;
         onBlurCommitRuns(parseHtmlToRuns(e.currentTarget.innerHTML));
       }}
       onKeyDown={(e) => {
@@ -5750,13 +5750,7 @@ function SpecsCellTextArea({
       // file's overlay math deliberately avoids elsewhere.
       onInput={(e) => {
         onNaturalHeightChange?.(e.currentTarget.scrollHeight);
-        if (!commitWhileTyping) return;
-        cancelTypedCommit();
-        const box = e.currentTarget;
-        typedCommitTimerRef.current = window.setTimeout(() => {
-          typedCommitTimerRef.current = null;
-          commitRunsRef.current(parseHtmlToRuns(box.innerHTML));
-        }, 700);
+        isTypedInRef.current = true;
       }}
       // This div's own height is left fully natural (no fixed height/overflow of its own) — the
       // PARENT wrapper (in the parent render) owns vertically aligning it within the cell (see its own

@@ -3413,6 +3413,11 @@ export default function LeadsPage() {
     const note = String(leadImageEditingAnnotation.note || "").trim();
     if (!note) return;
     const existing = normalizeLeadImageItems(leadImagesLead);
+    // (Left as it was: nothing to save.)
+    if ((existing[leadImagePreviewIndex]?.annotations ?? []).find((annotation) => annotation.id === leadImageEditingAnnotation.id)?.note === note) {
+      setLeadImageEditingAnnotation(null);
+      return;
+    }
     const nextItems = existing.map((item, idx) =>
       idx === leadImagePreviewIndex
         ? {
@@ -3438,6 +3443,11 @@ export default function LeadsPage() {
     const note = String(leadImageListEditingAnnotation.note || "").trim();
     if (!note) return;
     const existing = normalizeLeadImageItems(leadImagesLead);
+    // (Left as it was: nothing to save.)
+    if ((existing[leadImagePreviewIndex]?.annotations ?? []).find((annotation) => annotation.id === leadImageListEditingAnnotation.id)?.note === note) {
+      setLeadImageListEditingAnnotation(null);
+      return;
+    }
     const nextItems = existing.map((item, idx) =>
       idx === leadImagePreviewIndex
         ? {

@@ -46,7 +46,7 @@ import {
 } from "lucide-react";
 import { GlassModalHeader } from "@/components/glass-modal-header";
 import { GLASS_MENU_CLASS, GLASS_MENU_ROW_CLASS, GLASS_MENU_STYLE, GlassActionMenu, GlassDropdown } from "@/components/glass-dropdown";
-import { Segmented, glassFieldClass } from "@/components/settings-ui";
+import { GlassSwitch, Segmented, glassFieldClass } from "@/components/settings-ui";
 import { CUTLIST_SHAPE_BAND_COLOR, CutlistShapeThumbnail } from "@/components/cutlist-shape-thumbnail";
 import { CABINET_3D_DEFAULT_VIEW, CutlistCabinet3d, readCabinetRolesShown, type Cabinet3dFace } from "@/components/cutlist-cabinet-3d";
 import { type View3dTurnStart } from "@/lib/use-view-3d-gestures";
@@ -3432,12 +3432,12 @@ function ShapeEditorBody({
                           style={mainText}
                           title="Force a full Top instead of Rails on this Base cabinet"
                         >
-                          <input
-                            type="checkbox"
+                          <GlassSwitch
+                            size="sm"
                             disabled={readOnly || cabinet.kind !== "base"}
                             checked={cabinet.kind === "base" && cabinet.fullTop}
-                            onChange={(event) => setCabinetFullTop(event.target.checked)}
-                            className="h-3.5 w-3.5"
+                            ariaLabel="Full Top"
+                            onChange={setCabinetFullTop}
                           />
                           Full Top
                         </label>

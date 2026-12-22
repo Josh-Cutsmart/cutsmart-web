@@ -2,20 +2,12 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { BarMorphSlot } from "@/components/bar-morph-slot";
 
-// The floating action pill's button slot — first the Quote/Specifications windows' (projects/[projectId]/page.tsx),
-// now also the Dashboard's sub-status bar: a button that pops in and out of a floating pill rather than the pill
-// jumping to its new size.
-//
-// One slot inside the Quote/Specs floating action-button pill (Save/Reset/Send/Accepted Version/
-// Client Portal) — membership varies with project/version state (Save and Reset only show for the
-// live draft, Send hides once it's locked, etc.), which used to mean an instant, jarring pill-width
-// jump every time a condition flipped. This turns that into a deliberate two-step animation instead
-// of a plain `{visible && <button/>}` mount/unmount: shrinking pops the button THEN slides the pill
-// shut around the gap it leaves; growing slides the pill open FIRST, then fades the new button in
-// once there's actually room for it. Always stays mounted (never returns null) — a fully collapsed
-// slot is zero-width and `overflow: hidden`, so it's already invisible and unclickable without
-// needing to leave the DOM.
+// One of the Quote's and Specifications' action buttons (Save, Reset, Send, Submit, Client Portal…: which show varies with
+// the project and the version on screen). In their floating bar ("horizontal"), it comes and goes as every floating bar's
+// buttons do (BarMorphSlot — half the bar's 6px gap on each side of it). In a phone's Actions, one above another
+// ("vertical"), StackedSlot below.
 export function FloatingBarSlot({
   visible,
   children,
@@ -24,9 +16,34 @@ export function FloatingBarSlot({
 }: {
   visible: boolean;
   children: ReactNode;
-  // "vertical" collapses maxHeight instead of maxWidth — used when this slot sits in a stacked
-  // list (Quote/Specifications' own mobile action sheet) instead of the default horizontal pill.
   orientation?: "horizontal" | "vertical";
+  // The phone's Actions' own entrance bounce (mobileActionsBubbleStyle's) — see StackedSlot.
+  bounceStyle?: CSSProperties;
+}) {
+  if (orientation === "horizontal") {
+    return (
+      <BarMorphSlot visible={visible}>
+        <div className="flex px-[3px]">{children}</div>
+      </BarMorphSlot>
+    );
+  }
+  return (
+    <StackedSlot visible={visible} bounceStyle={bounceStyle}>
+      {children}
+    </StackedSlot>
+  );
+}
+
+// A button in a stack of them: going, it pops, THEN the stack shuts up around the gap it leaves; coming, the stack opens
+// FIRST, then it pops in once there's room for it. Always stays mounted (never returns null) — a fully collapsed slot has
+// no height and `overflow: hidden`, so it's already invisible and unclickable without needing to leave the DOM.
+function StackedSlot({
+  visible,
+  children,
+  bounceStyle,
+}: {
+  visible: boolean;
+  children: ReactNode;
   // Optional entrance bounce (mobileActionsBubbleStyle's own return value) for the mobile Actions
   // sheet's own buttons. Applied to the OUTERMOST div below (the one `removedFromFlow` toggles
   // `display: none` on), never to `wrapperRef`'s own overflow:hidden box one level in — that box is
@@ -171,17 +188,13 @@ export function FloatingBarSlot({
   return (
     <>
       <div
-        className={orientation === "vertical" ? "w-full" : undefined}
+        className="w-full"
         style={{ display: removedFromFlow ? "none" : "block", ...(bounceStyle ?? {}) }}
       >
         <div
           ref={wrapperRef}
-          className={
-            orientation === "vertical"
-              ? "w-full overflow-hidden transition-[max-height] duration-300 ease-in-out"
-              : "overflow-hidden transition-[max-width] duration-300 ease-in-out"
-          }
-          style={orientation === "vertical" ? { maxHeight: collapsed ? 0 : 200 } : { maxWidth: collapsed ? 0 : 260 }}
+          className="w-full overflow-hidden transition-[max-height] duration-300 ease-in-out"
+          style={{ maxHeight: collapsed ? 0 : 200 }}
         >
           {/* Plain opacity fade, unchanged from before the pop-in existed — still a CONSTANT
               transition rule (never toggled to/from "none") for the reason explained below. The

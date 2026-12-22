@@ -2449,6 +2449,9 @@ function withOnlyChangedSettings(patch: Record<string, unknown>, project: Projec
   if (![...Object.keys(nextSettings), ...Object.keys(base)].every((key) => PLAIN_SETTINGS_KEY.test(key))) return;
   const { changed, removed } = settingsChanged(base, nextSettings);
   delete patch.projectSettings;
+  // (`sales` is only in a project's settings as it's read — a copy of its own `sales`, which withoutLegacyCopies takes
+  // back out of every save: that alone is nothing to save. With a real change, any old copy stored there goes too.)
+  if (!Object.keys(changed).length && removed.every((key) => key === "sales")) return;
   for (const [key, value] of Object.entries(changed)) patch[`projectSettings.${key}`] = value;
   for (const key of removed) patch[`projectSettings.${key}`] = deleteField();
 }
@@ -3228,18 +3231,18 @@ export function cutlistDataRev(data: unknown): number {
 // its rows then saved as they are) and its rows.
 export type CutlistChange = { base: unknown[] | null; rows: unknown[] };
 // What's kept on this device till the database has it (below): a cutlist's rows — or, kept and sent the same way, Sales ›
-// Items' rooms ("salesItems": each room and the items in it), and Production › Order's hinges, other items and misc
+// Items' rooms ("salesItems": each room and the items in it), and Production › Hardware's hinges, other items and misc
 // lines (OrderListKind: flattenOrderLines' rows).
 export type OrderListKind = "orderHinges" | "orderOther" | "orderMisc";
 type KeptListKind = CutlistDataKind | "salesItems" | OrderListKind;
 const isOrderListKind = (kind: KeptListKind): kind is OrderListKind => kind === "orderHinges" || kind === "orderOther" || kind === "orderMisc";
-// Where each of Order's lists is on the project (in `projectSettings`, by hardware category).
+// Where each of Hardware's lists is on the project (in `projectSettings`, by hardware category).
 export const ORDER_LIST_FIELD: Record<OrderListKind, string> = {
   orderHinges: "orderHingeRowsByCategory",
   orderOther: "orderOtherRowsByCategory",
   orderMisc: "orderMiscDraftByCategory",
 };
-// One of Order's lists, as stored (by hardware category: hinges' / other items' a list of lines each, misc's its lines by
+// One of Hardware's lists, as stored (by hardware category: hinges' / other items' a list of lines each, misc's its lines by
 // key) — as one list of its lines, each knowing its category (and key), so it's merged line by line as any other
 // list; and back.
 export function flattenOrderLines(kind: OrderListKind, byCategory: unknown): Array<Record<string, unknown>> {
@@ -3275,8 +3278,12 @@ export function unflattenOrderLines(kind: OrderListKind, rows: unknown[]): Recor
   }
   return out;
 }
+// A save that changes nothing (its rows just as they were): nothing to write — the same text typed back, a box left
+// as it was, the same option picked again. (Without what it was made from, it can't be told: written, as ever.)
+const changesNothing = (change: CutlistChange | null | undefined): boolean =>
+  Boolean(change?.base) && JSON.stringify(change!.base) === JSON.stringify(change!.rows);
 // That change put onto `onto`: only what it changed (lib/cutlist-merge.ts) — the rest as `onto` has it. Items' rooms by
-// their id, a room changed here as it is here (items and all); Order's lines by category and line.
+// their id, a room changed here as it is here (items and all); Hardware's lines by category and line.
 const withCutlistChange = (change: CutlistChange, onto: unknown[], kind: KeptListKind = "production"): unknown[] => {
   if (!change.base) return change.rows;
   if (kind === "salesItems" || isOrderListKind(kind)) {
@@ -3337,6 +3344,8 @@ function keepOfflineCutlistChange(path: string, kind: KeptListKind, change: Cutl
   const uid = signedInUid();
   if (!uid || typeof window === "undefined") return false;
   const kept = readOfflineCutlistChange(uid, path, kind);
+  // (It changes nothing, and nothing's waiting: nothing to keep — or send.)
+  if (!kept && changesNothing(change)) return true;
   const next: OfflineCutlistChange = {
     base: kept ? kept.base : (change.base ?? knownRows),
     rows: kept ? withCutlistChange(change, kept.rows, kind) : change.rows,
@@ -3449,6 +3458,11 @@ async function writeCutlistMerged(
     const uid = signedInUid();
     const kept = uid ? readOfflineCutlistChange(uid, ref.path, kind) : null;
     if (!change && !kept) return null;
+    // (Neither this save nor anything kept changes a thing: nothing written — what's kept let go.)
+    if ((!change || changesNothing(change)) && (!kept || changesNothing(kept))) {
+      if (kept && uid) letGoOfflineCutlistChange(uid, ref.path, kind, kept);
+      return null;
+    }
     let saved: { rows: unknown[]; rev: number };
     try {
       saved = await runTransaction(database, async (transaction) => {
@@ -3579,6 +3593,7 @@ export async function saveCutlistDataMerged(
     }
     if (keptHere) return { ok: true, rows: shown(), rev: knownRev };
   }
+  if (changesNothing(change)) return { ok: true, rows: shown(), rev: knownRev };
   const rows = shown();
   const rev = knownRev + 1;
   const ok = await saveCutlistData(project, kind, rows, rev);
@@ -3967,6 +3982,8 @@ async function saveKeptDocMerged<T>(
   write: (base: T | null, here: T) => Promise<T>,
   plain: () => Promise<boolean>,
 ): Promise<{ ok: boolean; grid: T; reachedServer: boolean }> {
+  // (Just as the database last had it, with nothing kept waiting to go: nothing to write.)
+  if (base && JSON.stringify(base) === JSON.stringify(here) && !readKeptDoc<T>(ref.path, kind)) return { ok: true, grid: here, reachedServer: false };
   if (!keepDocEdit(ref.path, kind, base, here)) {
     const ok = await plain();
     return { ok, grid: here, reachedServer: ok };

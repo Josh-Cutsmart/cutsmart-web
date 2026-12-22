@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useUndo } from "@/components/undo-bar";
+import { BarMorphSlot, BarPop } from "@/components/bar-morph-slot";
 import { useAppTabs } from "@/lib/app-tabs-context";
 import { authorizedFetch } from "@/lib/api-fetch";
 import { hasPermissionKey, isOwnerOrAdmin, useCompanyAccess } from "@/lib/use-company-access";
@@ -390,6 +391,41 @@ function RoundButton({
 }
 
 // A filter chip: on (glass shine in its colour) or off (the plain glass, with a dot of its colour).
+// A button on the ticked files' bar (Restore, Delete): for all of them, for just some ("Restore (2)"), or under way — a
+// place in the bar each (BarMorphSlot), so it goes from one to the next as the app's other bars do.
+function SelectionAction({
+  state,
+  words,
+  icon,
+  color,
+  disabled,
+  onClick,
+}: {
+  state: "all" | "some" | "busy";
+  words: Record<"all" | "some" | "busy", string>;
+  icon: ReactNode;
+  color: string;
+  disabled: boolean;
+  onClick: (e: ReactMouseEvent<HTMLElement>) => void;
+}) {
+  return (["all", "some", "busy"] as const).map((key) => (
+    <BarMorphSlot key={key} visible={state === key}>
+      <div className="flex px-1">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onClick}
+          className="glass-shine inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[12px] font-medium text-white transition hover:brightness-95 disabled:opacity-55"
+          style={glassShineStyle(color)}
+        >
+          {icon}
+          {words[key]}
+        </button>
+      </div>
+    </BarMorphSlot>
+  ));
+}
+
 function FilterChip({ label, color, count, on, onClick }: { label: string; color: string; count?: number; on: boolean; onClick: () => void }) {
   return (
     <button
@@ -2136,63 +2172,56 @@ function ArchivedPageInner() {
         </div>
       </div>
 
-      {/* Bulk actions for what's ticked. */}
-      {selectedRows.length > 0 ? (
-        <div data-bottom-bar="" className="pointer-events-none fixed inset-x-0 bottom-0 z-[96] flex justify-center px-3" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
-          <div
-            className="glass-bubble-pop pointer-events-auto flex w-full max-w-[640px] flex-wrap items-center gap-2 rounded-[28px] border py-2 pl-4 pr-2"
-            style={{
-              borderColor: "var(--glass-border)",
-              backgroundColor: "var(--glass-bg-strong)",
-              backdropFilter: "blur(20px) saturate(180%)",
-              WebkitBackdropFilter: "blur(20px) saturate(180%)",
-              boxShadow: "var(--shadow-glass)",
-            }}
-            role="region"
-            aria-label="Selected files"
-          >
-            <span className="mr-auto min-w-0">
-              <span className="block text-[13px] font-medium" style={{ color: "var(--text-main)" }}>
+      {/* Bulk actions for what's ticked: a floating bar, popping in and away — its buttons as the app's other bars'. */}
+      <div data-bottom-bar="" className="pointer-events-none fixed inset-x-0 bottom-0 z-[96] flex justify-center px-3" style={{ paddingBottom: "max(12px, env(safe-area-inset-bottom))" }}>
+        <BarPop
+          show={selectedRows.length > 0}
+          className="pointer-events-auto flex flex-wrap items-center justify-center rounded-[28px] border py-2 pl-2 pr-1"
+          style={{
+            borderColor: "var(--glass-border)",
+            backgroundColor: "var(--glass-bg-strong)",
+            backdropFilter: "blur(20px) saturate(180%)",
+            WebkitBackdropFilter: "blur(20px) saturate(180%)",
+            boxShadow: "var(--shadow-glass)",
+          }}
+          role="region"
+          aria-label="Selected files"
+        >
+          <BarMorphSlot visible>
+            <div className="max-w-[min(300px,calc(100vw-60px))] pl-2 pr-3">
+              <span className="block whitespace-nowrap text-[13px] font-medium" style={{ color: "var(--text-main)" }}>
                 {`${selectedRows.length} selected`}
               </span>
               <span className="block truncate text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
                 {breakdownText(selectedRows)}
               </span>
-            </span>
-            <button
-              type="button"
-              disabled={Boolean(busy) || !restorableSelected.length}
-              onClick={() => void actOnRows("restore", restorableSelected)}
-              className="glass-shine inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium text-white transition hover:brightness-95 disabled:opacity-55"
-              style={glassShineStyle("var(--brand)")}
-            >
-              <ArchiveRestore size={14} />
-              {busy?.action === "restore"
-                ? "Restoring..."
-                : restorableSelected.length < selectedRows.length
-                  ? `Restore (${restorableSelected.length})`
-                  : "Restore"}
-            </button>
-            <button
-              type="button"
-              disabled={Boolean(busy) || !deletableSelected.length}
-              onClick={(e) => askDelete(e, selectedRows)}
-              className="glass-shine inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-medium text-white transition hover:brightness-95 disabled:opacity-55"
-              style={glassShineStyle("var(--danger)")}
-            >
-              <Trash2 size={14} />
-              {busy?.action === "delete"
-                ? "Deleting..."
-                : deletableSelected.length < selectedRows.length
-                  ? `Delete (${deletableSelected.length})`
-                  : "Delete"}
-            </button>
-            <RoundButton title="Clear the selection" size={36} disabled={Boolean(busy)} onClick={clearSelection}>
-              <X size={15} />
-            </RoundButton>
-          </div>
-        </div>
-      ) : null}
+            </div>
+          </BarMorphSlot>
+          <SelectionAction
+            state={busy?.action === "restore" ? "busy" : restorableSelected.length < selectedRows.length ? "some" : "all"}
+            words={{ all: "Restore", some: `Restore (${restorableSelected.length})`, busy: "Restoring..." }}
+            icon={<ArchiveRestore size={14} />}
+            color="var(--brand)"
+            disabled={Boolean(busy) || !restorableSelected.length}
+            onClick={() => void actOnRows("restore", restorableSelected)}
+          />
+          <SelectionAction
+            state={busy?.action === "delete" ? "busy" : deletableSelected.length < selectedRows.length ? "some" : "all"}
+            words={{ all: "Delete", some: `Delete (${deletableSelected.length})`, busy: "Deleting..." }}
+            icon={<Trash2 size={14} />}
+            color="var(--danger)"
+            disabled={Boolean(busy) || !deletableSelected.length}
+            onClick={(e) => askDelete(e, selectedRows)}
+          />
+          <BarMorphSlot visible>
+            <div className="flex px-1">
+              <RoundButton title="Clear the selection" size={36} disabled={Boolean(busy)} onClick={clearSelection}>
+                <X size={15} />
+              </RoundButton>
+            </div>
+          </BarMorphSlot>
+        </BarPop>
+      </div>
 
       {shouldRenderDeleteModal && pendingDelete ? createPortal(
         <div className="fixed inset-0 z-[2000] flex items-center justify-center px-4 py-4">

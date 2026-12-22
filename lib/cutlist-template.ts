@@ -489,8 +489,8 @@ export async function buildCutlistTemplateWorkbook(input: CutlistTemplateInput):
     };
   };
   const hardwareDrawers = hardwareTable("Hardware · Drawer Types", "Global Job Selections' Drawer Type follows its Hardware.", (hardware) => hardware.drawers.map((drawer) => drawer.name));
-  const hardwareHinges = hardwareTable("Hardware · Hinges", "The Order Section's Hinge Type follows Global Job Selections' Hardware.", (hardware) => hardware.hinges);
-  const hardwareOther = hardwareTable("Hardware · Other", "The Order Section's Other items follow Global Job Selections' Hardware.", (hardware) => hardware.other);
+  const hardwareHinges = hardwareTable("Hardware · Hinges", "The Hardware Section's Hinge Type follows Global Job Selections' Hardware.", (hardware) => hardware.hinges);
+  const hardwareOther = hardwareTable("Hardware · Other", "The Hardware Section's Other items follow Global Job Selections' Hardware.", (hardware) => hardware.other);
   const hardwareNamesRange = hardwareDrawers.names;
 
   sectionTitle(lists, row, "Company Settings", "Board options, staff, rooms, and the sections' drawer types.", 8);
@@ -703,7 +703,7 @@ export async function buildCutlistTemplateWorkbook(input: CutlistTemplateInput):
     if (pickedOtherList) addValidation(dashboard, `${columnLetter(other.from)}${orderFirst}:${columnLetter(other.from)}${orderLast}`, listValidation(pickedOtherList));
   }
   zebraRows(dashboard, orderFirst, orderLast, C.b, C.n, orderTables.map((table) => table.nameTo));
-  card(dashboard, ROW.orderTitle, orderLast, C.b, C.n, "💼  ORDER SECTION");
+  card(dashboard, ROW.orderTitle, orderLast, C.b, C.n, "💼  HARDWARE SECTION");
   // Each table outlined (after the card's own border, so its edges are the darker line too).
   const tableEdge = { style: "thin" as const, color: { argb: COLOURS.tableOutline } };
   for (const table of orderTables) {

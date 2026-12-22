@@ -1,5 +1,6 @@
 import type { CutlistShape } from "@/lib/cutlist-shape";
 import type { RowEdges } from "@/lib/edge-tapes";
+import type { CabinetPlace } from "@/lib/cabinet-drawing";
 
 export type DoorModeValue = "" | "manual" | "door" | "drawer";
 
@@ -40,6 +41,12 @@ export type CutlistRow = {
   // ...and its drawers marked push to open (their keys the same way — "B#2"), where its drawer type comes in push to open
   // (Company Settings › Hardware). Any drawer not here is Standard.
   drawerPushToOpen?: string[];
+  // ...and, dragged into an order of their own on its cabinet's Drawing, its drawers top to bottom (their keys the same
+  // way) — its Depth column's order too. Not there: lowest height at the top.
+  drawerOrder?: string[];
+  // A Drawer row with New Hardware switched off: the client's own runners used again. Its board pieces are still cut, but
+  // its drawers aren't in Hardware (Production › Hardware) to be ordered. Not there: new hardware, as a new row starts.
+  existingHardware?: boolean;
   quantity: string;
   clashing: string;
   clashLeft?: string;
@@ -51,7 +58,7 @@ export type CutlistRow = {
   adjustableShelf?: string;
   fixedShelfDrilling?: string;
   adjustableShelfDrilling?: string;
-  cabinetryKind?: "base" | "wall";
+  cabinetryKind?: "base" | "wall" | "tall";
   // "" | "Bottom" | "Top/Bottom" — which shelf edge(s) clash on a Cabinetry row.
   cabinetryClashBottom?: string;
   cabinetryClashBottomManual?: boolean;
@@ -59,6 +66,8 @@ export type CutlistRow = {
   // this opts a specific Base cabinet back into a full Top anyway. Wall cabinets always keep a
   // full Top regardless of this flag; it only has an effect on cabinetryKind === "base" rows.
   cabinetryFullTop?: boolean;
+  // Its Full Top turned on by its being made Tall (not by hand): off again when it's made Base or Wall.
+  cabinetryFullTopByTall?: boolean;
   hingesUp?: string[];
   hingesDown?: string[];
   hingeSide?: "" | "LH" | "RH" | "Mirror" | "Top";
@@ -71,6 +80,13 @@ export type CutlistRow = {
   bankFrontIndexes?: number[];
   // A sub part's main row (added under it in the Cutlist Entry): the row's id.
   parentRowId?: string;
+  // A sub part's place in its cabinet's Drawing (a Cabinetry row's Drawing button — lib/cabinet-drawing.ts): a front row's
+  // column and whether its fronts are one over another, a drawer row's column, a panel's side. Not there: the first
+  // column, fronts as their name says (drawers one over another), a panel as its name says (else the left end).
+  cabinetPlace?: CabinetPlace;
+  // A Cabinetry row's gaps changed on its Drawing — by where they are (lib/cabinet-drawing.ts gapKey), mm as typed. The
+  // rest: the project's (General › Gap allowances).
+  cabinetGaps?: Record<string, string>;
   // A Custom part type's piece: the shape it's cut to (lib/cutlist-shape.ts) — its Height and Width are the shape's
   // outer size, its edge banding the shape's own.
   shape?: CutlistShape;
