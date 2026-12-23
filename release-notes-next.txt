@@ -4,17 +4,18 @@ whatsNew: [
 <u><b>Stock</b></u>
 <ul>
 <li>New Stock page in the sidebar for your boards, edge tape, hardware, misc and offcuts. Each has its own list with a search, and shows what's low, what's short for a job and what's on the way</li>
-<li>Everything has a code that says where it lives. Edge tape goes by slot, so A1 is one colour and you find it in slot A1. Rack shows the whole rack as it looks in the factory, and searching a colour lights up its slot</li>
-<li>Edge tape is counted in metres, and every width of a colour (22, 28, 35, 44 mm or your own) has its own slot and its own count</li>
-<li>Print stickers with a QR code for your slots, racks and bins. Scan one with your phone's camera and it opens that item, ready to take, add or count</li>
+<li>Everything has a code that says where it lives. Edge tape goes by slot, so A1 is one colour and you find it in slot A1. Everything else has letters of its own, like HA1 for hardware, so no two codes are ever the same. Rack shows the whole rack as it looks in the factory, and searching a colour lights up its slot</li>
+<li>Edge tape is counted in metres, and every size of a colour has its own line and its own count. Sizes of the same colour can share a slot, or have one each</li>
+<li>Print stickers with a QR code for your slots, racks and bins. Scan one with your phone's camera and it opens that item, ready to take, add or count. Sizes of a tape in the same slot get a sticker each, or turn on Combine sizes for one between them</li>
 <li>Stock has its own app icon. Open the Stock page and choose Add to Home Screen, or Install on a computer, and it opens straight onto Stock</li>
+<li>New Scan page in the phone menu, with its own app icon. Point it at any CutSmart label, a part's or a stock sticker's, and it opens right there in the app</li>
 <li>Scan on the Stock page scans one sticker after another. Turn on Every scan takes 1 to go even quicker (edge tape still asks how many metres)</li>
 <li>Jobs shows what each job needs from its Production page and whether you have it. Take a job's stock with a button, or pick a status and it's taken when the job gets there</li>
 <li>To order lists everything that's low or short by supplier, with how many to get. Copy it for the supplier's cart, mark it as ordered, then press Arrived when it turns up</li>
 <li>Stocktake lets you count a whole section, by typing or scanning, and fixes anything that's different when you finish</li>
-<li>History keeps every change: who, what, how many and for which job. Adding 5 m four times while an item is open shows as one line, Added 20 m</li>
-<li>From your lists fills Stock with the boards, edge tapes and hardware you already have in CutSmart</li>
-<li>Drag an edge tape to another slot in the Rack view to move it there. Drop it on a full slot and the two swap. On a phone, hold the tape first</li>
+<li>History keeps every change: who, what, how many and for which job. Adding 5 m four times while an item is open shows as one line, Added 20 m. Search it by item, slot, job, person or date</li>
+<li>From your lists fills Stock with the boards, edge tapes and hardware you already have in CutSmart. Adding hardware one at a time lists everything in Company Settings › Hardware to pick from, drawers too</li>
+<li>Drag an edge tape to another slot in the Rack view to move it there. Drop it on the same colour and they share the slot, or on another colour and the two swap. Drag one size out of a shared slot to split it off again. On a phone, hold the tape first</li>
 <li>Every board and tape colour has a sample. Change one with a photo of it, a hex code, or a usual look like oak or walnut</li>
 <li>New Stock tab in Company Settings: how many tape racks you have and how many slots down and across, which categories you keep, what codes start with, the smallest amount to keep, stickers and more</li>
 <li>Two new permissions, View Stock and Update Stock, are in Company Settings › Roles</li>

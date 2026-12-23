@@ -216,8 +216,9 @@ export function Segmented<T extends string>({
   value: T;
   options: Array<{ value: T; label: ReactNode }>;
   onChange: (next: T) => void;
-  // "lg": bigger text and taller options (40px in all) — e.g. the Calendar's view switcher on a phone.
-  size?: "sm" | "md" | "lg";
+  // "lg": bigger text and taller options (40px in all) — e.g. the Calendar's view switcher on a phone. "xs": 30px in all, for
+  // a container's title bar (34px on a phone).
+  size?: "xs" | "sm" | "md" | "lg";
   disabled?: boolean;
   // Fully rounded ends — the track, the thumb and each option.
   pill?: boolean;
@@ -282,7 +283,7 @@ export function Segmented<T extends string>({
               const other = flip && options.length === 2 ? options.find((candidate) => candidate.value !== value) : undefined;
               onChange(other ? other.value : opt.value);
             }}
-            className={`relative z-[1] ${fill ? "min-w-0 flex-1" : ""} ${pill ? "rounded-full" : "rounded-[9px]"} font-semibold transition-colors ${size === "sm" ? "h-[26px] px-2.5 text-[12px]" : size === "lg" ? "h-[32px] px-3 text-[14px]" : "h-[30px] px-3.5 text-[12.5px]"}`}
+            className={`relative z-[1] ${fill ? "min-w-0 flex-1" : ""} ${pill ? "rounded-full" : "rounded-[9px]"} font-semibold transition-colors ${size === "xs" ? "h-[22px] px-2.5 text-[12px] max-md:h-[26px]" : size === "sm" ? "h-[26px] px-2.5 text-[12px]" : size === "lg" ? "h-[32px] px-3 text-[14px]" : "h-[30px] px-3.5 text-[12.5px]"}`}
             style={{ color: on ? (tone === "brand" ? "#FFFFFF" : "var(--text-main)") : strongText ? "var(--text-main)" : "var(--text-muted)" }}
           >
             {opt.label}

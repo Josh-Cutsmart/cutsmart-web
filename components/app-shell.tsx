@@ -12,7 +12,7 @@ import { useViewAsRole } from "@/lib/view-as-role";
 import { GlassModalHeader } from "@/components/glass-modal-header";
 import { glassShineStyle } from "@/lib/glass-shine";
 import { REQUEST_LOGOUT_EVENT, type LogoutRequestDetail } from "@/lib/logout-request";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type TouchEvent as ReactTouchEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type TouchEvent as ReactTouchEvent } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -43,6 +43,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  ScanLine,
   Search,
   Settings,
   Sparkles,
@@ -184,6 +185,8 @@ const topNav = [
   { href: "/small-jobs", label: "Small Jobs", icon: Hammer, group: "Production" },
   // What the workshop keeps (lib/stock.ts) — stock.view, or stock.edit to change it.
   { href: "/stock", label: "Stock", icon: Boxes, group: "Production" },
+  // The camera, for any label's QR code (lib/scan-link.ts) — on a phone or tablet.
+  { href: "/scan", label: "Scan", icon: ScanLine, group: "Production" },
   { href: "/leads", label: "Leads", icon: Inbox, group: "Sales" },
   // The company's figures — only for a role holding company.report (see canAccessReports).
   { href: "/reports", label: "Reports", icon: ChartColumn, group: "Sales" },
@@ -198,6 +201,15 @@ const topNav = [
   { href: "/company-settings", label: "Company Settings", icon: Settings, group: "Company" },
   { href: "/changelog", label: "Changelog", icon: Search, group: "Application" },
 ];
+
+// A phone, or a tablet of any size: something with a camera to point.
+const HANDHELD_QUERY = "(max-width: 767px), (pointer: coarse)";
+const handheldNow = () => window.matchMedia(HANDHELD_QUERY).matches;
+const onHandheldChange = (changed: () => void) => {
+  const query = window.matchMedia(HANDHELD_QUERY);
+  query.addEventListener("change", changed);
+  return () => query.removeEventListener("change", changed);
+};
 
 // The sidebar's sections someone's folded away (by name) — remembered for each person on this device, so the sidebar
 // comes back the same after a reload.
@@ -961,6 +973,7 @@ export function AppShell({
   const userInitials = useMemo(() => initials(user?.displayName || "User"), [user?.displayName]);
   const userEmblemColor = String(user?.userColor || "").trim() || companyThemeColor;
   const [isDesktopViewport, setIsDesktopViewport] = useState(false);
+  const isHandheld = useSyncExternalStore(onHandheldChange, handheldNow, () => false);
   // useLayoutEffect, not useEffect — same reasoning as the project page's own
   // isCompactProjectViewport: this starts false (mobile-first default) regardless of the real
   // device, and layout that depends on it would otherwise render wrong for one frame on desktop
@@ -1718,11 +1731,12 @@ export function AppShell({
         if (item.href === "/leads") return canAccessLeads;
         if (item.href === "/calendar") return canAccessCalendar;
         if (item.href === "/stock") return canAccessStock;
+        if (item.href === "/scan") return isHandheld && (canAccessStock || canAccessDashboard);
         if (item.href === "/company-settings") return canAccessCompanySettings;
         if (item.href === "/reports") return canAccessReports;
         return true;
       }),
-    [canAccessCalendar, canAccessClients, canAccessCompanySettings, canAccessDashboard, canAccessLeads, canAccessReports, canAccessStock],
+    [canAccessCalendar, canAccessClients, canAccessCompanySettings, canAccessDashboard, canAccessLeads, canAccessReports, canAccessStock, isHandheld],
   );
   // The pages in their sections, in order.
   const visibleNavGroups = useMemo(() => {

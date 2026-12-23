@@ -7,6 +7,7 @@ import {
   normalizeStockJob,
   planJobTake,
   stockChangeId,
+  stockFullName,
   stockUnits,
 } from "@/lib/stock";
 import { jobNeedsKept, normalizeStockSettings } from "@/lib/stock-settings";
@@ -44,7 +45,7 @@ export async function takeStockOnServerMove(
         set(company.collection("stockHistory").doc(stockChangeId(item.id, atMs)), {
           itemId: item.id,
           code: item.code,
-          name: item.name,
+          name: stockFullName(item),
           unit: stockUnits(item).many,
           what: "auto",
           by: -take.qty,

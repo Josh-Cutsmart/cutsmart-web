@@ -6,6 +6,8 @@ import { QtyStepBubble } from "@/components/qty-step-bubble";
 import { activeDate, activeLength } from "@/lib/company-formats";
 import { glassShineStyle } from "@/lib/glass-shine";
 import {
+  splitStockCode,
+  STOCK_CODE_MAX,
   STOCK_SECTION_INFO,
   stockNumber,
   type StockItem,
@@ -15,6 +17,7 @@ import {
   type StockSection,
 } from "@/lib/stock";
 import type { StockActor, StockEdit } from "@/lib/stock-data";
+import { inTheWay, type SlotItem } from "@/lib/stock-slots";
 import { lookOf, type StockState } from "@/lib/use-stock";
 import styles from "@/components/stock/stock.module.css";
 
@@ -46,8 +49,8 @@ export type StockPage = StockState & {
   // To the Stickers tab, with just these ticked.
   printStickers: (ids: string[]) => void;
   // The line that's just been scanned, added or moved (`beat`: again, when it's the same one twice).
-  lit: { id: string; beat: number };
-  light: (id: string) => void;
+  lit: { ids: readonly string[]; beat: number };
+  light: (...ids: string[]) => void;
 };
 export type StockPrefill = Partial<Omit<StockItem, "id" | "kind">>;
 
@@ -97,13 +100,13 @@ export function stateOf(item: StockItem, look: StockLook): { tone: StockTone; te
 
 export const mm = (value: string) => activeLength(value, { withUnit: true }) || value;
 // "18 mm", "1 × 22 mm" — and all of it, for under its name.
-export function itemSize(item: Pick<StockItem, "kind" | "thickness" | "tapeThickness" | "tapeWidth" | "pack" | "brand">): string {
+export function itemSize(item: Pick<StockItem, "kind" | "thickness" | "tapeThickness" | "tapeWidth" | "pack" | "supplier">): string {
   if (item.kind === "boards") return item.thickness ? mm(item.thickness) : "";
   if (item.kind === "tape") {
     const [thick, wide] = [item.tapeThickness, item.tapeWidth].map((value) => activeLength(value, { withUnit: false }) || value);
     return thick && wide ? `${thick} × ${mm(item.tapeWidth)}` : wide ? mm(item.tapeWidth) : thick ? mm(item.tapeThickness) : "";
   }
-  return item.kind === "hardware" ? item.brand : item.pack;
+  return item.kind === "hardware" ? item.supplier : item.pack;
 }
 export function sheetText(size: string): string {
   const sides = size.replace(/,/g, "").match(/\d+(?:\.\d+)?/g) ?? [];
@@ -112,8 +115,23 @@ export function sheetText(size: string): string {
 }
 export function itemDetail(item: StockItem): string {
   const parts =
-    item.kind === "boards" ? [itemSize(item), item.finish, item.sheetSize ? sheetText(item.sheetSize) : ""] : item.kind === "tape" ? [itemSize(item)] : [item.brand, item.pack];
+    item.kind === "boards" ? [itemSize(item), item.finish, item.sheetSize ? sheetText(item.sheetSize) : ""] : item.kind === "tape" || item.kind === "hardware" ? [itemSize(item)] : [item.brand, item.pack];
   return parts.filter(Boolean).join(" · ");
+}
+// What it's called when it's talked about: tape with its size, as there can be a few of one colour.
+export const called = (item: StockItem) => (item.kind === "tape" ? [item.name, itemSize(item)].filter(Boolean).join(" ") : item.name);
+// What's stopping something being kept at a code: what's there already ("" for nothing — or other sizes of the same tape).
+export function takenBy(page: Pick<StockPage, "items" | "offcuts">, code: string, item: SlotItem): string {
+  const other = inTheWay(page.items, code, item);
+  return other ? called(other) : page.offcuts.some((offcut) => offcut.code === code) ? "an offcut" : "";
+}
+// (A slot on the racks is only ever edge tape's.)
+export const isTapeSlot = (page: Pick<StockPage, "settings" | "rackLayout">, code: string) => !page.settings.off.includes("tape") && page.rackLayout.spotOf.has(code);
+// Why it can't have a code ("": it can).
+export function codeProblem(page: Pick<StockPage, "items" | "offcuts" | "settings" | "rackLayout">, code: string, item: SlotItem): string {
+  if (item.kind !== "tape" && isTapeSlot(page, code)) return `${code} is a slot on your edge tape rack`;
+  const there = takenBy(page, code, item);
+  return there ? `${code} already has ${there} in it` : "";
 }
 export const offcutSize = (offcut: StockOffcut) =>
   `${activeLength(offcut.lengthMm, { withUnit: false })} × ${activeLength(offcut.widthMm, { withUnit: false })}`;
@@ -125,7 +143,7 @@ export const matchesSearch = (query: string, ...values: string[]) => {
   return words.every((word) => text.includes(word));
 };
 export const itemMatches = (item: StockItem, query: string) =>
-  !query.trim() || item.code.toLowerCase() === query.trim().toLowerCase() || matchesSearch(query, item.code, item.name, itemDetail(item), item.orderCode, item.supplier);
+  !query.trim() || item.code.toLowerCase() === query.trim().toLowerCase() || matchesSearch(query, item.code, item.name, itemDetail(item), item.orderCode, item.supplier, item.notes);
 
 export function whenText(atMs: number): string {
   const date = new Date(atMs);
@@ -147,6 +165,39 @@ export function CodeTile({ code, size = "md" }: { code: string; size?: "sm" | "m
       style={{ backgroundColor: "#111111", color: "#FFFFFF", fontFamily: "Arial, Helvetica, sans-serif", boxShadow: "0 0 0 1px rgba(255,255,255,0.18)" }}
     >
       {code}
+    </span>
+  );
+}
+
+// A code that's being typed: just its number, after its category's letters. (Slots are different: any slot can be typed.)
+export function CodeBox({ code, className, inset, bad, disabled, onChange, onFocus, onBlur, onEnter }: { code: string; className: string; inset: number; bad?: boolean; disabled?: boolean; onChange: (code: string) => void; onFocus?: () => void; onBlur?: () => void; onEnter?: () => void }) {
+  const { letters, number } = splitStockCode(code);
+  return (
+    <span className="relative block min-w-0">
+      <span
+        key={letters}
+        ref={(el) => {
+          el?.parentElement?.style.setProperty("--letters", `${el.offsetWidth}px`);
+        }}
+        className="pointer-events-none absolute top-1/2 z-[1] -translate-y-1/2"
+        style={{ left: inset + 1, color: "var(--text-muted)", opacity: disabled ? 0.6 : 1 }}
+      >
+        {letters}
+      </span>
+      <input
+        className={className}
+        style={{ paddingLeft: `calc(var(--letters, 22px) + ${inset + 1}px)`, ...(bad ? { borderColor: "var(--danger)" } : null) }}
+        value={number}
+        disabled={disabled}
+        inputMode="numeric"
+        autoComplete="off"
+        onFocus={onFocus}
+        onChange={(e) => onChange(`${letters}${e.target.value.replace(/\D/g, "").replace(/^0+/, "").slice(0, Math.max(0, STOCK_CODE_MAX - letters.length))}`)}
+        onBlur={onBlur}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") onEnter?.();
+        }}
+      />
     </span>
   );
 }
@@ -425,5 +476,5 @@ export function ItemName({ item, detail = false, muted }: { item: StockItem; det
 }
 
 // (Two of the same, so the same line lit twice plays it again.)
-export const litClass = (page: Pick<StockPage, "lit">, id: string) => (page.lit.id === id && page.lit.beat ? (page.lit.beat % 2 ? styles.litA : styles.litB) : "");
+export const litClass = (page: Pick<StockPage, "lit">, id: string) => (page.lit.ids.includes(id) && page.lit.beat ? (page.lit.beat % 2 ? styles.litA : styles.litB) : "");
 export { lookOf };

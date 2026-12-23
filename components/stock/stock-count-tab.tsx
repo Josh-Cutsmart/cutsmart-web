@@ -2,7 +2,7 @@
 
 import { Check } from "lucide-react";
 import { stockAmount, stockNumber, type StockItem, type StockKind } from "@/lib/stock";
-import { CodeTile, DashedBox, itemMatches, ItemName, litClass, PillButton, SearchBox, SectionPicker, StockBubble, StockCard, Tag, TONES, useStockPage } from "@/components/stock/stock-ui";
+import { called, CodeTile, DashedBox, itemMatches, ItemName, itemSize, litClass, PillButton, SearchBox, SectionPicker, StockBubble, StockCard, Tag, TONES, useStockPage } from "@/components/stock/stock-ui";
 import styles from "@/components/stock/stock.module.css";
 
 // Stock › Stocktake: count what's there against what CutSmart says — typed here, or scanned one after another on a phone.
@@ -72,7 +72,10 @@ export function StockCountTab({ kind, onKind, query, onQuery, counts, onCount, o
                   <span className="max-sm:hidden">
                     <ItemName item={item} detail />
                   </span>
-                  <span className="line-clamp-2 text-[13px] font-medium leading-tight sm:hidden">{item.name}</span>
+                  <span className="line-clamp-2 text-[13px] font-medium leading-tight sm:hidden">
+                    {item.name}
+                    {item.kind === "tape" ? <span className="whitespace-nowrap font-normal" style={{ color: "var(--text-muted)" }}> {itemSize(item)}</span> : null}
+                  </span>
                   <span className="block text-[11.5px] lg:hidden" style={{ color: "var(--text-muted)" }}>
                     <span className="max-sm:hidden">CutSmart says </span>
                     <span className="sm:hidden">Says </span>
@@ -81,7 +84,7 @@ export function StockCountTab({ kind, onKind, query, onQuery, counts, onCount, o
                 </span>
                 <span className="text-[12.5px] font-medium max-lg:hidden">{stockAmount(item, item.qty)}</span>
                 <span className={styles.live}>
-                  <StockBubble kind={item.kind} value={count ? count.n : 0} blank={!count} label={`Counted ${item.name}`} onCommit={(n) => onCount(item, n)} />
+                  <StockBubble kind={item.kind} value={count ? count.n : 0} blank={!count} label={`Counted ${called(item)}`} onCommit={(n) => onCount(item, n)} />
                 </span>
                 <span className="flex max-lg:hidden">{tag}</span>
                 <span className={`${styles.live} flex justify-end`}>

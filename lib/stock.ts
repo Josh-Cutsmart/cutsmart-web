@@ -9,8 +9,8 @@
 //   stockJobs/{projectId}                        what a job needs, worked out by its Production page, and what's been taken for it
 //   stockHistory/{itemId_…}                      every change, added to and never edited
 //
-// Edge tape is counted in metres, as a job needs it, and each width of a colour is a line (and a slot) of its own; everything
-// else is counted in ones.
+// Edge tape is counted in metres, as a job needs it, and each size of a colour is a line of its own — in the same slot as the
+// colour's other sizes, or another (lib/stock-slots.ts); everything else is counted in ones.
 
 export const STOCK_KINDS = ["boards", "tape", "hardware", "misc"] as const;
 export type StockKind = (typeof STOCK_KINDS)[number];
@@ -37,7 +37,7 @@ export type StockSectionInfo = {
 export const STOCK_SECTION_INFO: Record<StockSection, StockSectionInfo> = {
   boards: { label: "Boards", addLabel: "Add a board", one: "board", color: "#2F7BFF", onColor: "#FFFFFF", place: "Rack", qtyLabel: "Sheets", letter: "R" },
   tape: { label: "Edge tape", addLabel: "Add an edge tape", one: "edge tape", color: "#7C6CF0", onColor: "#FFFFFF", place: "Slot", qtyLabel: "Metres", letter: "A" },
-  hardware: { label: "Hardware", addLabel: "Add an item", one: "item", color: "#5F7C9C", onColor: "#FFFFFF", place: "Bin", qtyLabel: "In stock", letter: "HW" },
+  hardware: { label: "Hardware", addLabel: "Add an item", one: "item", color: "#5F7C9C", onColor: "#FFFFFF", place: "Bin", qtyLabel: "In stock", letter: "HA" },
   misc: { label: "Misc", addLabel: "Add an item", one: "item", color: "#22A35A", onColor: "#111111", place: "Shelf", qtyLabel: "In stock", letter: "S" },
   offcuts: { label: "Offcuts", addLabel: "Add an offcut", one: "offcut", color: "#E8721C", onColor: "#FFFFFF", place: "Offcut", qtyLabel: "Pieces", letter: "OC" },
 };
@@ -58,6 +58,7 @@ export type StockItem = {
   pack: string;
   orderCode: string;
   supplier: string;
+  notes: string;
   // How many there are — metres of tape — how many to keep, and how many are ordered.
   qty: number;
   min: number;
@@ -121,6 +122,7 @@ export function normalizeStockItem(kind: StockKind, id: string, raw: unknown): S
     pack: str(row.pack),
     orderCode: str(row.orderCode),
     supplier: str(row.supplier),
+    notes: str(row.notes),
     qty: round3(atLeast0(row.qty)),
     min: round3(atLeast0(row.min)),
     onTheWay: round3(atLeast0(row.onTheWay)),
@@ -139,7 +141,8 @@ export function normalizeStockItems(kind: StockKind, raw: unknown): StockItem[] 
   return Object.entries(raw as Record<string, unknown>)
     .map(([id, item]) => normalizeStockItem(kind, id, item))
     .filter((item): item is StockItem => item !== null)
-    .sort((a, b) => compareStockCodes(a.code, b.code));
+    // (Sizes in the same slot: narrowest first.)
+    .sort((a, b) => compareStockCodes(a.code, b.code) || num(a.tapeWidth) - num(b.tapeWidth) || num(a.tapeThickness) - num(b.tapeThickness));
 }
 
 export function normalizeStockOffcuts(raw: unknown): StockOffcut[] {
@@ -178,25 +181,34 @@ export function normalizeStockCode(raw: unknown): string {
     .slice(0, STOCK_CODE_MAX);
 }
 
+// HA12's letters, and its number ("": it hasn't one).
+export function splitStockCode(code: string): { letters: string; number: string } {
+  const number = /\d*$/.exec(code)?.[0] ?? "";
+  return { letters: code.slice(0, code.length - number.length), number };
+}
+
 // A2 before A10, and A before B.
 export function compareStockCodes(a: string, b: string): number {
   return a.localeCompare(b, "en", { numeric: true });
 }
 
-// What a scanned QR code (or something typed) says: a sticker's code — from its link (…/stock?scan=A1), or as it is. "" when
-// it isn't one of ours.
-export function stockCodeFromScan(text: string): string {
+// Where a sticker's QR code goes, in CutSmart: its code, and which size of tape it's for when it's for just the one (as
+// tapeSizeKey has it, lib/stock-slots.ts).
+export const stockScanPath = (code: string, size = "") => `/stock?scan=${encodeURIComponent(code)}${size ? `&size=${encodeURIComponent(size)}` : ""}`;
+export const scanSize = (value: unknown) => (/^[\d.]*x[\d.]*$/.test(String(value ?? "")) && /\d/.test(String(value)) ? String(value) : "");
+// What a scanned QR code (or something typed) says: a sticker's code, from its link or as it is. "" when it isn't one of ours.
+export function readStockScan(text: string): { code: string; size: string } {
   const raw = String(text || "").trim();
-  if (!raw) return "";
   if (/^https?:\/\//i.test(raw)) {
     try {
       const url = new URL(raw);
-      return /\/stock\/?$/.test(url.pathname) ? normalizeStockCode(url.searchParams.get("scan")) : "";
+      if (/\/stock\/?$/.test(url.pathname)) return { code: normalizeStockCode(url.searchParams.get("scan")), size: scanSize(url.searchParams.get("size")) };
     } catch {
-      return "";
+      // (Not an address after all.)
     }
+    return { code: "", size: "" };
   }
-  return raw.length <= STOCK_CODE_MAX + 4 ? normalizeStockCode(raw) : "";
+  return { code: raw.length <= STOCK_CODE_MAX + 4 ? normalizeStockCode(raw) : "", size: "" };
 }
 
 // ---- How it's written ----
@@ -284,7 +296,7 @@ const plain = (value: unknown) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 // ("18", "18mm" and "18.0" are the same.)
-const sizeKey = (value: unknown) => {
+export const stockSizeKey = (value: unknown) => {
   const n = num(value);
   return n > 0 ? String(round3(n)) : "";
 };
@@ -312,9 +324,9 @@ function shortHash(text: string): string {
 export function stockNeedKey(need: Omit<StockNeed, "key" | "qty">): string {
   const parts =
     need.kind === "boards"
-      ? [plain(need.name), sizeKey(need.thickness), plain(need.finish), sheetSizeKey(need.sheetSize)]
+      ? [plain(need.name), stockSizeKey(need.thickness), plain(need.finish), sheetSizeKey(need.sheetSize)]
       : need.kind === "tape"
-        ? [plain(need.name), sizeKey(need.tapeThickness), sizeKey(need.tapeWidth), sizeKey(need.forThickness)]
+        ? [plain(need.name), stockSizeKey(need.tapeThickness), stockSizeKey(need.tapeWidth), stockSizeKey(need.forThickness)]
         : need.code
           ? [plain(need.code)]
           : [plain(need.brand), plain(need.name)];
@@ -416,19 +428,19 @@ export function stockMatcher(items: readonly StockItem[]): (need: StockNeed) => 
       const same = named.filter(
         (item) =>
           item.kind === "boards" &&
-          fits(sizeKey(item.thickness), sizeKey(need.thickness)) &&
+          fits(stockSizeKey(item.thickness), stockSizeKey(need.thickness)) &&
           fits(plain(item.finish), plain(need.finish)) &&
           fits(sheetSizeKey(item.sheetSize), size),
       );
       const score = (item: StockItem) =>
-        (sheetSizeKey(item.sheetSize) === size ? 1 : 0) + (sizeKey(item.thickness) === sizeKey(need.thickness) ? 2 : 0) + (plain(item.finish) === plain(need.finish) ? 1 : 0);
+        (sheetSizeKey(item.sheetSize) === size ? 1 : 0) + (stockSizeKey(item.thickness) === stockSizeKey(need.thickness) ? 2 : 0) + (plain(item.finish) === plain(need.finish) ? 1 : 0);
       return same.sort((a, b) => score(b) - score(a))[0] ?? null;
     }
     if (need.kind === "tape") {
       const width = num(need.tapeWidth);
       const covers = num(need.forThickness);
       const same = named.filter((item) => {
-        if (item.kind !== "tape" || !fits(sizeKey(item.tapeThickness), sizeKey(need.tapeThickness))) return false;
+        if (item.kind !== "tape" || !fits(stockSizeKey(item.tapeThickness), stockSizeKey(need.tapeThickness))) return false;
         const its = num(item.tapeWidth);
         if (!its) return true;
         return width ? Math.abs(its - width) < TINY : its >= covers;
@@ -864,5 +876,10 @@ export function stockColours(items: readonly StockItem[]): (row: { name: string 
     const from = byName.get(plain(row.name));
     return from ? { fill: swatchFill(from), how: "same", from } : { fill: guessedSwatch(row.name), how: "guess", from: null };
   };
+}
+// What it's called, all of it: tape with its size, as one colour's often there in a few ("White 1 × 22 mm").
+export function stockFullName(item: Pick<StockItem, "kind" | "name" | "tapeThickness" | "tapeWidth">): string {
+  const size = item.kind === "tape" ? [item.tapeThickness, item.tapeWidth].filter(Boolean).join(" × ") : "";
+  return size ? `${item.name} ${size} mm` : item.name;
 }
 export const sameStockName = (a: string, b: string) => plain(a) === plain(b);

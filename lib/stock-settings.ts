@@ -4,6 +4,7 @@ import {
   STOCK_NEED_GROUPS,
   STOCK_SECTION_INFO,
   STOCK_SECTIONS,
+  type StockItem,
   type StockJobDoc,
   type StockKind,
   type StockSection,
@@ -32,7 +33,8 @@ export type StockSettings = {
   scanMode: StockScanMode;
   // What something new starts with.
   starts: { keep: Record<StockKind, number>; boardThickness: string; tapeThickness: string; tapeWidth: string };
-  stickers: { sizeId: string; showNames: boolean };
+  // (combine: one sticker for a slot, with every size of the tape that's in it. Otherwise each size has its own.)
+  stickers: { sizeId: string; showNames: boolean; combine: boolean };
 };
 
 const LETTERS_MAX = 3;
@@ -99,7 +101,7 @@ export function normalizeStockSettings(raw: unknown): StockSettings {
       tapeThickness: size(starts.tapeThickness, "1"),
       tapeWidth: size(starts.tapeWidth, "22"),
     },
-    stickers: { sizeId: str(stickers.sizeId), showNames: stickers.showNames !== false },
+    stickers: { sizeId: str(stickers.sizeId), showNames: stickers.showNames !== false, combine: stickers.combine === true },
   };
 }
 
@@ -110,19 +112,45 @@ export function sectionInfo(settings: Pick<StockSettings, "places">, section: St
 }
 
 // The next free code in a category: the first empty slot on the racks for tape, otherwise its letters and the lowest number
-// that's free. `used` has every code in the company's stock, whatever it's on — a scanned code has to mean one thing — and
-// nothing else is given a rack's slot.
+// that's free. `used` has every code in the company's stock, whatever it's on — a scanned code has to mean one place — and
+// nothing else is given a rack's slot. (Another size of a colour that's there already: lib/stock-slots.ts slotOfColour.)
+// What a category's codes start with: its own letters — or, once the tape racks have a row of those, two that they don't.
+const OFF_RACKS: Record<Exclude<StockSection, "tape">, string> = { boards: "BO", hardware: "HA", misc: "MI", offcuts: "OF" };
+export function lettersFor(section: Exclude<StockSection, "tape">, { places }: Pick<StockSettings, "places">, slots: { has: (code: string) => boolean }): string {
+  const { letter } = places[section];
+  return slots.has(`${letter}1`) ? OFF_RACKS[section] : letter;
+}
+
 export function nextStockCode(section: StockSection, used: ReadonlySet<string>, settings: Pick<StockSettings, "places">, racks: StockRacks = DEFAULT_RACKS): string {
   if (section === "tape") {
     const slot = freeSlot(racks, used);
     if (slot) return slot;
   }
-  const letters = section === "tape" ? "T" : settings.places[section].letter;
   const slots = layoutRacks(racks).spotOf;
+  const letters = section === "tape" ? "T" : lettersFor(section, settings, slots);
   for (let n = 1; ; n += 1) {
     const code = `${letters}${n}`;
     if (!used.has(code) && !slots.has(code)) return code;
   }
+}
+
+// The racks' slots are only ever edge tape's: what else has the code of one, and the code to give it instead (H1 to HA1, its
+// number kept if it can be). When it's because its letters are a row on the racks now, all of its category goes with it.
+export function codesOffRacks<T extends Pick<StockItem, "kind" | "code">>(items: readonly T[], used: Iterable<string>, settings: Pick<StockSettings, "places" | "off">, racks: StockRacks): Array<{ item: T; code: string }> {
+  if (settings.off.includes("tape")) return [];
+  const slots = layoutRacks(racks).spotOf;
+  const taken = new Set(used);
+  return items.flatMap((item) => {
+    if (item.kind === "tape") return [];
+    const own = settings.places[item.kind].letter;
+    const letters = lettersFor(item.kind, settings, slots);
+    const number = /\d+$/.exec(item.code)?.[0] ?? "";
+    if (!slots.has(item.code) && (letters === own || item.code !== `${own}${number}`)) return [];
+    const same = `${letters}${number}`;
+    const code = taken.has(same) || slots.has(same) ? nextStockCode(item.kind, taken, settings, racks) : same;
+    taken.add(code);
+    return [{ item, code }];
+  });
 }
 
 // A job without what the company doesn't keep.

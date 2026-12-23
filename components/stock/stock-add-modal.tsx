@@ -1,15 +1,16 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
-import { Check, Link2, ListChecks, Plus } from "lucide-react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, Link2, ListChecks, Plus, X } from "lucide-react";
 import { GlassDropdown } from "@/components/glass-dropdown";
 import { glassFieldClass } from "@/components/settings-ui";
 import { normalizeEdgeTapeLibrary } from "@/lib/edge-tapes";
-import { normalizeHardwareRows, normalizeSheetSizes, parseItemCodes } from "@/lib/production-hardware";
+import { normalizeSheetSizes } from "@/lib/production-hardware";
 import {
   newStockId,
   normalizeStockCode,
   sameStockName,
+  splitStockCode,
   stockJobNeeds,
   stockMatcher,
   stockNeedKey,
@@ -20,11 +21,14 @@ import {
 } from "@/lib/stock";
 import { addStockItems, addStockOffcut } from "@/lib/stock-data";
 import { cleanTapeWidths, nextStockCode, type StockSettings } from "@/lib/stock-settings";
+import { companyHardware } from "@/lib/stock-hardware";
+import { itemsAt, slotOfColour } from "@/lib/stock-slots";
 import { StockColourButton } from "@/components/stock/stock-colour";
-import { FIELDS_OF } from "@/components/stock/stock-item-modal";
+import { HardwareNamePicker } from "@/components/stock/stock-hardware-picker";
+import { FIELDS_OF, FROM_SETTINGS, NOTES_CLASS } from "@/components/stock/stock-item-modal";
 import { needDetail, needPrefill } from "@/components/stock/stock-jobs-tab";
 import { StockModal, type StockModalOpened } from "@/components/stock/stock-modal";
-import { itemDetail, matchesSearch, mm, PillButton, SearchBox, SECTION_ICONS, Swatch, TONES, useStockPage, type StockPrefill } from "@/components/stock/stock-ui";
+import { called, CodeBox, codeProblem, isTapeSlot, itemDetail, itemSize, matchesSearch, mm, PillButton, SearchBox, SECTION_ICONS, Swatch, TONES, useStockPage, type StockPrefill } from "@/components/stock/stock-ui";
 
 // Adding to the stock: one thing (its place picked for it — the first free slot, the next number), or a whole category at
 // once from what the company already has in CutSmart: its edge tapes, its boards, its hardware, and what its jobs need.
@@ -43,6 +47,7 @@ const blankItem = (kind: StockKind, code: string, more: StockPrefill): StockItem
   pack: "",
   orderCode: "",
   supplier: "",
+  notes: "",
   qty: 0,
   min: 0,
   onTheWay: 0,
@@ -71,65 +76,91 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-type TapeLine = { width: string; code: string; qty: string; min: string; orderCode: string };
+// A size of the tape being added. code: null until it's changed — its slot's worked out (slotFor).
+type TapeLine = { thickness: string; width: string; code: string | null; qty: string; min: string; orderCode: string };
 
-// The widths of a tape being added: picked from the company's (Company Settings › Stock), or typed. Each has its own slot.
-function TapeLines({ name, lines, widths, place, problemOf, onLines, lineFor }: { name: string; lines: TapeLine[]; widths: string[]; place: string; problemOf: (line: TapeLine, index: number) => string; onLines: (next: TapeLine[]) => void; lineFor: (width: string, taken: Iterable<string>) => TapeLine }) {
-  const page = useStockPage();
+const cleanSizes = (values: readonly string[]) =>
+  Array.from(new Set(values.map((value) => Math.round(Number.parseFloat(value) * 100) / 100).filter((n) => n > 0 && n <= 500)))
+    .sort((a, b) => a - b)
+    .map(String);
+const lineSize = (line: TapeLine) => itemSize({ kind: "tape", thickness: "", tapeThickness: line.thickness, tapeWidth: line.width, pack: "", supplier: "" });
+
+// One side of its sizes to pick from (its thicknesses, or its widths), or type.
+function SizePicker({ label, options, on, onToggle }: { label: string; options: string[]; on: string[]; onToggle: (value: string) => void }) {
   const [other, setOther] = useState("");
-  const has = (width: string) => lines.some((line) => line.width === width);
-  const byWidth = (rows: TapeLine[]) => [...rows].sort((a, b) => Number(a.width) - Number(b.width));
-  const add = (width: string) => {
-    if (width && !has(width)) onLines(byWidth([...lines, lineFor(width, lines.map((line) => normalizeStockCode(line.code)))]));
-  };
   const addOther = () => {
-    const width = cleanTapeWidths([other])[0] ?? "";
+    const value = cleanSizes([other])[0] ?? "";
     setOther("");
-    add(width);
+    if (value && !on.includes(value)) onToggle(value);
+  };
+  return (
+    <div className="space-y-1.5 text-[13px] font-medium" style={{ color: "var(--text-main)" }}>
+      {label}
+      <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
+        {cleanSizes([...options, ...on]).map((value) => (
+          <PillButton key={value} on={on.includes(value)} ariaLabel={`${label}, ${mm(value)}`} onClick={() => onToggle(value)}>
+            {mm(value)}
+          </PillButton>
+        ))}
+        <input
+          className="h-8 w-[84px] rounded-full border bg-transparent px-3 text-[12.5px] font-medium outline-none focus:border-[var(--brand)]"
+          style={{ borderColor: "var(--glass-border)" }}
+          aria-label={`${label}, another in mm`}
+          placeholder="Other mm"
+          inputMode="decimal"
+          value={other}
+          onChange={(e) => setOther(e.target.value.replace(/[^\d.]/g, "").slice(0, 5))}
+          onBlur={addOther}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            addOther();
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// The sizes of a tape being added: its thicknesses and widths picked, and a line for each size that makes. They go in the one
+// slot, unless one's given another.
+function TapeLines({ name, lines, widths, place, slotFor, problemOf, onLines, lineFor }: { name: string; lines: TapeLine[]; widths: string[]; place: string; slotFor: (line: TapeLine) => string; problemOf: (line: TapeLine) => string; onLines: (next: TapeLine[]) => void; lineFor: (thickness: string, width: string) => TapeLine }) {
+  const page = useStockPage();
+  const on = { thickness: Array.from(new Set(lines.map((line) => line.thickness))), width: Array.from(new Set(lines.map((line) => line.width))) };
+  const bySize = (rows: TapeLine[]) => [...rows].sort((a, b) => Number(a.thickness) - Number(b.thickness) || Number(a.width) - Number(b.width));
+  const usual = page.settings.starts;
+  // One more (or one fewer) of either, with each of the other there is.
+  const toggle = (side: "thickness" | "width", value: string) => {
+    if (on[side].includes(value)) {
+      onLines(lines.filter((line) => line[side] !== value));
+      return;
+    }
+    const others = side === "thickness" ? on.width : on.thickness;
+    const both = others.length ? others : [side === "thickness" ? usual.tapeWidth : usual.tapeThickness];
+    onLines(bySize([...lines, ...both.map((other) => (side === "thickness" ? lineFor(value, other) : lineFor(other, value)))]));
   };
   const change = (index: number, patch: Partial<TapeLine>) => onLines(lines.map((line, i) => (i === index ? { ...line, ...patch } : line)));
   const problems = lines.map(problemOf).filter(Boolean);
   // (What there is of it already.)
-  const already = name ? page.items.filter((item) => item.kind === "tape" && sameStockName(item.name, name) && has(cleanTapeWidths([item.tapeWidth])[0] ?? "")) : [];
-  const grid = "grid grid-cols-[58px_minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,1.4fr)] items-center gap-2";
+  const already = name ? page.items.filter((item) => item.kind === "tape" && sameStockName(item.name, name)) : [];
+  // (Taking one size off by itself: only needed with a few of both.)
+  const crossed = on.thickness.length > 1 && on.width.length > 1;
+  const grid = `grid items-center gap-1.5 sm:gap-2 ${crossed ? "grid-cols-[72px_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_22px]" : "grid-cols-[72px_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.8fr)_minmax(0,1.4fr)]"}`;
   const field = (index: number, key: "code" | "qty" | "min" | "orderCode", label: string, placeholder = "") => (
     <input
-      className={`${glassFieldClass} !px-2.5`}
-      aria-label={`${mm(lines[index].width)}, ${label}`}
-      value={lines[index][key]}
+      className={`${glassFieldClass} !px-2 sm:!px-2.5`}
+      aria-label={`${lineSize(lines[index])}, ${label}`}
+      value={key === "code" ? slotFor(lines[index]) : lines[index][key]}
       placeholder={placeholder}
       inputMode={key === "qty" || key === "min" ? "numeric" : undefined}
       onChange={(e) => change(index, { [key]: key === "code" ? normalizeStockCode(e.target.value) : key === "orderCode" ? e.target.value : e.target.value.replace(/\D+/g, "").slice(0, 5) })}
-      style={key === "code" && problemOf(lines[index], index) ? { borderColor: "var(--danger)" } : undefined}
+      style={key === "code" && problemOf(lines[index]) ? { borderColor: "var(--danger)" } : undefined}
     />
   );
   return (
-    <div className="space-y-2.5">
-      <div className="space-y-1.5 text-[13px] font-medium" style={{ color: "var(--text-main)" }}>
-        Widths
-        <div role="group" aria-label="Widths" className="flex flex-wrap items-center gap-1.5">
-          {cleanTapeWidths([...widths, ...lines.map((line) => line.width)]).map((width) => (
-            <PillButton key={width} on={has(width)} ariaLabel={mm(width)} onClick={() => (has(width) ? onLines(lines.filter((line) => line.width !== width)) : add(width))}>
-              {mm(width)}
-            </PillButton>
-          ))}
-          <input
-            className="h-8 w-[84px] rounded-full border bg-transparent px-3 text-[12.5px] font-medium outline-none focus:border-[var(--brand)]"
-            style={{ borderColor: "var(--glass-border)" }}
-            aria-label="Another width, in mm"
-            placeholder="Other mm"
-            inputMode="decimal"
-            value={other}
-            onChange={(e) => setOther(e.target.value.replace(/[^\d.]/g, "").slice(0, 5))}
-            onBlur={addOther}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              e.preventDefault();
-              addOther();
-            }}
-          />
-        </div>
-      </div>
+    <div className="space-y-3">
+      <SizePicker label="Thickness" options={["1", "2", usual.tapeThickness, ...page.items.map((item) => item.tapeThickness)]} on={on.thickness} onToggle={(value) => toggle("thickness", value)} />
+      <SizePicker label="Width" options={widths} on={on.width} onToggle={(value) => toggle("width", value)} />
       {lines.length ? (
         <div className="space-y-1.5">
           <div className={`${grid} text-[11.5px] font-medium`} style={{ color: "var(--text-muted)" }}>
@@ -140,21 +171,26 @@ function TapeLines({ name, lines, widths, place, problemOf, onLines, lineFor }: 
             <span>Order code</span>
           </div>
           {lines.map((line, index) => (
-            <div key={line.width} className={grid}>
-              <span className="truncate text-[13px] font-semibold" style={{ color: "var(--text-main)" }}>
-                {mm(line.width)}
+            <div key={`${line.thickness}x${line.width}`} className={grid}>
+              <span className="truncate text-[12.5px] font-semibold" style={{ color: "var(--text-main)" }}>
+                {lineSize(line)}
               </span>
               {field(index, "code", place)}
               {field(index, "qty", "metres", "0")}
               {field(index, "min", "keep at least", "0")}
               {field(index, "orderCode", "order code", "Optional")}
+              {crossed ? (
+                <button type="button" aria-label={`Not ${lineSize(line)}`} onClick={() => onLines(lines.filter((other) => other !== line))} className="inline-flex h-[22px] w-[22px] items-center justify-center rounded-full" style={{ color: "var(--text-muted)" }}>
+                  <X size={14} />
+                </button>
+              ) : null}
             </div>
           ))}
         </div>
       ) : null}
       {problems.length || already.length ? (
         <p className="text-[12.5px] font-medium" style={{ color: problems.length ? "var(--danger-strong)" : "var(--text-muted)" }}>
-          {problems[0] ?? `Already in stock: ${already.map((item) => `${mm(item.tapeWidth)} at ${item.code}`).join(", ")}`}
+          {problems[0] ?? `Already in stock: ${already.map((item) => `${itemSize(item)} in ${item.code}`).join(", ")}`}
         </p>
       ) : null}
     </div>
@@ -179,7 +215,6 @@ function ItemForm({ kind, prefill, onClose }: { kind: StockKind; prefill: StockP
     code: prefill.code || nextStockCode(kind, page.usedCodes, page.settings, page.racks),
     qty: "1",
     min: String(starts.keep[kind]),
-    supplier: "",
     orderCode: "",
     thickness: kind === "boards" ? starts.boardThickness : "",
     sheetSize: kind === "boards" ? defaultSheet(page.companyDoc) : "",
@@ -187,29 +222,35 @@ function ItemForm({ kind, prefill, onClose }: { kind: StockKind; prefill: StockP
     tapeWidth: kind === "tape" ? starts.tapeWidth : "",
     ...Object.fromEntries(Object.entries(prefill).filter(([, value]) => typeof value === "string" && value)),
   }));
-  // Edge tape: a line for each width of it, each with its own slot.
-  const lineFor = (width: string, taken: Iterable<string>): TapeLine => ({
-    width,
-    code: nextStockCode("tape", new Set([...page.usedCodes, ...taken]), page.settings, page.racks),
-    qty: "",
-    min: String(starts.keep.tape),
-    orderCode: "",
-  });
+  // Edge tape: a line for each size of it.
+  const lineFor = (thickness: string, width: string): TapeLine => ({ thickness, width, code: null, qty: "", min: String(starts.keep.tape), orderCode: "" });
   const [lines, setLines] = useState<TapeLine[]>(() =>
-    kind === "tape" ? [{ ...lineFor(cleanTapeWidths([prefill.tapeWidth])[0] ?? starts.tapeWidth, []), ...(prefill.code ? { code: prefill.code } : {}), orderCode: prefill.orderCode ?? "" }] : [],
+    kind === "tape" ? [{ ...lineFor(cleanSizes([prefill.tapeThickness ?? ""])[0] ?? starts.tapeThickness, cleanSizes([prefill.tapeWidth ?? ""])[0] ?? starts.tapeWidth), orderCode: prefill.orderCode ?? "" }] : [],
   );
+  // (The slot it was opened from, if it was: only for the first. And codes just given out, until they're back from being saved.)
+  const [askedSlot, setAskedSlot] = useState(kind === "tape" ? (prefill.code ?? "") : "");
+  const [given, setGiven] = useState<string[]>([]);
   const [added, setAdded] = useState("");
+  const qtyRef = useRef<HTMLInputElement | null>(null);
+  // Hardware that's in Company Settings: its order code's the one there, and its supplier its brand (unless another's typed).
+  const known = kind === "hardware" ? page.hardwareFor({ name: form.name ?? "", brand: form.brand ?? "" }) : null;
+  const supplier = form.supplier ?? (kind === "hardware" ? (known?.brand ?? form.brand ?? "") : "");
+  const orderCode = known ? known.code : (form.orderCode ?? "");
   const set = (field: string) => (value: string) => setForm((prev) => ({ ...prev, [field]: value }));
   const code = normalizeStockCode(form.code);
-  const takenBy = code && page.usedCodes.has(code) ? (page.items.find((item) => item.code === code)?.name ?? "an offcut") : "";
+  const taken = code ? codeProblem(page, code, { kind, name: "", tapeThickness: "", tapeWidth: "" }) : "";
   const name = (form.name ?? "").trim();
-  const lineTaken = (line: TapeLine, index: number) => {
-    const at = normalizeStockCode(line.code);
-    if (!at) return "";
-    if (lines.some((other, i) => i !== index && normalizeStockCode(other.code) === at)) return `${at} is there twice`;
-    return page.usedCodes.has(at) ? `${at} already has ${page.items.find((item) => item.code === at)?.name ?? "something"} in it` : "";
+  // (Another size of a colour: called just what it is already.)
+  const colourName = (kind === "tape" && page.items.find((item) => item.kind === "tape" && sameStockName(item.name, name))?.name) || name;
+  // Its slot: the one it was opened from, else where that colour is already, else the next empty one.
+  const emptySlot = kind === "tape" ? nextStockCode("tape", new Set([...page.usedCodes, ...given]), page.settings, page.racks) : "";
+  const slotItem = (line: TapeLine) => ({ kind, name, tapeThickness: line.thickness, tapeWidth: line.width });
+  const slotFor = (line: TapeLine) => line.code ?? (askedSlot || slotOfColour(page.items, slotItem(line), page.racks) || emptySlot);
+  const lineTaken = (line: TapeLine) => {
+    const at = slotFor(line);
+    return at ? codeProblem(page, at, slotItem(line)) : "";
   };
-  const ready = kind === "tape" ? Boolean(name && lines.length && lines.every((line, index) => normalizeStockCode(line.code) && !lineTaken(line, index))) : Boolean(name && code && !takenBy);
+  const ready = kind === "tape" ? Boolean(name && lines.length && lines.every((line) => slotFor(line) && !lineTaken(line))) : Boolean(name && splitStockCode(code).number && !taken);
   const own = { swatch: form.swatch ?? "", swatchImage: form.swatchImage ?? "" };
   const colourful = kind === "boards" || kind === "tape";
 
@@ -217,16 +258,17 @@ function ItemForm({ kind, prefill, onClose }: { kind: StockKind; prefill: StockP
     if (!ready) return;
     const text = (field: string) => (form[field] ?? "").trim();
     const all: StockPrefill = {
-      name,
+      name: colourName,
       thickness: text("thickness"),
       finish: text("finish"),
       sheetSize: text("sheetSize"),
       tapeThickness: text("tapeThickness"),
       tapeWidth: text("tapeWidth"),
-      brand: text("brand"),
+      brand: known?.brand ?? text("brand"),
       pack: text("pack"),
-      orderCode: text("orderCode"),
-      supplier: text("supplier"),
+      orderCode: orderCode.trim(),
+      supplier: supplier.trim(),
+      notes: text("notes"),
       ...own,
       qty: amount(text("qty")),
       min: amount(text("min")),
@@ -235,8 +277,9 @@ function ItemForm({ kind, prefill, onClose }: { kind: StockKind; prefill: StockP
     const adding =
       kind === "tape"
         ? lines.map((line, index) =>
-            blankItem(kind, normalizeStockCode(line.code), {
+            blankItem(kind, slotFor(line), {
               ...all,
+              tapeThickness: line.thickness,
               tapeWidth: line.width,
               orderCode: line.orderCode.trim(),
               qty: Math.round(amount(line.qty)),
@@ -251,24 +294,23 @@ function ItemForm({ kind, prefill, onClose }: { kind: StockKind; prefill: StockP
     void addStockItems(page.companyId, page.actor, adding).then((ok) => {
       if (!ok) page.say("Couldn't add it — try again");
     });
-    page.light(adding[0].id);
+    page.light(...adding.map((item) => item.id));
     if (!another) {
       onClose();
       return;
     }
     // (The next one: the same but for its name, code and colour.)
-    setAdded(`${name} added at ${adding.map((item) => item.code).join(", ")}`);
-    if (kind === "tape") {
-      const taken: string[] = adding.map((item) => item.code);
-      setLines(
-        lines.map((line) => {
-          const next = { ...lineFor(line.width, taken), min: line.min };
-          taken.push(next.code);
-          return next;
-        }),
-      );
-    }
-    setForm((prev) => ({ ...prev, name: "", orderCode: "", swatch: "", swatchImage: "", code: nextStockCode(kind, new Set([...page.usedCodes, code]), page.settings, page.racks) }));
+    const codes = Array.from(new Set(adding.map((item) => item.code)));
+    setAdded(`${colourName} added at ${codes.join(", ")}`);
+    setGiven((prev) => [...prev, ...codes]);
+    setAskedSlot("");
+    setLines(lines.map((line) => ({ ...lineFor(line.thickness, line.width), min: line.min })));
+    setForm((prev) => {
+      const next: Record<string, string> = { ...prev, name: "", orderCode: "", notes: "", swatch: "", swatchImage: "", code: nextStockCode(kind, new Set([...page.usedCodes, code]), page.settings, page.racks) };
+      if (kind !== "hardware") return next;
+      delete next.supplier;
+      return { ...next, brand: "" };
+    });
   };
   // Something a job calls by another name: the item it is.
   const others = prefill.links?.length ? page.items.filter((item) => (kind === "hardware" || kind === "misc" ? item.kind === "hardware" || item.kind === "misc" : item.kind === kind)) : [];
@@ -279,7 +321,17 @@ function ItemForm({ kind, prefill, onClose }: { kind: StockKind; prefill: StockP
     onClose();
   };
   const box = (field: string, placeholder = "", number = false) => (
-    <input className={glassFieldClass} value={form[field] ?? ""} placeholder={placeholder} inputMode={number ? "decimal" : undefined} onChange={(e) => set(field)(e.target.value)} />
+    <input ref={field === "qty" ? qtyRef : undefined} className={glassFieldClass} value={form[field] ?? ""} placeholder={placeholder} inputMode={number ? "decimal" : undefined} onChange={(e) => set(field)(e.target.value)} />
+  );
+  const suppliedBy = (
+    <div className="grid grid-cols-2 gap-2.5">
+      <Field label="Supplier">
+        <input className={glassFieldClass} value={supplier} placeholder="Optional" onChange={(e) => set("supplier")(e.target.value)} />
+      </Field>
+      <Field label="Order code">
+        <input className={glassFieldClass} value={orderCode} placeholder={known ? "None" : "Optional"} disabled={Boolean(known)} title={known ? FROM_SETTINGS : undefined} onChange={(e) => set("orderCode")(e.target.value)} />
+      </Field>
+    </div>
   );
 
   return (
@@ -299,7 +351,7 @@ function ItemForm({ kind, prefill, onClose }: { kind: StockKind; prefill: StockP
           <GlassDropdown
             value=""
             placeholder="Pick it"
-            options={others.map((item) => ({ value: item.id, label: `${item.code} · ${item.name}`, triggerLabel: item.name, icon: <Swatch item={item} size={14} /> }))}
+            options={others.map((item) => ({ value: item.id, label: `${item.code} · ${called(item)}`, triggerLabel: called(item), icon: <Swatch item={item} size={14} /> }))}
             onChange={linkTo}
             ariaLabel="It's already in stock as"
             triggerClassName="h-9 w-full justify-between rounded-[11px] border px-3 text-[13px] font-medium"
@@ -307,53 +359,72 @@ function ItemForm({ kind, prefill, onClose }: { kind: StockKind; prefill: StockP
           />
         </div>
       ) : null}
-      <Field label={colourful ? "Colour" : "Name"}>
-        <span className="flex items-center gap-2">
-          {colourful ? (
-            <StockColourButton companyId={page.companyId} name={name} own={own} colour={page.colourOf({ name, ...own })} guess={page.colourOf({ name })} size={30} onPick={(next) => setForm((prev) => ({ ...prev, ...next }))} />
-          ) : null}
-          <input
-            autoFocus
-            className={glassFieldClass}
+      {kind === "hardware" ? (
+        // (Not a label: a press on its list would be one on its box.)
+        <div className="flex min-w-0 flex-col gap-1.5 text-[13px] font-medium" style={{ color: "var(--text-main)" }}>
+          Name
+          <HardwareNamePicker
+            beat={given.length}
             value={form.name ?? ""}
-            placeholder={kind === "hardware" ? "110° Soft Close Hinge" : kind === "misc" ? "Screws 30mm" : "Natural Oak"}
-            onChange={(e) => set("name")(e.target.value)}
+            placeholder="Pick one, or type its name"
+            onType={(name) => setForm((prev) => ({ ...prev, name, brand: prefill.brand ?? "" }))}
+            onPick={(item) => {
+              setForm((prev) => {
+                const next: Record<string, string> = { ...prev, name: item.name, brand: item.brand };
+                delete next.supplier;
+                return next;
+              });
+              // (On to how many there are. Not on a touch screen: the keyboard would cover it.)
+              if (window.matchMedia("(hover: hover)").matches) window.setTimeout(() => qtyRef.current?.select(), 0);
+            }}
           />
-        </span>
-      </Field>
+        </div>
+      ) : (
+        <Field label={colourful ? "Colour" : "Name"}>
+          <span className="flex items-center gap-2">
+            {colourful ? (
+              <StockColourButton companyId={page.companyId} name={name} own={own} colour={page.colourOf({ name, ...own })} guess={page.colourOf({ name })} size={30} onPick={(next) => setForm((prev) => ({ ...prev, ...next }))} />
+            ) : null}
+            <input autoFocus className={glassFieldClass} value={form.name ?? ""} placeholder={kind === "misc" ? "Screws 30mm" : "Natural Oak"} onChange={(e) => set("name")(e.target.value)} />
+          </span>
+        </Field>
+      )}
       {kind === "tape" ? (
         <>
-          <TapeLines name={name} lines={lines} widths={page.settings.tapeWidths} place={info.place} problemOf={lineTaken} onLines={setLines} lineFor={lineFor} />
-          <div className="grid grid-cols-2 gap-2.5">
-            <Field label="Thickness (mm)">{box("tapeThickness", "1", true)}</Field>
-            <Field label="Supplier">{box("supplier", "Optional")}</Field>
-          </div>
+          <TapeLines name={name} lines={lines} widths={page.settings.tapeWidths} place={info.place} slotFor={slotFor} problemOf={lineTaken} onLines={setLines} lineFor={lineFor} />
+          <Field label="Supplier">{box("supplier", "Optional")}</Field>
         </>
       ) : (
         <>
+          {kind === "hardware" ? suppliedBy : null}
           <div className="grid grid-cols-3 gap-2.5">
             <Field label={info.place}>
-              <input className={glassFieldClass} value={form.code ?? ""} onChange={(e) => set("code")(normalizeStockCode(e.target.value))} style={takenBy ? { borderColor: "var(--danger)" } : undefined} />
+              <CodeBox className={glassFieldClass} inset={12} code={code} bad={Boolean(taken)} onChange={set("code")} />
             </Field>
             <Field label={info.qtyLabel}>{box("qty", "0", true)}</Field>
             <Field label="Keep at least">{box("min", "0", true)}</Field>
           </div>
-          {takenBy ? (
+          {taken ? (
             <p className="text-[12.5px] font-medium" style={{ color: "var(--danger-strong)" }}>
-              {code} already has {takenBy} in it
+              {taken}
             </p>
           ) : null}
-          <div className={`grid gap-2.5 ${FIELDS_OF[kind].length > 2 ? "grid-cols-3 max-sm:grid-cols-2" : "grid-cols-2"}`}>
-            {FIELDS_OF[kind].map((row) => (
-              <Field key={row.field} label={row.label}>
-                {box(row.field, row.placeholder, row.number)}
-              </Field>
-            ))}
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <Field label="Supplier">{box("supplier", "Optional")}</Field>
-            <Field label="Order code">{box("orderCode", "Optional")}</Field>
-          </div>
+          {FIELDS_OF[kind].length ? (
+            <div className={`grid gap-2.5 ${FIELDS_OF[kind].length > 2 ? "grid-cols-3 max-sm:grid-cols-2" : "grid-cols-2"}`}>
+              {FIELDS_OF[kind].map((row) => (
+                <Field key={row.field} label={row.label}>
+                  {box(row.field, row.placeholder, row.number)}
+                </Field>
+              ))}
+            </div>
+          ) : null}
+          {kind === "hardware" ? (
+            <Field label="Notes">
+              <textarea className={NOTES_CLASS} rows={3} value={form.notes ?? ""} placeholder="Optional" onChange={(e) => set("notes")(e.target.value)} />
+            </Field>
+          ) : (
+            suppliedBy
+          )}
         </>
       )}
       <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -379,8 +450,8 @@ function OffcutForm({ onClose }: { onClose: () => void }) {
   const [form, setForm] = useState({ name: "", thickness: page.settings.starts.boardThickness, finish: "", length: "", width: "", from: "", code: nextStockCode("offcuts", page.usedCodes, page.settings, page.racks) });
   const set = (patch: Partial<typeof form>) => setForm((prev) => ({ ...prev, ...patch }));
   const code = normalizeStockCode(form.code);
-  const takenBy = code && page.usedCodes.has(code);
-  const ready = Boolean(form.name.trim() && code && !takenBy && amount(form.length) && amount(form.width));
+  const takenBy = code && (page.usedCodes.has(code) || isTapeSlot(page, code));
+  const ready = Boolean(form.name.trim() && splitStockCode(code).number && !takenBy && amount(form.length) && amount(form.width));
   const save = () => {
     if (!ready) return;
     const [a, b] = [amount(form.length), amount(form.width)];
@@ -427,7 +498,7 @@ function OffcutForm({ onClose }: { onClose: () => void }) {
         <Field label="Length (mm)">{box("length", "1200", true)}</Field>
         <Field label="Width (mm)">{box("width", "600", true)}</Field>
         <Field label="Code">
-          <input className={glassFieldClass} value={form.code} onChange={(e) => set({ code: normalizeStockCode(e.target.value) })} style={takenBy ? { borderColor: "var(--danger)" } : undefined} />
+          <CodeBox className={glassFieldClass} inset={12} code={code} bad={Boolean(takenBy)} onChange={(next) => set({ code: next })} />
         </Field>
       </div>
       <Field label="Left over from">{box("from", "Optional, like the job's name")}</Field>
@@ -482,22 +553,9 @@ function candidatesFor(kind: StockKind, settings: StockSettings, companyDoc: Rec
     }
   }
   if (kind === "hardware") {
-    for (const row of normalizeHardwareRows(companyDoc?.hardwareSettings)) {
-      const lists = [
-        { names: row.hinges, codes: row.hingeItemNumbers },
-        { names: row.other, codes: row.otherItemNumbers },
-      ];
-      for (const list of lists) {
-        for (const name of list.names) {
-          const codes = parseItemCodes(list.codes[name.toLowerCase()]);
-          if (codes.length < 2) add({ kind, name, brand: row.name, code: codes[0]?.code }, { name, brand: row.name, orderCode: codes[0]?.code ?? "" });
-          else
-            codes.forEach((code, index) => {
-              const label = `${name} (${code.name || index + 1})`;
-              add({ kind, name: label, brand: row.name, code: code.code }, { name: label, brand: row.name, orderCode: code.code });
-            });
-        }
-      }
+    // (Not every size its drawers come in: just what jobs need, above.)
+    for (const { name, brand, code, drawer } of companyHardware(companyDoc?.hardwareSettings)) {
+      if (!drawer) add({ kind, name, brand, code }, { name, brand, orderCode: code });
     }
   }
   return Array.from(out.values()).sort((a, b) => Number(b.needed) - Number(a.needed) || a.name.localeCompare(b.name));
@@ -532,11 +590,15 @@ function FillList({ kind, onClose }: { kind: StockKind; onClose: () => void }) {
   const allOn = shown.length > 0 && shown.every((row) => !off.has(row.key));
   const save = () => {
     const used = new Set(page.usedCodes);
-    const items = picked.map((row) => {
-      const code = nextStockCode(kind, used, page.settings, page.racks);
+    const items: StockItem[] = [];
+    for (const row of picked) {
+      const item = blankItem(kind, "", row.prefill);
+      // (Another size of a tape goes in with it.)
+      const shared = slotOfColour([...page.items, ...items], item, page.racks);
+      const code = shared || nextStockCode(kind, used, page.settings, page.racks);
       used.add(code);
-      return blankItem(kind, code, row.prefill);
-    });
+      items.push({ ...item, code, name: (shared && itemsAt([...page.items, ...items], shared)[0]?.name) || item.name });
+    }
     void addStockItems(page.companyId, page.actor, items).then((ok) => page.say(ok ? `${items.length} added — count them in Stocktake` : "Couldn't add them — try again"));
     onClose();
   };
@@ -586,7 +648,7 @@ function FillList({ kind, onClose }: { kind: StockKind; onClose: () => void }) {
       </div>
       <div className="sticky bottom-0 flex items-center justify-between gap-2 pt-1">
         <span className="min-w-0 text-[12.5px] font-medium" style={{ color: "var(--text-main)" }}>
-          Each gets the next free {info.place.toLowerCase()}, ready to count
+          Each {kind === "tape" ? "colour " : ""}gets the next free {info.place.toLowerCase()}, ready to count
         </span>
         <PillButton color={TONES.ok} icon={<Plus size={15} />} disabled={!picked.length} onClick={save}>
           Add {picked.length}

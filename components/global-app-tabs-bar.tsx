@@ -29,6 +29,7 @@ import {
   Minus,
   Plus,
   RefreshCw,
+  ScanLine,
   Search,
   Shield,
   Sparkles,
@@ -46,6 +47,7 @@ import { requestNotificationReminderPush } from "@/lib/push-client";
 import { GLOBAL_SEARCH_OPEN_EVENT, OPEN_LEAD_EVENT } from "@/lib/global-search";
 import { notificationAppVersion, PUSH_NOTIFICATION_CATEGORIES, pushNotificationCategoryOf, reportNotificationUrl } from "@/lib/push-notification-types";
 import { glassShineStyle } from "@/lib/glass-shine";
+import { useHomeScreenApp } from "@/lib/home-screen-app";
 import { BILLING_NOTIFICATION_TYPE, BILLING_SETTINGS_URL } from "@/lib/billing";
 import { REPORT_UPDATE_NOTIFICATION_TYPE, REPORT_WRITTEN_BACK_NOTIFICATION_TYPE } from "@/lib/app-reports";
 import { COMPANY_BACKUP_NOTIFICATION_TYPE, openCompanyBackup } from "@/lib/company-backup-schedule";
@@ -502,6 +504,7 @@ export function GlobalAppTabsBar() {
   const [notifRows, setNotifRows] = useState<UserNotificationRow[]>([]);
   const [notifPos, setNotifPos] = useState<{ left: number; top: number; width: number } | null>(null);
   const notifBtnRef = useRef<HTMLButtonElement | null>(null);
+  const isScanApp = useHomeScreenApp() === "scan";
   const notifDropdownRef = useRef<HTMLDivElement | null>(null);
   const notifUnreadCount = notifRows.filter((row) => !row.read).length;
   // The bell's count: the unread ones that came in since Notifications was last opened or closed — opening it clears the
@@ -2991,6 +2994,19 @@ export function GlobalAppTabsBar() {
               );
             }))}
           </div>
+          {/* Opened from Scan's own home-screen icon (lib/home-screen-app.ts): back to the camera, from anywhere it's gone. */}
+          {isScanApp ? (
+            <button
+              type="button"
+              onMouseDown={handleAuxButtonMouseDown}
+              onClick={() => router.push("/scan")}
+              className="glass-shine relative ml-1 inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border px-3 text-[12.5px] font-semibold text-white"
+              style={glassShineStyle("var(--brand)")}
+            >
+              <ScanLine size={15} />
+              Scan
+            </button>
+          ) : null}
           {/* Search across everything this person can see (components/global-search.tsx — it drops down from the top). */}
           {user?.uid ? (
             <button

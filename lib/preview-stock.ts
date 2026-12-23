@@ -44,9 +44,10 @@ export function previewStock(nowMs: number, team: Record<"you" | "mere" | "liam"
   const kinds: Record<StockKind, Record<string, Record<string, unknown>>> = { boards: {}, tape: {}, hardware: {}, misc: {} };
   const nameOf = new Map<string, { name: string; unit: string }>();
   const add = (kind: StockKind, code: string, name: string, qty: number, min: number, unit: string, more: Record<string, unknown>) => {
-    const id = `prv${code.toLowerCase()}`;
+    // (Another size in the same slot.)
+    const id = nameOf.has(code) ? `prv${code.toLowerCase()}w${String(more.tapeWidth)}` : `prv${code.toLowerCase()}`;
     kinds[kind][id] = { code, name, qty, min, onTheWay: 0, createdAtIso, ...more };
-    nameOf.set(code, { name, unit });
+    if (!nameOf.has(code)) nameOf.set(code, { name: kind === "tape" ? `${name} ${String(more.tapeThickness)} × ${String(more.tapeWidth)} mm` : name, unit });
   };
 
   let n = 0;
@@ -85,22 +86,23 @@ export function previewStock(nowMs: number, team: Record<"you" | "mere" | "liam"
   tape("C5", "Blush", "22", 20, 10);
   tape("C6", "Sand", "22", 45, 10);
   tape("C7", "Clay", "28", 60, 10);
-  tape("D1", "White", "44", 90, 10);
-  tape("D2", "Black", "35", 45, 10);
-  tape("D3", "Natural Oak", "44", 80, 10);
+  // (Other sizes: in with the same colour, or in a slot of their own.)
+  tape("A1", "White", "44", 90, 10);
+  tape("B1", "Natural Oak", "44", 80, 10);
+  tape("D1", "Black", "35", 45, 10);
 
   const hardware = (code: string, name: string, brand: string, qty: number, min: number, onTheWay = 0) =>
-    add("hardware", code, name, qty, min, "", { brand, onTheWay, supplier: "Cabinet Hardware Co", orderCode: `HW-${7000 + (n += 11)}` });
-  hardware("HW1", "110° Soft Close Hinge", "Blum", 96, 40);
-  hardware("HW2", "155° Soft Close Hinge", "Blum", 22, 10);
-  hardware("HW3", "Blind Soft Close Hinge", "Blum", 9, 10);
-  hardware("HW4", "Tip-On Push Latch", "Blum", 14, 10);
-  hardware("HW5", "Legrabox M 500mm", "Blum", 6, 4);
-  hardware("HW6", "Legrabox C 500mm", "Blum", 5, 2);
-  hardware("HW7", "Bar Handle 160mm", "", 64, 20);
-  hardware("HW8", "Wardrobe Hanging Rail", "", 8, 4);
-  hardware("HW9", "20L Double Bin", "", 1, 2, 4);
-  hardware("HW10", "40L Double Bin", "", 2, 1);
+    add("hardware", code, name, qty, min, "", { brand, onTheWay, supplier: brand || "Cabinet Hardware Co", orderCode: `HW-${7000 + (n += 11)}` });
+  hardware("HA1", "110° Soft Close Hinge", "Blum", 96, 40);
+  hardware("HA2", "155° Soft Close Hinge", "Blum", 22, 10);
+  hardware("HA3", "Blind Soft Close Hinge", "Blum", 9, 10);
+  hardware("HA4", "Tip-On Push Latch", "Blum", 14, 10);
+  hardware("HA5", "Legrabox M 500mm", "Blum", 6, 4);
+  hardware("HA6", "Legrabox C 500mm", "Blum", 5, 2);
+  hardware("HA7", "Bar Handle 160mm", "", 64, 20);
+  hardware("HA8", "Wardrobe Hanging Rail", "", 8, 4);
+  hardware("HA9", "20L Double Bin", "", 1, 2, 4);
+  hardware("HA10", "40L Double Bin", "", 2, 1);
 
   const misc = (code: string, name: string, pack: string, unit: string, qty: number, min: number, lowBy = "") =>
     add("misc", code, name, qty, min, unit, { pack, lowBy, supplier: "Trade Supplies", orderCode: `TS-${9000 + (n += 7)}` });
@@ -164,11 +166,11 @@ export function previewStock(nowMs: number, team: Record<"you" | "mere" | "liam"
   };
   change(team.liam, "A2", "took", -43, "Henderson Laundry", 2 * HOUR);
   change(team.sophie, "S2", "low", 0, "", 3 * HOUR);
-  change(team.mere, "HW9", "ordered", 0, "4 on the way", DAY);
+  change(team.mere, "HA9", "ordered", 0, "4 on the way", DAY);
   change(team.liam, "R8", "arrived", 20, "", DAY + 4 * HOUR);
   change(null, "R3", "auto", -4, "Patel Kitchen & Scullery", 2 * DAY);
   change(null, "R1", "auto", -14, "Patel Kitchen & Scullery", 2 * DAY);
-  change(team.sophie, "HW1", "counted", -3, "Stocktake", 5 * DAY);
+  change(team.sophie, "HA1", "counted", -3, "Stocktake", 5 * DAY);
   docs.push(["stock/summary", { toOrder: 6 }]);
   return docs;
 }

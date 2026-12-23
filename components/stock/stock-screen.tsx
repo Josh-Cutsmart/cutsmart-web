@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ListChecks, Maximize2, MoveRight, Plus, Printer, ScanLine, Settings, ShoppingCart } from "lucide-react";
+import { ListChecks, Maximize2, MoveRight, Plus, Printer, ScanLine, ShoppingCart } from "lucide-react";
+import { LensTabs } from "@/components/lens-tabs";
 import { BoardTitleBar } from "@/components/board-title-bar";
 import { useFloatingNotice } from "@/components/floating-notice";
 import { GLASS_MENU_CLASS, GLASS_MENU_ROW_CLASS, GLASS_MENU_STYLE, glassMenuHeight } from "@/components/glass-dropdown";
@@ -19,11 +19,14 @@ import { CLOSED, openedFrom, type StockModalOpened } from "@/components/stock/st
 import { StockOrderTab, toOrderEdit } from "@/components/stock/stock-order-tab";
 import { StockQuickSheet, StockScanner, type QuickDone } from "@/components/stock/stock-scan";
 import { StockStickersTab } from "@/components/stock/stock-stickers-tab";
-import { PillButton, STOCK_COLOR, STOCK_ICON, StockPageProvider, type StockPage, type StockPrefill, type StockTabKey } from "@/components/stock/stock-ui";
+import { called, PillButton, STOCK_COLOR, STOCK_ICON, StockPageProvider, type StockPage, type StockPrefill, type StockTabKey } from "@/components/stock/stock-ui";
 import { useUndo } from "@/components/undo-bar";
 import { useCompanyFormats } from "@/lib/company-formats";
-import { normalizeStockCode, STOCK_SECTIONS, stockAmount, type StockItem, type StockKind, type StockOffcut, type StockSection } from "@/lib/stock";
-import { addStockOffcut, editStock, removeStockOffcut, undoStockEdit, type StockActor, type StockEdit } from "@/lib/stock-data";
+import { openedStickerLinks } from "@/lib/scan-link";
+import { itemsAt, tapeSizeKey } from "@/lib/stock-slots";
+import { normalizeStockCode, scanSize, STOCK_SECTIONS, stockAmount, stockScanPath, type StockItem, type StockKind, type StockOffcut, type StockSection } from "@/lib/stock";
+import { addStockOffcut, editStock, removeStockOffcut, STOCK_AUTO_ACTOR, undoStockEdit, type StockActor, type StockEdit } from "@/lib/stock-data";
+import { codesOffRacks } from "@/lib/stock-settings";
 import { useStock } from "@/lib/use-stock";
 import { useStockSession } from "@/lib/use-stock-session";
 
@@ -60,9 +63,6 @@ function keep(key: string, value: unknown) {
     // Storage unavailable — just not remembered.
   }
 }
-// (Stickers' links opened since the page loaded: once each. Next can go back to the address it first loaded, scan and all,
-// when the sidebar's Stock is pressed.)
-const openedLinks = new Set<string>();
 const onPhone = () => window.matchMedia("(max-width: 767px), (pointer: coarse)").matches;
 
 export function StockScreen({ companyId, actor, canEdit, canSetUp, seesAllJobs }: { companyId: string; actor: StockActor; canEdit: boolean; canSetUp: boolean; seesAllJobs: boolean }) {
@@ -106,11 +106,11 @@ function ReadyScreen({ state, companyId, actor, canEdit, canSetUp }: { state: Re
   const [addPop, setAddPop] = useState<{ opened: StockModalOpened; section: StockSection; prefill?: StockPrefill; beat: number }>({ opened: CLOSED, section: "boards", beat: 0 });
   const [fillPop, setFillPop] = useState<{ opened: StockModalOpened; kind: StockKind; beat: number }>({ opened: CLOSED, kind: "boards", beat: 0 });
   const [scanPop, setScanPop] = useState<{ opened: StockModalOpened; said: string; undo?: () => void }>({ opened: CLOSED, said: "" });
-  const [quickPop, setQuickPop] = useState<{ opened: StockModalOpened; id: string; beat: number; scanning: boolean }>({ opened: CLOSED, id: "", beat: 0, scanning: false });
+  const [quickPop, setQuickPop] = useState<{ opened: StockModalOpened; ids: string[]; id: string; beat: number; scanning: boolean }>({ opened: CLOSED, ids: [], id: "", beat: 0, scanning: false });
   const [menu, setMenu] = useState<{ id: string; left: number; top: number } | null>(null);
   const [takeOne, setTakeOneOnly] = useState(() => readSaved<boolean>(TAKE_ONE_KEY) === true);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const [lit, setLit] = useState({ id: "", beat: 0 });
+  const [lit, setLit] = useState<{ ids: readonly string[]; beat: number }>({ ids: [], beat: 0 });
 
   const [countAsked, setCountKind] = useState<StockKind>("tape");
   const countKind = state.kinds.includes(countAsked) ? countAsked : (state.kinds[0] ?? "tape");
@@ -136,6 +136,23 @@ function ReadyScreen({ state, companyId, actor, canEdit, canSetUp }: { state: Re
 
   const itemById = (id: string) => items.find((item) => item.id === id) ?? null;
 
+  // Each kind of stock's in a place of its own: anything with the code of a slot on the tape racks is given one that isn't.
+  const { usedCodes, settings, racks } = state;
+  const triedRef = useRef(false);
+  useEffect(() => {
+    const rows = canEdit && !triedRef.current ? codesOffRacks(items, usedCodes, settings, racks) : [];
+    if (!rows.length) return;
+    const timer = window.setTimeout(() => {
+      const edits = rows.map(({ item, code }): StockEdit => ({ item, set: { code }, log: { what: "moved", why: `${item.code} to ${code}` } }));
+      void editStock(companyId, STOCK_AUTO_ACTOR, edits).then((ok) => {
+        // (Turned down: not over and over.)
+        if (!ok) triedRef.current = true;
+        else say(rows.length === 1 ? `${rows[0].item.name} is now ${rows[0].code}, as ${rows[0].item.code} is an edge tape slot` : `${rows.length} codes changed, as the old ones are edge tape slots`);
+      });
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [canEdit, companyId, items, racks, say, settings, usedCodes]);
+
   // (What's changed while a pop-up's open is one line in the history, as it's closed.)
   const { changeAmount, changeDetails, endSession } = useStockSession({ open: itemPop.opened.open || scanPop.opened.open, companyId, actor, itemById, save });
   // (Scanning: its Undo is on the scan sheet, by what was just done, as the bar would cover the sheet's buttons.)
@@ -144,12 +161,12 @@ function ReadyScreen({ state, companyId, actor, canEdit, canSetUp }: { state: Re
     setScanPop((prev) => ({ ...prev, said: `Undone: ${said}`, undo: undefined }));
   };
 
-  const light = useCallback((id: string) => setLit((prev) => ({ id, beat: prev.beat + 1 })), []);
+  const light = useCallback((...ids: string[]) => setLit((prev) => ({ ids, beat: prev.beat + 1 })), []);
   useEffect(() => {
-    if (!lit.id) return;
+    if (!lit.ids.length) return;
     // (Once its list is up.)
     const timer = window.setTimeout(() => {
-      const row = Array.from(document.querySelectorAll<HTMLElement>("[data-stock-row]")).find((el) => el.dataset.stockRow === lit.id && el.getClientRects().length);
+      const row = Array.from(document.querySelectorAll<HTMLElement>("[data-stock-row]")).find((el) => el.dataset.stockRow === lit.ids[0] && el.getClientRects().length);
       row?.scrollIntoView({ block: "center", behavior: "smooth" });
     }, 120);
     return () => window.clearTimeout(timer);
@@ -188,10 +205,15 @@ function ReadyScreen({ state, companyId, actor, canEdit, canSetUp }: { state: Re
 
   // ---- Scanning ----
   const counting = tab === "count";
-  const openQuick = (id: string, scanning: boolean) => setQuickPop((prev) => ({ opened: { ...CLOSED, open: true }, id, beat: prev.beat + 1, scanning }));
-  // A sticker scanned (or its code typed, or its link opened).
-  const onCode = (code: string, scanning: boolean) => {
-    const item = items.find((row) => row.code === code);
+  // (A slot with a few sizes of tape in it: which one is asked first.)
+  const openQuick = (ids: string[], scanning: boolean) => setQuickPop((prev) => ({ opened: { ...CLOSED, open: true }, ids, id: ids.length === 1 ? ids[0] : "", beat: prev.beat + 1, scanning }));
+  // A sticker scanned (or its code typed, or its link opened). size: it's one size of tape's own sticker — if that's still
+  // what's there; if not, it's everything at the code.
+  const onCode = (code: string, scanning: boolean, size = "") => {
+    const all = itemsAt(items, code);
+    const sized = size ? all.filter((row) => row.kind === "tape" && tapeSizeKey(row) === size) : [];
+    const there = sized.length ? sized : all;
+    const item = there[0];
     const offcut = item ? null : offcuts.find((row) => row.code === code) ?? null;
     if (!item && !offcut) {
       if (scanning) setScanPop((prev) => ({ ...prev, said: `Nothing in your stock is at ${code}`, undo: undefined }));
@@ -200,10 +222,10 @@ function ReadyScreen({ state, companyId, actor, canEdit, canSetUp }: { state: Re
     }
     // (Not tape: how many metres has to be said.)
     if (item && scanning && takeOne && item.kind !== "tape" && !counting && canEdit) {
-      if (item.qty <= 0) setScanPop((prev) => ({ ...prev, said: `${item.name}: none left to take`, undo: undefined }));
+      if (item.qty <= 0) setScanPop((prev) => ({ ...prev, said: `${called(item)}: none left to take`, undo: undefined }));
       else {
         const by = Math.min(1, item.qty);
-        const said = `Took 1 · ${item.name}, ${stockAmount(item, Math.max(0, item.qty - 1))} left`;
+        const said = `Took 1 · ${called(item)}, ${stockAmount(item, Math.max(0, item.qty - 1))} left`;
         changeAmount(item, -by);
         setScanPop((prev) => ({
           ...prev,
@@ -217,21 +239,23 @@ function ReadyScreen({ state, companyId, actor, canEdit, canSetUp }: { state: Re
       return;
     }
     if (scanning) setScanPop({ opened: CLOSED, said: "" });
-    const id = item?.id ?? offcut?.id ?? "";
+    const ids = item ? there.map((row) => row.id) : offcut ? [offcut.id] : [];
     if (item && counting) {
       setCountKind(item.kind);
       setCountQuery("");
-      light(id);
-      openQuick(id, scanning);
+      light(...ids);
+      openQuick(ids, scanning);
       return;
     }
     setTab("stock");
     onView({ section: item?.kind ?? "offcuts", query: "", only: "", rack: false });
-    light(id);
-    if (onPhone()) openQuick(id, scanning);
+    light(...ids);
+    if (onPhone()) openQuick(ids, scanning);
   };
   // (Its link: once, then the address goes back to the page's own, so reloading doesn't open it again.)
-  const linked = normalizeStockCode(useSearchParams().get("scan"));
+  const params = useSearchParams();
+  const linked = normalizeStockCode(params.get("scan"));
+  const linkedSize = scanSize(params.get("size"));
   const onCodeRef = useRef(onCode);
   useEffect(() => {
     onCodeRef.current = onCode;
@@ -240,14 +264,21 @@ function ReadyScreen({ state, companyId, actor, canEdit, canSetUp }: { state: Re
     if (!linked) return;
     const timer = window.setTimeout(() => {
       window.history.replaceState(null, "", window.location.pathname);
-      if (openedLinks.has(linked)) return;
-      openedLinks.add(linked);
-      onCodeRef.current(linked, false);
+      const path = stockScanPath(linked, linkedSize);
+      if (openedStickerLinks.has(path)) return;
+      openedStickerLinks.add(path);
+      onCodeRef.current(linked, false, linkedSize);
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [linked]);
+  }, [linked, linkedSize]);
   const quickDone: QuickDone = (said, edits) => {
     const again = quickPop.scanning;
+    // (Counting a slot with a few sizes in it: on to the next.)
+    const next = counting && !edits ? quickPop.ids.find((id) => id !== quickPop.id && !counts[id]) : undefined;
+    if (next) {
+      setQuickPop((prev) => ({ ...prev, id: next, beat: prev.beat + 1 }));
+      return;
+    }
     setQuickPop((prev) => ({ ...prev, opened: CLOSED }));
     if (edits) save(edits, again ? undefined : said);
     if (again) setScanPop({ opened: { ...CLOSED, open: true }, said, undo: edits && undoHere(edits, said) });
@@ -332,59 +363,51 @@ function ReadyScreen({ state, companyId, actor, canEdit, canSetUp }: { state: Re
         {/* (Its name, its tabs and its buttons all along the one line, where there's room.) */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <BoardTitleBar icon={STOCK_ICON} title="Stock" color={STOCK_COLOR} count={items.length + offcuts.length} />
-          <nav aria-label="Stock" className="hide-scrollbar order-last -mx-1 flex w-full min-w-0 gap-0.5 overflow-x-auto px-1 min-[1360px]:order-none min-[1360px]:mx-0 min-[1360px]:w-auto min-[1360px]:flex-1 min-[1360px]:px-0">
-            {TABS.map(({ key, label }) => {
-              const on = tab === key;
-              const count = key === "order" ? state.toOrder.length : 0;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-current={on ? "page" : undefined}
-                  onClick={(e) => {
-                    setTab(key);
-                    setMenu(null);
-                    // (All of it seen, where they don't all fit.)
-                    e.currentTarget.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
-                  }}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[14px] font-medium transition"
-                  style={
-                    on
-                      ? { color: "var(--brand)", borderColor: "color-mix(in srgb, var(--brand) 65%, var(--panel-bg))", background: "linear-gradient(180deg, var(--panel-bg), color-mix(in srgb, var(--brand) 12%, var(--panel-bg)))", boxShadow: "0 2px 8px rgba(0,122,255,0.12)" }
-                      : { color: "var(--text-muted)", borderColor: "transparent" }
-                  }
-                >
-                  {label}
-                  {count ? (
+          <LensTabs
+            label="Stock"
+            value={tab}
+            onChange={(key) => {
+              setTab(key);
+              setMenu(null);
+            }}
+            tabs={TABS.map(({ key, label }) => ({
+              key,
+              label:
+                key === "order" && state.toOrder.length ? (
+                  <>
+                    {label}
                     <span className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[10.5px] font-semibold" style={{ backgroundColor: "color-mix(in srgb, currentColor 14%, transparent)" }}>
-                      {count}
+                      {state.toOrder.length}
                     </span>
-                  ) : null}
-                </button>
-              );
-            })}
-          </nav>
+                  </>
+                ) : (
+                  label
+                ),
+            }))}
+            className="order-last -mx-1 w-full min-w-0 px-1 min-[1360px]:order-none min-[1360px]:mx-0 min-[1360px]:w-auto min-[1360px]:flex-1 min-[1360px]:px-0"
+          />
           <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            {canSetUp ? (
-              <Link href="/company-settings?section=stock" title="Stock settings" aria-label="Stock settings" className="glass-shine glass-shine-neutral inline-flex h-8 w-8 items-center justify-center rounded-full border transition hover:brightness-95" style={{ color: "var(--text-main)" }}>
-                <Settings size={15} />
-              </Link>
+            {/* (From your lists, which some categories don't have, goes first, and Add is as wide as its longest label:
+                 nothing moves going from one category to another.) */}
+            {tab === "stock" && canEdit && section !== "offcuts" && items.some((item) => item.kind === section) ? (
+              <PillButton icon={<ListChecks size={15} />} ariaLabel="Add from your lists" title="Add from your lists" onClick={(e) => page.openFill(section, e.currentTarget)}>
+                <span className="max-sm:hidden">From your lists</span>
+              </PillButton>
             ) : null}
             <PillButton icon={<ScanLine size={15} />} ariaLabel="Scan" onClick={(e) => setScanPop({ opened: openedFrom(e.currentTarget), said: "" })}>
               <span className="max-sm:hidden">Scan</span>
             </PillButton>
             {tab === "stock" && canEdit ? (
-              <>
-                {section !== "offcuts" && items.some((item) => item.kind === section) ? (
-                  <PillButton icon={<ListChecks size={15} />} ariaLabel="Add from your lists" title="Add from your lists" onClick={(e) => page.openFill(section, e.currentTarget)}>
-                    <span className="max-sm:hidden">From your lists</span>
-                  </PillButton>
-                ) : null}
-                <PillButton color="var(--brand)" icon={<Plus size={15} />} ariaLabel={info.addLabel} onClick={(e) => page.openAdd(section, e.currentTarget)}>
-                  <span className="max-sm:hidden">{info.addLabel}</span>
-                  <span className="sm:hidden">Add</span>
-                </PillButton>
-              </>
+              <PillButton color="var(--brand)" icon={<Plus size={15} />} ariaLabel={info.addLabel} onClick={(e) => page.openAdd(section, e.currentTarget)}>
+                <span className="grid justify-items-center max-sm:hidden">
+                  {STOCK_SECTIONS.map((row) => (
+                    <span key={row} aria-hidden={row !== section} className={`[grid-area:1/1] ${row === section ? "" : "invisible"}`}>
+                      {state.info(row).addLabel}
+                    </span>
+                  ))}
+                </span>
+                <span className="sm:hidden">Add</span>
+              </PillButton>
             ) : null}
           </div>
         </div>
@@ -410,12 +433,15 @@ function ReadyScreen({ state, companyId, actor, canEdit, canSetUp }: { state: Re
         }}
         said={scanPop.said}
         onUndo={scanPop.undo}
-        onCode={(code) => onCode(code, true)}
+        onCode={(code, size) => onCode(code, true, size)}
         onClose={() => setScanPop((prev) => ({ ...prev, opened: { ...prev.opened, open: false } }))}
       />
       <StockQuickSheet
         opened={quickPop.opened}
+        choices={quickPop.ids.flatMap((id) => itemById(id) ?? [])}
         item={itemById(quickPop.id)}
+        onChoose={(id) => setQuickPop((prev) => ({ ...prev, id, beat: prev.beat + 1 }))}
+        isCounted={(id) => counting && Boolean(counts[id])}
         offcut={offcuts.find((offcut) => offcut.id === quickPop.id) ?? null}
         counting={counting}
         beat={quickPop.beat}

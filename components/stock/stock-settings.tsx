@@ -9,7 +9,7 @@ import { glassFieldSmClass, GlassSwitch, iconRemoveButtonClass, listRowClass, ro
 import { colourHow, StockColourModal } from "@/components/stock/stock-colour";
 import { TakeAtDropdown } from "@/components/stock/stock-jobs-tab";
 import { CLOSED, openedFrom, type StockModalOpened } from "@/components/stock/stock-modal";
-import { StickerPicture } from "@/components/stock/stock-stickers-tab";
+import { itemSticker, StickerPicture } from "@/components/stock/stock-stickers-tab";
 import { ColourDot, DashedBox, matchesSearch, mm, PillButton, RoundButton, SearchBox, SECTION_ICONS, TONES } from "@/components/stock/stock-ui";
 import { useUndo } from "@/components/undo-bar";
 import { projectStatusRowsFrom } from "@/lib/project-actions";
@@ -30,7 +30,7 @@ import {
 } from "@/lib/stock";
 import { setStockFields, subscribeStock, type StockData, type StockEdit } from "@/lib/stock-data";
 import { fitRacks, layoutRacks, RACK_COLUMNS_MAX, RACK_ROWS_MAX, rackChange, rackName, RACKS_MAX, type StockRack, type StockRacks } from "@/lib/stock-racks";
-import { cleanLetters, cleanTapeWidths, normalizeStockSettings, type StockScanMode, type StockSettings } from "@/lib/stock-settings";
+import { cleanLetters, cleanTapeWidths, codesOffRacks, lettersFor, normalizeStockSettings, type StockScanMode, type StockSettings } from "@/lib/stock-settings";
 import { STICKER_SIZES, stickerSizeById } from "@/lib/stock-stickers";
 
 // Company Settings › Stock: what's kept and what its codes are, the edge tape racks, how stock's taken and scanned, what
@@ -188,8 +188,19 @@ export function StockSettingsPanel({ companyId, companyDoc, canEdit, onSave }: {
   const everything = useMemo(() => [...items, ...(stock?.offcuts ?? [])].map((row) => ({ id: row.id, code: row.code, name: row.name })), [items, stock]);
   const slots = useMemo(() => layoutRacks(settings.racks).spotOf, [settings.racks]);
   const setPlace = (section: StockSection, patch: Partial<{ name: string; letter: string }>) => save({ places: { ...settings.places, [section]: { ...settings.places[section], ...patch } } });
-  const setLetters = async (section: StockSection, letter: string) => {
-    const old = settings.places[section].letter;
+  const noSlots = useMemo(() => new Map<string, unknown>(), []);
+  const lettersOf = (section: Exclude<StockSection, "tape">) => lettersFor(section, settings, kept("tape") ? slots : noSlots);
+  const setLetters = async (section: Exclude<StockSection, "tape">, letter: string) => {
+    const old = lettersOf(section);
+    if (kept("tape") && slots.has(`${letter}1`)) {
+      notice.show(`${letter} is on your edge tape racks. Use two letters, like ${letter}${letter}.`);
+      return;
+    }
+    const same = STOCK_SECTIONS.find((other) => other !== section && other !== "tape" && lettersOf(other) === letter);
+    if (same) {
+      notice.show(`${STOCK_SECTION_INFO[same].label} codes start with ${letter} already.`);
+      return;
+    }
     setPlace(section, { letter });
     // (Offcuts come and go: theirs are left as they are.)
     const mine = items.filter((item) => item.kind === section && new RegExp(`^${old}\\d+$`).test(item.code));
@@ -230,7 +241,7 @@ export function StockSettingsPanel({ companyId, companyDoc, canEdit, onSave }: {
 
   return (
     <div className="grid gap-[18px] max-lg:grid-cols-1 xl:grid-cols-2">
-      <SettingsCard title="Categories" icon={Boxes} description="Switch off anything you don't keep count of: it's left out of Stock, and jobs don't ask for it. A code is its letters and a number, like R1.">
+      <SettingsCard title="Categories" icon={Boxes} description="Switch off anything you don't keep count of: it's left out of Stock, and jobs don't ask for it. A code is its letters and a number, like R1. Each kind has its own letters, and none can be the same as a slot on your tape racks.">
         <div className="space-y-1.5">
           <div className="grid grid-cols-[44px_minmax(0,1fr)_minmax(76px,120px)_64px] max-sm:grid-cols-[40px_minmax(0,1fr)_84px_54px] items-center gap-2 px-2 text-[11.5px] font-medium" style={{ color: "var(--text-muted)" }}>
             <span />
@@ -243,7 +254,6 @@ export function StockSettingsPanel({ companyId, companyDoc, canEdit, onSave }: {
             const Icon = SECTION_ICONS[section];
             const on = kept(section);
             const place = settings.places[section];
-            const clash = on && section !== "tape" && kept("tape") && slots.has(`${place.letter}1`);
             return (
               <div key={section}>
                 <div className={`${listRowClass} !grid grid-cols-[44px_minmax(0,1fr)_minmax(76px,120px)_64px] max-sm:grid-cols-[40px_minmax(0,1fr)_84px_54px]`} style={{ opacity: on ? 1 : 0.6 }}>
@@ -258,15 +268,9 @@ export function StockSettingsPanel({ companyId, companyDoc, canEdit, onSave }: {
                       A1, B1
                     </span>
                   ) : (
-                    <KeptBox value={place.letter} label={`What ${info.label.toLowerCase()} codes start with`} disabled={!canEdit || !on} clean={cleanLetters} onKeep={(letter) => void setLetters(section, letter)} />
+                    <KeptBox value={lettersOf(section)} label={`What ${info.label.toLowerCase()} codes start with`} disabled={!canEdit || !on} clean={cleanLetters} onKeep={(letter) => void setLetters(section, letter)} />
                   )}
                 </div>
-                {clash ? (
-                  <p className="px-2 pt-1 text-[12px]" style={{ color: "var(--text-muted)" }}>
-                    {place.letter} is also on your tape racks. Something like {place.letter}
-                    {place.name.replace(/[^A-Za-z]/g, "").slice(0, 1).toUpperCase() || "X"} keeps them apart.
-                  </p>
-                ) : null}
               </div>
             );
           })}
@@ -308,9 +312,14 @@ export function StockSettingsPanel({ companyId, companyDoc, canEdit, onSave }: {
         <Row label="Show names" hint="What's kept there, as well as its code.">
           <GlassSwitch checked={settings.stickers.showNames} disabled={!canEdit} onChange={(showNames) => save({ stickers: { ...settings.stickers, showNames } })} ariaLabel="Show names on stickers" />
         </Row>
+        {kept("tape") ? (
+          <Row label="Combine sizes" hint="One sticker for a slot, with every size of the tape in it. Off, each size has its own.">
+            <GlassSwitch checked={settings.stickers.combine} disabled={!canEdit} onChange={(combine) => save({ stickers: { ...settings.stickers, combine } })} ariaLabel="Combine sizes on one sticker" />
+          </Row>
+        ) : null}
         <div className="pt-1" style={{ maxWidth: size.width < 80 ? 170 : 260 }}>
           <StickerPicture
-            sticker={sample ? { code: sample.code, name: sample.name, detail: "", foot: `${settings.places[sample.kind].name} ${sample.code}` } : { code: "A1", name: "White", detail: "", foot: `${settings.places.tape.name} A1` }}
+            sticker={sample ? itemSticker(sample, settings.places[sample.kind].name, items, settings.stickers.combine) : { code: "A1", name: "White", detail: "", foot: `${settings.places.tape.name} A1` }}
             size={size}
             showName={settings.stickers.showNames}
           />
@@ -318,10 +327,10 @@ export function StockSettingsPanel({ companyId, companyDoc, canEdit, onSave }: {
       </SettingsCard>
       </div>
 
-      {kept("tape") ? <RacksCard racks={settings.racks} items={items} everything={everything} canEdit={canEdit} onSave={onSave} setItems={setItems} say={notice.show} ask={confirm.ask} /> : null}
+      {kept("tape") ? <RacksCard settings={settings} items={items} everything={everything} canEdit={canEdit} onSave={onSave} setItems={setItems} say={notice.show} ask={confirm.ask} /> : null}
 
       {kept("tape") ? (
-        <SettingsCard title="Edge tape" icon={Spline} description="Counted in metres. Each width of a colour has its own slot and its own count.">
+        <SettingsCard title="Edge tape" icon={Spline} description="Counted in metres. Each size of a colour has its own line and its own count, in the same slot or another.">
           <Row label="Widths" hint="To pick from when you add edge tape.">
             <WidthsEditor widths={settings.tapeWidths} disabled={!canEdit} onChange={(tapeWidths) => save({ tapeWidths })} />
           </Row>
@@ -393,7 +402,7 @@ export function StockSettingsPanel({ companyId, companyDoc, canEdit, onSave }: {
 // ---- The edge tape racks ----
 
 type RacksProps = {
-  racks: StockRacks;
+  settings: StockSettings;
   items: StockItem[];
   everything: ReadonlyArray<{ id: string; code: string; name: string }>;
   canEdit: boolean;
@@ -403,30 +412,35 @@ type RacksProps = {
   ask: ReturnType<typeof useGlassConfirm>["ask"];
 };
 
-function RacksCard({ racks: saved, items, everything, canEdit, onSave, setItems, say, ask }: RacksProps) {
+function RacksCard({ settings, items, everything, canEdit, onSave, setItems, say, ask }: RacksProps) {
   const offerUndo = useUndo();
+  const { racks: saved } = settings;
   const tapes = useMemo(() => items.filter((item) => item.kind === "tape"), [items]);
   const racks = useMemo(() => fitRacks(saved, tapes.map((item) => item.code)), [saved, tapes]);
   const layout = useMemo(() => layoutRacks(racks), [racks]);
   const colourOf = useMemo(() => stockColours(items), [items]);
   const byCode = new Map(tapes.map((item) => [item.code, item]));
 
-  // The tapes stay in the same places, whatever that makes their codes.
+  // The tapes stay in the same places, whatever that makes their codes. (Anything else that had one of the new slots' codes
+  // is given one of its own.)
   const change = async (next: StockRacks, what = "Racks changed") => {
-    const { moves, lost, taken } = rackChange(racks, next, tapes, everything);
+    const off = codesOffRacks(items, everything.map((row) => row.code), settings, next);
+    const offCode = new Map(off.map(({ item, code }) => [item.id, code]));
+    const { moves, lost, taken } = rackChange(racks, next, tapes, everything.map((row) => ({ ...row, code: offCode.get(row.id) ?? row.code })));
     if (lost.length) {
-      say(`There's tape there: ${listed(lost.map((item) => `${item.code} ${item.name}`))}. Move it first.`);
+      say(`There's tape there: ${listed(Array.from(new Set(lost.map((item) => `${item.code} ${item.name}`))))}. Move it first.`);
       return;
     }
     if (taken.length) {
       say(`${taken[0].item.name} would be ${taken[0].code}, but that's ${taken[0].by || "something else"}'s code. Change that one first.`);
       return;
     }
-    const rows = moves.map(({ item, to }) => ({ item, set: { code: to } }));
-    if (moves.length) {
+    const all = [...moves, ...off.map(({ item, code }) => ({ item, from: item.code, to: code }))];
+    const rows = all.map(({ item, to }) => ({ item, set: { code: to } }));
+    if (all.length) {
       const ok = await ask({
-        title: moves.length === 1 ? "Change 1 tape's code?" : `Change ${moves.length} tapes' codes?`,
-        message: `${listed(moves.map((move) => `${move.from} becomes ${move.to}`))}. They stay where they are on the rack, but their stickers will need printing again.`,
+        title: all.length === 1 ? "Change 1 code?" : `Change ${all.length} codes?`,
+        message: `${listed(Array.from(new Set(all.map((move) => `${move.from} becomes ${move.to}`))))}. Everything stays where it is, but the stickers will need printing again.`,
         confirmLabel: "Change them",
         tone: "brand",
       });
@@ -434,7 +448,7 @@ function RacksCard({ racks: saved, items, everything, canEdit, onSave, setItems,
     }
     if (!(await onSave({ racks: next }))) return;
     offerUndo(what, async () => {
-      await setItems(moves.map(({ item, from }) => ({ item, set: { code: from } })));
+      await setItems(all.map(({ item, from }) => ({ item, set: { code: from } })));
       return onSave({ racks: saved });
     });
   };

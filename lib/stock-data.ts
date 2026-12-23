@@ -4,6 +4,7 @@ import {
   documentId,
   endAt,
   getDoc,
+  getDocs,
   increment,
   limit,
   deleteField,
@@ -12,6 +13,7 @@ import {
   query,
   runTransaction,
   setDoc,
+  startAfter,
   startAt,
   where,
   writeBatch,
@@ -31,6 +33,7 @@ import {
   planJobTake,
   stockChangeId,
   stockHistoryRange,
+  stockFullName,
   stockUnits,
   type StockChange,
   type StockChangeKind,
@@ -96,7 +99,8 @@ const changesOf = (docs: ReadonlyArray<{ id: string; data: () => unknown }>): St
 export function subscribeStockHistory(
   companyId: string,
   options: { itemId?: string; count: number },
-  onChanges: (changes: StockChange[]) => void,
+  // (sure: from the server. What's kept on the device can come first, with some missing.)
+  onChanges: (changes: StockChange[], sure: boolean) => void,
   onError: (error: unknown) => void,
 ): () => void {
   if (!db || !companyId) return () => {};
@@ -105,7 +109,16 @@ export function subscribeStockHistory(
   const wanted = options.itemId
     ? query(history, orderBy(documentId()), startAt(from), endAt(to), limit(options.count))
     : query(history, orderBy("atMs", "desc"), limit(options.count));
-  return onSnapshot(wanted, (snap) => onChanges(changesOf(snap.docs)), onError);
+  return onSnapshot(wanted, { includeMetadataChanges: true }, (snap) => onChanges(changesOf(snap.docs), isPreviewMode() || !snap.metadata.fromCache), onError);
+}
+
+// Changes from before one of them (as far as `count`), read once — and whether there are more before those.
+export async function readOlderStockChanges(companyId: string, last: Pick<StockChange, "id" | "atMs">, count: number): Promise<{ changes: StockChange[]; more: boolean }> {
+  if (!db || !companyId) return { changes: [], more: false };
+  const history = collection(db, "companies", companyId, "stockHistory");
+  const snap = await getDocs(query(history, orderBy("atMs", "desc"), orderBy(documentId(), "desc"), startAfter(last.atMs, last.id), limit(count)));
+  const changes = changesOf(snap.docs);
+  return { changes, more: snap.size >= count && changes.length > 0 };
 }
 
 // How many lines are waiting to be ordered, as the Stock page last worked it out — for the sidebar, without reading the
@@ -156,7 +169,7 @@ function historyRow(actor: StockActor, item: StockItem | StockOffcut, log: NonNu
   return {
     itemId: item.id,
     code: item.code,
-    name: item.name,
+    name: "kind" in item ? stockFullName(item) : item.name,
     unit: "kind" in item ? stockUnits(item).many : "",
     what: log.what,
     by: log.by ?? 0,

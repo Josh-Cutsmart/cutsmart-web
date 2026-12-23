@@ -1,31 +1,40 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Flag, Minus, Plus, ScanLine, Undo2 } from "lucide-react";
+import { ScanCamera } from "@/components/scan-camera";
 import { GlassSwitch } from "@/components/settings-ui";
 import { glassShineStyle } from "@/lib/glass-shine";
-import { needAmount, shareOverNeeds, stockAmount, stockCodeFromScan, stockNumber, wholeNumber, type StockItem, type StockOffcut } from "@/lib/stock";
+import { partPathFromScan } from "@/lib/scan-link";
+import { needAmount, shareOverNeeds, readStockScan, stockAmount, stockNumber, wholeNumber, type StockItem, type StockOffcut } from "@/lib/stock";
 import type { StockEdit } from "@/lib/stock-data";
-import { StockCamera } from "@/components/stock/stock-camera";
 import { StockModal, type StockModalOpened } from "@/components/stock/stock-modal";
 import { toOrderEdit } from "@/components/stock/stock-order-tab";
-import { BigNumber, CodeTile, itemDetail, lookOf, offcutDetail, offcutSize, Panel, PillButton, RoundButton, stateOf, Swatch, Tag, useStockPage } from "@/components/stock/stock-ui";
+import { BigNumber, called, CodeTile, itemDetail, itemSize, lookOf, offcutDetail, offcutSize, Panel, PillButton, RoundButton, stateOf, Swatch, Tag, useStockPage } from "@/components/stock/stock-ui";
 
 // Scanning a sticker (Stock's Scan button — or a phone's own camera, whose link comes straight here): point at it, then
-// say how many were taken, added or counted. "Every scan takes 1" skips that: scan, scan, scan.
+// say how many were taken, added or counted. "Every scan takes 1" skips that: scan, scan, scan. A part's label opens the
+// part in its project. (The Scan page does both, anywhere: app/(staff)/(app)/scan.)
 
-export function StockScanner({ opened, counting, takeOne, onTakeOne, said, onUndo, onCode, onClose }: { opened: StockModalOpened; counting: boolean; takeOne: boolean; onTakeOne: (on: boolean) => void; said: string; onUndo?: () => void; onCode: (code: string) => void; onClose: () => void }) {
+export function StockScanner({ opened, counting, takeOne, onTakeOne, said, onUndo, onCode, onClose }: { opened: StockModalOpened; counting: boolean; takeOne: boolean; onTakeOne: (on: boolean) => void; said: string; onUndo?: () => void; onCode: (code: string, size: string) => void; onClose: () => void }) {
   const page = useStockPage();
   const [typed, setTyped] = useState("");
+  const router = useRouter();
   const go = (text: string) => {
-    const code = stockCodeFromScan(text);
-    if (code) onCode(code);
-    else page.say("That isn't one of your stock's stickers");
+    const part = partPathFromScan(text);
+    if (part) {
+      router.push(part);
+      return;
+    }
+    const { code, size } = readStockScan(text);
+    if (code) onCode(code, size);
+    else page.say("That isn't a CutSmart label");
   };
   return (
     <StockModal opened={opened} onClose={onClose} label="Scan a sticker" title={counting ? "Scan, count, next" : "Scan a sticker"} icon={<ScanLine />} width={460}>
       <div className="space-y-3">
-        <StockCamera active={opened.open} onText={go} />
+        <ScanCamera active={opened.open} onText={go} />
         {said ? (
           <div role="status" className="flex min-h-11 items-center gap-3 rounded-[12px] px-3.5 py-1.5 text-[13.5px] font-semibold" style={{ backgroundColor: `color-mix(in srgb, ${onUndo ? "#16A34A" : "#64748B"} 15%, var(--panel-bg))`, color: "var(--text-main)" }}>
             <span className="min-w-0 flex-1">{said}</span>
@@ -87,10 +96,12 @@ const MODES: Array<{ mode: Mode; label: string; color: string }> = [
   { mode: "count", label: "Count", color: "#007AFF" },
 ];
 
-export function StockQuickSheet({ opened, item, offcut, counting, beat, onCounted, onUseOffcut, onDone, onClose }: { opened: StockModalOpened; item: StockItem | null; offcut: StockOffcut | null; counting: boolean; beat: number; onCounted: (item: StockItem, n: number) => void; onUseOffcut: (offcut: StockOffcut) => void; onDone: QuickDone; onClose: () => void }) {
-  const name = item?.name ?? offcut?.name ?? "";
-  const code = item?.code ?? offcut?.code ?? "";
-  if (!item && !offcut) return null;
+// `choices`: what's in the slot scanned — more than one, when there are a few sizes of the tape: `item` is the one picked.
+export function StockQuickSheet({ opened, choices, item, onChoose, isCounted, offcut, counting, beat, onCounted, onUseOffcut, onDone, onClose }: { opened: StockModalOpened; choices: StockItem[]; item: StockItem | null; onChoose: (id: string) => void; isCounted: (id: string) => boolean; offcut: StockOffcut | null; counting: boolean; beat: number; onCounted: (item: StockItem, n: number) => void; onUseOffcut: (offcut: StockOffcut) => void; onDone: QuickDone; onClose: () => void }) {
+  const first = item ?? choices[0];
+  const name = first?.name ?? offcut?.name ?? "";
+  const code = first?.code ?? offcut?.code ?? "";
+  if (!first && !offcut) return null;
   return (
     <StockModal
       opened={opened}
@@ -104,6 +115,29 @@ export function StockQuickSheet({ opened, item, offcut, counting, beat, onCounte
         </span>
       }
     >
+      {choices.length > 1 ? (
+        <div role="radiogroup" aria-label="Which size" className={`grid gap-1.5 ${item ? "mb-3.5" : ""}`}>
+          {choices.map((choice) => {
+            const on = choice.id === item?.id;
+            return (
+              <button
+                key={choice.id}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => onChoose(choice.id)}
+                className={`flex items-center gap-3 rounded-[14px] border px-3.5 text-left ${item ? "h-11" : "h-14"}`}
+                style={{ borderColor: on ? "var(--brand)" : "var(--glass-border)", backgroundColor: on ? "color-mix(in srgb, var(--brand) 11%, var(--panel-bg))" : "var(--panel-bg)", color: "var(--text-main)" }}
+              >
+                <Swatch item={choice} size={item ? 18 : 24} />
+                <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">{itemSize(choice) || choice.name}</span>
+                {isCounted(choice.id) ? <Check size={16} aria-label="Counted" style={{ color: "#16A34A" }} /> : null}
+                <span className="shrink-0 text-[13.5px] font-medium">{stockAmount(choice, choice.qty)}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {item ? (
         <QuickItem key={`${item.id}-${beat}`} item={item} counting={counting} onCounted={onCounted} onDone={onDone} />
       ) : offcut ? (
@@ -173,23 +207,23 @@ function QuickItem({ item, counting, onCounted, onDone }: { item: StockItem; cou
     if (mode === "count") {
       if (counting) {
         onCounted(item, n);
-        onDone(`${item.name}: ${stockAmount(item, n)}`);
+        onDone(`${called(item)}: ${stockAmount(item, n)}`);
         return;
       }
       const by = Math.round((n - has) * 1000) / 1000;
-      onDone(`${item.name} set to ${stockAmount(item, n)}`, [{ item, qtyBy: by, log: { what: "counted", by } }]);
+      onDone(`${called(item)} set to ${stockAmount(item, n)}`, [{ item, qtyBy: by, log: { what: "counted", by } }]);
       return;
     }
     if (mode === "add") {
       const came = Math.min(n, item.onTheWay);
-      onDone(`Added ${stockAmount(item, n)} · ${item.name}`, [{ item, qtyBy: n, ...(came ? { wayBy: -came } : {}), log: { what: came ? "arrived" : "added", by: n } }]);
+      onDone(`Added ${stockAmount(item, n)} · ${called(item)}`, [{ item, qtyBy: n, ...(came ? { wayBy: -came } : {}), log: { what: came ? "arrived" : "added", by: n } }]);
       return;
     }
     const job = page.jobs.find((row) => row.projectId === jobId);
     const line = job?.lines.find((row) => row.item?.id === item.id);
     const taken = page.jobDocs.get(jobId)?.taken ?? {};
     const needs = line ? shareOverNeeds(line.needs, taken, n) : [];
-    onDone(`Took ${stockAmount(item, n)} · ${item.name}, ${stockAmount(item, Math.max(0, has - n))} left`, [takeEdit(item, n, needs.length ? { projectId: jobId, needs } : undefined, job?.name ?? "")]);
+    onDone(`Took ${stockAmount(item, n)} · ${called(item)}, ${stockAmount(item, Math.max(0, has - n))} left`, [takeEdit(item, n, needs.length ? { projectId: jobId, needs } : undefined, job?.name ?? "")]);
   };
 
   return (
@@ -298,7 +332,7 @@ function QuickItem({ item, counting, onCounted, onDone }: { item: StockItem; cou
               size="lg"
               icon={<Flag size={16} />}
               className="w-full !text-[14px]"
-              onClick={() => onDone(`${item.name} added to the order list`, [toOrderEdit(item, page.actor.name)])}
+              onClick={() => onDone(`${called(item)} added to the order list`, [toOrderEdit(item, page.actor.name)])}
             >
               Running low, order more
             </PillButton>

@@ -4,14 +4,16 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, Minus, MoveRight, Plus, Printer, ShoppingCart, Trash2, Truck } from "lucide-react";
 import { GlassDropdown } from "@/components/glass-dropdown";
-import { glassFieldSmClass } from "@/components/settings-ui";
+import { glassFieldClass, glassFieldSmClass } from "@/components/settings-ui";
 import { useUndo } from "@/components/undo-bar";
 import {
   normalizeStockCode,
+  splitStockCode,
   sameStockName,
   STOCK_CHANGE_LABELS,
   stockAmount,
   stockColours,
+  stockSizeKey,
   stockUnits,
   type StockChange,
   type StockItem,
@@ -22,8 +24,9 @@ import { StockModal, type StockModalOpened } from "@/components/stock/stock-moda
 import { cleanTapeWidths } from "@/lib/stock-settings";
 import { colourHow, StockColourButton } from "@/components/stock/stock-colour";
 import { arriveEdit, toOrderEdit } from "@/components/stock/stock-order-tab";
+import { itemsAt } from "@/lib/stock-slots";
 import { itemSticker, StickerPicture } from "@/components/stock/stock-stickers-tab";
-import { Avatar, BigNumber, CodeTile, inJobUnits, itemDetail, lookOf, mm, Panel, PillButton, RoundButton, shortText, stateOf, StockBubble, Swatch, Tag, TONES, useStockPage, whenText } from "@/components/stock/stock-ui";
+import { Avatar, BigNumber, called, CodeBox, codeProblem, CodeTile, inJobUnits, itemDetail, itemSize, lookOf, mm, Panel, PillButton, RoundButton, shortText, stateOf, StockBubble, Swatch, Tag, takenBy, TONES, useStockPage, whenText } from "@/components/stock/stock-ui";
 import { needAmount } from "@/lib/stock";
 
 // One thing in stock: how many there are (metres, for tape), the jobs it's for, its latest
@@ -44,6 +47,7 @@ export function StockItemModal({ item, opened, moving, onMoving, onClose }: { it
           <CodeTile code={item.code} />
           <Swatch item={item} />
           <span className="min-w-0 truncate text-[15px] font-semibold">{item.name}</span>
+          {item.kind === "tape" ? <span className="shrink-0 text-[13px] font-medium" style={{ color: "var(--text-muted)" }}>{itemSize(item)}</span> : null}
         </span>
       }
       headerExtra={state ? <Tag tone={state.tone}>{state.text}</Tag> : null}
@@ -88,7 +92,7 @@ function ItemBody({ item, moving, onMoving, onClose }: { item: StockItem; moving
   };
   const moveTo = (code: string) => {
     onMoving(false);
-    page.save([{ item, set: { code }, log: { what: "moved", why: `${item.code} to ${code}` } }], `${item.name} moved from ${item.code} to ${code}`);
+    page.save([{ item, set: { code }, log: { what: "moved", why: `${item.code} to ${code}` } }], `${called(item)} moved from ${item.code} to ${code}`);
     page.light(item.id);
   };
   const remove = () => {
@@ -97,7 +101,7 @@ function ItemBody({ item, moving, onMoving, onClose }: { item: StockItem; moving
     void removeStockItem(companyId, actor, item).then((ok) => {
       if (!ok) page.say("Couldn't remove it — try again");
     });
-    offerUndo(`${item.name} removed from stock`, () => addStockItems(companyId, actor, [item], "Put back"));
+    offerUndo(`${called(item)} removed from stock`, () => addStockItems(companyId, actor, [item], "Put back"));
   };
   const copyCode = async () => {
     try {
@@ -140,7 +144,7 @@ function ItemBody({ item, moving, onMoving, onClose }: { item: StockItem; moving
             ) : null}
           </div>
           {item.onTheWay > 0 && canEdit ? (
-            <PillButton color={TONES.way} icon={<Truck size={15} />} className="w-full" onClick={() => page.save([arriveEdit(item)], `${item.name} put away`)}>
+            <PillButton color={TONES.way} icon={<Truck size={15} />} className="w-full" onClick={() => page.save([arriveEdit(item)], `${called(item)} put away`)}>
               Put away the {stockAmount(item, item.onTheWay)} that came
             </PillButton>
           ) : null}
@@ -182,7 +186,7 @@ function ItemBody({ item, moving, onMoving, onClose }: { item: StockItem; moving
       <div className="min-w-0 space-y-3 md:col-start-2 md:row-span-2 md:row-start-1">
         {moving && isTape ? (
           <Panel>
-            <Heading>Pick an empty {info.place.toLowerCase()}</Heading>
+            <Heading>Pick a {info.place.toLowerCase()}</Heading>
             {page.rackLayout.racks.map(({ rack, name, codes }, index, racks) => (
             <div key={rack.id} className="glass-scroll overflow-x-auto pb-1">
               {racks.length > 1 ? (
@@ -193,12 +197,14 @@ function ItemBody({ item, moving, onMoving, onClose }: { item: StockItem; moving
               <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${rack.columns}, minmax(30px, 1fr))` }}>
                 {codes.flat().map((code) => {
                   const mine = code === item.code;
-                  const full = page.usedCodes.has(code) && !mine;
+                  // (Its own colour's slot, in another size: they can share it.)
+                  const full = mine ? "" : takenBy(page, code, item);
                   return (
                     <button
                       key={code}
                       type="button"
-                      disabled={full || mine}
+                      disabled={Boolean(full) || mine}
+                      title={full ? `${code} has ${full}` : undefined}
                       onClick={() => moveTo(code)}
                       className="h-7 rounded-[7px] border text-[11.5px] font-semibold transition enabled:hover:border-[var(--brand)] enabled:hover:text-[var(--brand-strong)]"
                       style={mine ? { backgroundColor: "#111111", color: "#FFFFFF", borderColor: "#111111" } : { borderColor: "var(--glass-border)", backgroundColor: "var(--panel-bg)", opacity: full ? 0.35 : 1 }}
@@ -212,7 +218,7 @@ function ItemBody({ item, moving, onMoving, onClose }: { item: StockItem; moving
             ))}
           </Panel>
         ) : null}
-        <StickerPicture sticker={itemSticker(item, info.place)} size={stickerSizeById(stickers.sizeId)} showName={stickers.showNames} />
+        <StickerPicture sticker={itemSticker(item, info.place, page.items, stickers.combine)} size={stickerSizeById(stickers.sizeId)} showName={stickers.showNames} />
         <div className="flex gap-2">
           <PillButton
             icon={<Printer size={15} />}
@@ -236,7 +242,7 @@ function ItemBody({ item, moving, onMoving, onClose }: { item: StockItem; moving
               On the order list
             </Tag>
           ) : (
-            <PillButton color="var(--brand)" icon={<ShoppingCart size={15} />} className="w-full" onClick={() => page.save([toOrderEdit(item, actor.name)], `${item.name} added to the order list`)}>
+            <PillButton color="var(--brand)" icon={<ShoppingCart size={15} />} className="w-full" onClick={() => page.save([toOrderEdit(item, actor.name)], `${called(item)} added to the order list`)}>
               Add to order list
             </PillButton>
           )
@@ -321,7 +327,7 @@ function LatestChanges({ item }: { item: StockItem }) {
   );
 }
 
-type TextField = "code" | "name" | "thickness" | "finish" | "sheetSize" | "tapeThickness" | "tapeWidth" | "brand" | "pack" | "supplier" | "orderCode";
+type TextField = "code" | "name" | "thickness" | "finish" | "sheetSize" | "tapeThickness" | "tapeWidth" | "brand" | "pack" | "supplier" | "orderCode" | "notes";
 export const FIELDS_OF: Record<StockItem["kind"], Array<{ field: TextField; label: string; number?: boolean; placeholder?: string }>> = {
   boards: [
     { field: "thickness", label: "Thickness (mm)", number: true },
@@ -332,12 +338,15 @@ export const FIELDS_OF: Record<StockItem["kind"], Array<{ field: TextField; labe
     { field: "tapeThickness", label: "Thickness (mm)", number: true },
     { field: "tapeWidth", label: "Width (mm)", number: true },
   ],
-  hardware: [{ field: "brand", label: "Brand" }],
+  hardware: [],
   misc: [
     { field: "pack", label: "Comes in", placeholder: "Box of 500" },
     { field: "brand", label: "Brand" },
   ],
 };
+
+export const NOTES_CLASS = `${glassFieldClass} glass-scroll !h-auto min-h-[62px] resize-y py-2 leading-[1.4]`;
+export const FROM_SETTINGS = "From Company Settings › Hardware";
 
 // Each saved as it's left, only if it's changed.
 function ItemFields({ item, onClose }: { item: StockItem; onClose: () => void }) {
@@ -346,6 +355,12 @@ function ItemFields({ item, onClose }: { item: StockItem; onClose: () => void })
   const [typing, setTyping] = useState<{ field: TextField; text: string } | null>(null);
   const savedOf = (field: TextField) => String(item[field] ?? "");
   const change = (set: NonNullable<StockEdit["set"]>, label: string) => page.changeDetails(item, set, label);
+  // (Not to a size that's in its slot already.)
+  const resize = (set: NonNullable<StockEdit["set"]>, label: string) => {
+    const problem = item.kind === "tape" ? codeProblem(page, item.code, { ...item, ...set }) : "";
+    if (problem) page.say(problem);
+    else change(set, label);
+  };
   const leave = (field: TextField, label: string) => {
     if (!typing || typing.field !== field) return;
     const text = typing.text.trim();
@@ -353,16 +368,22 @@ function ItemFields({ item, onClose }: { item: StockItem; onClose: () => void })
     if (text === savedOf(field)) return;
     if (field === "code") {
       const code = normalizeStockCode(text);
-      if (!code || code === item.code) return;
-      if (page.usedCodes.has(code)) {
-        page.say(`${code} already has something in it`);
+      if (!splitStockCode(code).number || code === item.code) return;
+      const problem = codeProblem(page, code, item);
+      if (problem) {
+        page.say(problem);
         return;
       }
-      page.save([{ item, set: { code }, log: { what: "moved", why: `${item.code} to ${code}` } }], `${item.name} moved from ${item.code} to ${code}`);
+      page.save([{ item, set: { code }, log: { what: "moved", why: `${item.code} to ${code}` } }], `${called(item)} moved from ${item.code} to ${code}`);
       return;
     }
     if (field === "name" && !text) return;
-    change({ [field]: text }, label);
+    // (A slot has one colour of tape: its other sizes there are called the same.)
+    if (field === "name" && item.kind === "tape") {
+      itemsAt(page.items, item.code).forEach((row) => page.changeDetails(row, { name: text }, label));
+      return;
+    }
+    resize({ [field]: text }, label);
   };
   const rows: Array<{ field: TextField; label: string; number?: boolean; placeholder?: string }> = [
     { field: "code", label: info.place },
@@ -371,11 +392,13 @@ function ItemFields({ item, onClose }: { item: StockItem; onClose: () => void })
     { field: "supplier", label: "Supplier" },
     { field: "orderCode", label: "Order code" },
   ];
+  // (Hardware that's in Company Settings: its order code's changed there.)
+  const known = item.kind === "hardware" && page.hardwareFor(item) !== null;
   const colour = page.colourOf(item);
   const ownWidth = cleanTapeWidths([item.tapeWidth])[0] ?? "";
-  // Another width of the same colour: the first it isn't in stock in.
+  // Another width of the same colour: the first it isn't in stock in, so thick.
   const otherWidth = () => {
-    const have = cleanTapeWidths(page.items.filter((row) => row.kind === "tape" && sameStockName(row.name, item.name)).map((row) => row.tapeWidth));
+    const have = cleanTapeWidths(page.items.filter((row) => row.kind === "tape" && sameStockName(row.name, item.name) && stockSizeKey(row.tapeThickness) === stockSizeKey(item.tapeThickness)).map((row) => row.tapeWidth));
     return page.settings.tapeWidths.find((width) => !have.includes(width)) ?? "";
   };
   return (
@@ -388,7 +411,7 @@ function ItemFields({ item, onClose }: { item: StockItem; onClose: () => void })
               value={ownWidth}
               options={cleanTapeWidths([...page.settings.tapeWidths, ownWidth]).map((width) => ({ value: width, label: mm(width) }))}
               onChange={(tapeWidth) => {
-                if (tapeWidth !== ownWidth) change({ tapeWidth }, "Width");
+                if (tapeWidth !== ownWidth) resize({ tapeWidth }, "Width");
               }}
               disabled={!page.canEdit}
               placeholder="–"
@@ -400,22 +423,51 @@ function ItemFields({ item, onClose }: { item: StockItem; onClose: () => void })
         ) : (
         <label key={field} className="grid grid-cols-[112px_minmax(0,1fr)] items-center gap-2 text-[12.5px] font-medium" style={{ color: "var(--text-main)" }}>
           {label}
-          <input
-            className={glassFieldSmClass}
-            disabled={!page.canEdit}
-            inputMode={number ? "decimal" : undefined}
-            placeholder={placeholder ?? "–"}
-            value={typing?.field === field ? typing.text : savedOf(field)}
-            onFocus={() => setTyping({ field, text: savedOf(field) })}
-            onChange={(e) => setTyping({ field, text: field === "code" ? normalizeStockCode(e.target.value) : e.target.value })}
-            onBlur={() => leave(field, label)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-            }}
-          />
+          {field === "code" && item.kind !== "tape" ? (
+            <CodeBox
+              className={glassFieldSmClass}
+              inset={10}
+              code={typing?.field === field ? typing.text : item.code}
+              disabled={!page.canEdit}
+              onFocus={() => setTyping({ field, text: item.code })}
+              onChange={(text) => setTyping({ field, text })}
+              onBlur={() => leave(field, label)}
+              onEnter={() => (document.activeElement as HTMLElement | null)?.blur()}
+            />
+          ) : (
+            <input
+              className={glassFieldSmClass}
+              disabled={!page.canEdit || (field === "orderCode" && known)}
+              title={field === "orderCode" && known ? FROM_SETTINGS : undefined}
+              inputMode={number ? "decimal" : undefined}
+              placeholder={placeholder ?? "–"}
+              value={typing?.field === field ? typing.text : savedOf(field)}
+              onFocus={() => setTyping({ field, text: savedOf(field) })}
+              onChange={(e) => setTyping({ field, text: field === "code" ? normalizeStockCode(e.target.value) : e.target.value })}
+              onBlur={() => leave(field, label)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
+              }}
+            />
+          )}
         </label>
         ),
       )}
+      {item.kind === "hardware" ? (
+        <label className="block space-y-1.5 pt-1 text-[12.5px] font-medium" style={{ color: "var(--text-main)" }}>
+          Notes
+          <textarea
+            className={NOTES_CLASS}
+            rows={3}
+            disabled={!page.canEdit}
+            placeholder="–"
+            value={typing?.field === "notes" ? typing.text : item.notes}
+            onFocus={() => setTyping({ field: "notes", text: item.notes })}
+            onChange={(e) => setTyping({ field: "notes", text: e.target.value })}
+            onBlur={() => leave("notes", "Notes")}
+          />
+        </label>
+      ) : null}
       {item.kind === "boards" || item.kind === "tape" ? (
         <div className="grid grid-cols-[112px_minmax(0,1fr)] items-center gap-2 text-[12.5px] font-medium" style={{ color: "var(--text-main)" }}>
           Colour sample
@@ -444,7 +496,7 @@ function ItemFields({ item, onClose }: { item: StockItem; onClose: () => void })
             page.openAdd("tape", from, { name: item.name, tapeThickness: item.tapeThickness, tapeWidth: otherWidth(), supplier: item.supplier });
           }}
         >
-          Add another width
+          Add another size
         </PillButton>
       ) : null}
     </div>

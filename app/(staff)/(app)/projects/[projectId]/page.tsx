@@ -9,6 +9,7 @@ import { CopyButton, CopyListButton, copyToClipboard } from "@/components/copy-b
 import { OrderAddItemMenu } from "@/components/order-add-item-menu";
 import { QtyStepBubble } from "@/components/qty-step-bubble";
 import { glassShineStyle } from "@/lib/glass-shine";
+import { useHomeScreenApp } from "@/lib/home-screen-app";
 import { haptic } from "@/lib/haptics";
 import { createPortal, flushSync } from "react-dom";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
@@ -11518,6 +11519,7 @@ export default function ProjectDetailsPage() {
   const [cutlistBulkDeleteArmedFor, setCutlistBulkDeleteArmedFor] = useState("");
   // The part opened from a label's QR code (scannedPartPortal) once closed — not shown again for the same link.
   const [scannedPartClosed, setScannedPartClosed] = useState("");
+  const isScanApp = useHomeScreenApp() === "scan";
   // Save & Back's check of the production cutlist (cutlistLeaveCheckPortal): the parts that need attention, while it asks.
   const [cutlistLeaveCheck, setCutlistLeaveCheck] = useState<Array<{ row: CutlistRow; label: string; issues: CutlistValidationIssue[] }> | null>(null);
   const cutlistAttentionRef = useRef<HTMLDivElement | null>(null);
@@ -49665,6 +49667,16 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
             >
               Close
             </button>
+            {/* Opened from Scan's own home-screen icon (app/(staff)/(app)/scan): straight on to the next label. */}
+            {isScanApp ? (
+              <button
+                type="button"
+                onClick={() => router.push("/scan")}
+                className="glass-shine glass-shine-neutral inline-flex h-9 shrink-0 items-center justify-center rounded-full px-4 text-[12.5px] font-semibold text-[var(--text-main)] transition hover:brightness-95"
+              >
+                Scan next
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { LayoutGrid, Plus, Printer, Rows3, ShoppingCart, TriangleAlert, Truck, Wrench, X, type LucideIcon } from "lucide-react";
 import { GlassDropdown } from "@/components/glass-dropdown";
 import { Segmented } from "@/components/settings-ui";
@@ -12,7 +12,7 @@ import {
   type StockSection,
 } from "@/lib/stock";
 import { addStockOffcut, removeStockOffcut } from "@/lib/stock-data";
-import { cleanTapeWidths } from "@/lib/stock-settings";
+import { tapeSizeKey } from "@/lib/stock-slots";
 import { useUndo } from "@/components/undo-bar";
 import { TapeRacks } from "@/components/stock/stock-rack";
 import {
@@ -21,11 +21,11 @@ import {
   inJobUnits,
   itemMatches,
   ItemName,
+  called,
   itemSize,
   litClass,
   lookOf,
   matchesSearch,
-  mm,
   offcutDetail,
   offcutSize,
   Panel,
@@ -64,12 +64,13 @@ export function StockListTab({ view, onView, onOrderTab }: { view: StockListView
   const { items, offcuts, looks } = page;
   const { section, query, only } = view;
   const info = page.info(section);
-  // Just one width of tape, where there's more than one.
-  const [askedWidth, setWidth] = useState("");
-  const widths = cleanTapeWidths(items.filter((item) => item.kind === "tape").map((item) => item.tapeWidth));
-  const width = widths.length > 1 && widths.includes(askedWidth) ? askedWidth : "";
+  // Just one size of tape, where there's more than one.
+  const [askedSize, setSize] = useState("");
+  const [switchedFrom, setSwitchedFrom] = useState<TapeView | "">("");
+  const sizes = new Map([...items].filter((item) => item.kind === "tape" && itemSize(item)).sort((a, b) => Number(a.tapeWidth) - Number(b.tapeWidth) || Number(a.tapeThickness) - Number(b.tapeThickness)).map((item) => [tapeSizeKey(item), itemSize(item)]));
+  const size = sizes.size > 1 && sizes.has(askedSize) ? askedSize : "";
   const wanted = (item: StockItem) => {
-    if (width && item.kind === "tape" && cleanTapeWidths([item.tapeWidth])[0] !== width) return false;
+    if (size && item.kind === "tape" && tapeSizeKey(item) !== size) return false;
     if (!only) return true;
     const look = lookOf(looks, item);
     return only === "low" ? look.low || Boolean(item.lowBy) : only === "short" ? look.short : item.onTheWay > 0;
@@ -112,6 +113,33 @@ export function StockListTab({ view, onView, onOrderTab }: { view: StockListView
   const shown = section === "offcuts" ? [] : items.filter((item) => item.kind === section && wanted(item) && itemMatches(item, query));
   const total = items.filter((item) => item.kind === section).length;
 
+  // Tape's own: which size, and its list or its rack — in its container's title bar, so what's over it is the same for every
+  // category.
+  const tapeControls =
+    section === "tape" ? (
+      <>
+        {sizes.size > 1 ? (
+          <GlassDropdown
+            value={size}
+            options={[{ value: "", label: "All sizes" }, ...Array.from(sizes, ([value, label]) => ({ value, label }))]}
+            onChange={setSize}
+            ariaLabel="Tape size"
+            triggerClassName="h-[30px] min-w-[112px] justify-between rounded-full border px-3 text-[12px] font-medium max-md:h-[34px]"
+            triggerStyle={{ borderColor: size ? "var(--brand)" : "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
+          />
+        ) : null}
+        <TapeViewSwitch
+          value={view.rack ? "rack" : "list"}
+          from={switchedFrom}
+          onSlid={() => setSwitchedFrom("")}
+          onChange={(next) => {
+            setSwitchedFrom(view.rack ? "rack" : "list");
+            onView({ rack: next === "rack" });
+          }}
+        />
+      </>
+    ) : null;
+
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
@@ -134,39 +162,16 @@ export function StockListTab({ view, onView, onOrderTab }: { view: StockListView
             {FILTER_NAMES[only]}
           </PillButton>
         ) : null}
-        {section === "tape" && widths.length > 1 ? (
-          <GlassDropdown
-            value={width}
-            options={[{ value: "", label: "All widths" }, ...widths.map((value) => ({ value, label: mm(value) }))]}
-            onChange={setWidth}
-            ariaLabel="Tape width"
-            triggerClassName="h-8 min-w-[116px] justify-between rounded-full border px-3 text-[12.5px] font-medium"
-            triggerStyle={{ borderColor: width ? "var(--brand)" : "var(--glass-border)", backgroundColor: "var(--panel-bg)", color: "var(--text-main)" }}
-          />
-        ) : null}
-        {section === "tape" ? (
-          <Segmented
-            pill
-            size="sm"
-            tone="brand"
-            value={view.rack ? "rack" : "list"}
-            onChange={(next) => onView({ rack: next === "rack" })}
-            options={[
-              { value: "list", label: <span className="inline-flex items-center gap-1.5"><Rows3 size={14} />List</span> },
-              { value: "rack", label: <span className="inline-flex items-center gap-1.5"><LayoutGrid size={14} />Rack</span> },
-            ]}
-          />
-        ) : null}
       </div>
 
       {section === "offcuts" ? (
         <OffcutCards offcuts={offcuts.filter(offcutMatches)} total={offcuts.length} />
       ) : section === "tape" && view.rack ? (
-        <TapeRacks found={query.trim() || only || width ? new Set(shown.map((item) => item.id)) : null} />
+        <TapeRacks controls={tapeControls} found={query.trim() || only || size ? new Set(shown.map((item) => item.id)) : null} />
       ) : total === 0 ? (
-        <NothingYet kind={section} />
+        <NothingYet kind={section} action={tapeControls} />
       ) : (
-        <StockCard color={info.color} title={info.label} count={shown.length} bodyClassName="px-2 pb-2">
+        <StockCard color={info.color} title={info.label} count={shown.length} action={tapeControls} bodyClassName="px-2 pb-2">
           <div className={`${GRID} px-2 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-[0.7px] max-lg:hidden`} style={{ color: "var(--text-main)" }}>
             <span>{info.place}</span>
             <span>Name</span>
@@ -180,7 +185,7 @@ export function StockListTab({ view, onView, onOrderTab }: { view: StockListView
             {shown.map((item) => (
               <StockRow key={item.id} item={item} />
             ))}
-            {shown.length === 0 ? <DashedBox color={info.color}>{only ? `Nothing here for "${FILTER_NAMES[only]}"` : width && !query.trim() ? `No ${mm(width)} edge tape` : `Nothing called "${query.trim()}" in ${info.label}`}</DashedBox> : null}
+            {shown.length === 0 ? <DashedBox color={info.color}>{only ? `Nothing here for "${FILTER_NAMES[only]}"` : size && !query.trim() ? `No ${sizes.get(size)} edge tape` : `Nothing called "${query.trim()}" in ${info.label}`}</DashedBox> : null}
           </div>
         </StockCard>
       )}
@@ -188,12 +193,42 @@ export function StockListTab({ view, onView, onOrderTab }: { view: StockListView
   );
 }
 
+// Edge tape's list, or its rack. (It's made again in the other one's container: it starts as it was in the one before —
+// `from` — and slides over.)
+type TapeView = "list" | "rack";
+function TapeViewSwitch({ value, from, onSlid, onChange }: { value: TapeView; from: TapeView | ""; onSlid: () => void; onChange: (next: TapeView) => void }) {
+  const [at, setAt] = useState<TapeView>(from || value);
+  useEffect(() => {
+    if (at === value) return;
+    let frame = window.requestAnimationFrame(() => {
+      frame = window.requestAnimationFrame(() => {
+        setAt(value);
+        onSlid();
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [at, value, onSlid]);
+  return (
+    <Segmented
+      pill
+      size="xs"
+      tone="brand"
+      value={at}
+      onChange={onChange}
+      options={[
+        { value: "list", label: <span className="inline-flex items-center gap-1.5"><Rows3 size={14} /><span className="max-sm:sr-only">List</span></span> },
+        { value: "rack", label: <span className="inline-flex items-center gap-1.5"><LayoutGrid size={14} /><span className="max-sm:sr-only">Rack</span></span> },
+      ]}
+    />
+  );
+}
+
 // A category with nothing in it yet: filled from the company's own lists in one go, or one at a time.
-function NothingYet({ kind }: { kind: StockKind }) {
+function NothingYet({ kind, action }: { kind: StockKind; action: ReactNode }) {
   const page = useStockPage();
   const info = page.info(kind);
   return (
-    <StockCard color={info.color} title={info.label} count={0}>
+    <StockCard color={info.color} title={info.label} count={0} action={action}>
       <div className="flex flex-col items-center gap-2 px-3 py-5 text-center">
         <p className="text-[14px] font-medium" style={{ color: "var(--text-main)" }}>
           Nothing in {info.label.toLowerCase()} yet
@@ -222,11 +257,11 @@ function StockRow({ item }: { item: StockItem }) {
   const setQty = (next: number) => {
     const by = Math.round((next - item.qty) * 1000) / 1000;
     if (!by) return;
-    page.save([{ item, qtyBy: by, log: { what: by < 0 ? "took" : "added", by } }], `${item.name} set to ${inJobUnits(item, next)}`);
+    page.save([{ item, qtyBy: by, log: { what: by < 0 ? "took" : "added", by } }], `${called(item)} set to ${inJobUnits(item, next)}`);
   };
   return (
     <div data-stock-row={item.id} onContextMenu={(e) => page.openMenu(item, e)} className={`${styles.row} ${litClass(page, item.id)} ${GRID} min-h-8 scroll-mt-24 px-2 max-lg:py-[3px]`} style={{ color: "var(--text-main)" }}>
-      <button type="button" className={styles.hit} onClick={(e) => page.openItem(item.id, e.currentTarget.parentElement)} aria-label={`Open ${item.name}`} />
+      <button type="button" className={styles.hit} onClick={(e) => page.openItem(item.id, e.currentTarget.parentElement)} aria-label={`Open ${called(item)}`} />
       <CodeTile code={item.code} />
       <span className="min-w-0">
         <ItemName item={item} />
@@ -247,7 +282,7 @@ function StockRow({ item }: { item: StockItem }) {
       <span className={cell}>{look.need > 0.001 ? inJobUnits(item, look.need) : "–"}</span>
       <span className="flex min-w-0">{state ? <Tag tone={state.tone}>{state.text}</Tag> : null}</span>
       <span className={styles.live}>
-        <StockBubble kind={item.kind} value={item.qty} label={`${item.name} in stock`} onCommit={setQty} />
+        <StockBubble kind={item.kind} value={item.qty} label={`${called(item)} in stock`} onCommit={setQty} />
       </span>
     </div>
   );

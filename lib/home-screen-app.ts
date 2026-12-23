@@ -2,24 +2,26 @@
 
 import { useSyncExternalStore } from "react";
 
-// The Calendar, Leads, Contacts and Stock pages each have their own home-screen icon (their own web app
-// manifests: public/manifest-calendar.json, manifest-leads.json, manifest-contacts.json, manifest-stock.json — linked
-// from the page's layout, so "Add to Home Screen" on that page saves that app). Opened from one of those icons, the
+// The Calendar, Leads, Contacts, Stock and Scan pages each have their own home-screen icon (their own web app
+// manifests: public/manifest-calendar.json, manifest-leads.json, manifest-contacts.json, manifest-stock.json,
+// manifest-scan.json — linked from the page's layout, so "Add to Home Screen" on that page saves that app). Opened from one of those icons, the
 // app shows just that page — no sidebars, tab bar or pull-down menu — while the main CutSmart icon (and the
-// same pages inside it) keeps the normal app around them.
+// same pages inside it) keeps the normal app around them. (Scan is a camera over the whole screen either way; from its
+// icon, what it opens is the normal app with a Scan button in the top bar — components/global-app-tabs-bar.tsx.)
 //
 // Every icon opens the same site in standalone mode, so which one was used is read from where this
 // session's page first loaded: standalone and first loaded at /calendar = the Calendar icon, and so on.
 // It's decided once and remembered for the session (sessionStorage survives a reload but not relaunching
 // the app), so reloading while on one of those pages in the main app doesn't turn it into that app.
 
-export type HomeScreenApp = "calendar" | "leads" | "contacts" | "stock";
+export type HomeScreenApp = "calendar" | "leads" | "contacts" | "stock" | "scan";
 
 const APP_BY_PATH: Record<string, HomeScreenApp> = {
   "/calendar": "calendar",
   "/leads": "leads",
   "/contacts": "contacts",
   "/stock": "stock",
+  "/scan": "scan",
 };
 
 const STORAGE_KEY = "cutsmart_home_screen_app";
@@ -28,7 +30,8 @@ let decided: HomeScreenApp | "app" | null = null;
 function decide(): HomeScreenApp | "app" {
   try {
     const stored = window.sessionStorage.getItem(STORAGE_KEY);
-    if (stored === "app" || stored === "calendar" || stored === "leads" || stored === "contacts" || stored === "stock") return stored;
+    const known = stored === "app" ? stored : Object.values(APP_BY_PATH).find((app) => app === stored);
+    if (known) return known;
   } catch {
     // storage unavailable — decide from this load
   }

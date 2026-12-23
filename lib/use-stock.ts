@@ -21,6 +21,7 @@ import {
   type StockSection,
   type StockSectionInfo,
 } from "@/lib/stock";
+import { fromCompanySettings, hardwareFinder, type HardwareFinder } from "@/lib/stock-hardware";
 import { fitRacks, layoutRacks, type RackLayout, type StockRacks } from "@/lib/stock-racks";
 import { jobNeedsKept, normalizeStockSettings, sectionInfo, type StockSettings } from "@/lib/stock-settings";
 import { closeStockJobs, saveStockSummary, subscribeStock, subscribeStockJobs, type StockData } from "@/lib/stock-data";
@@ -49,6 +50,8 @@ export type StockState = {
   racks: StockRacks;
   rackLayout: RackLayout;
   colourOf: ReturnType<typeof stockColours>;
+  // What a piece of hardware is in Company Settings.
+  hardwareFor: HardwareFinder;
   // A category as the company has it: its places' name and all.
   info: (section: StockSection) => StockSectionInfo;
   statusRows: ProjectStatusRow[];
@@ -111,10 +114,12 @@ export function useStock({ companyId, uid, seesAllJobs, canEdit }: { companyId: 
 
   const { off } = settings;
   const { sections, kinds } = useMemo(() => ({ sections: STOCK_SECTIONS.filter((section) => !off.includes(section)), kinds: STOCK_KINDS.filter((kind) => !off.includes(kind)) }), [off]);
-  const data = useMemo(
-    () => (allData && off.length ? { ...allData, items: allData.items.filter((item) => !off.includes(item.kind)), offcuts: off.includes("offcuts") ? [] : allData.offcuts } : allData),
-    [allData, off],
-  );
+  const hardwareFor = useMemo(() => hardwareFinder(known?.companyDoc?.hardwareSettings), [known?.companyDoc]);
+  const data = useMemo(() => {
+    if (!allData) return null;
+    const items = off.length ? allData.items.filter((item) => !off.includes(item.kind)) : allData.items;
+    return { ...allData, items: items.map((item) => fromCompanySettings(item, hardwareFor)), offcuts: off.includes("offcuts") ? [] : allData.offcuts };
+  }, [allData, hardwareFor, off]);
 
   // The jobs that still need stock — the ones furthest along first, as they get first pick of it. One this person can't
   // see still counts (without its name), or the sums would be wrong for them. The rest are finished, or gone.
@@ -213,6 +218,7 @@ export function useStock({ companyId, uid, seesAllJobs, canEdit }: { companyId: 
     racks,
     rackLayout,
     colourOf,
+    hardwareFor,
     info,
     statusRows,
     companyDoc: known?.companyDoc ?? null,

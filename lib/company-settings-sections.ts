@@ -88,7 +88,7 @@ export const SETTINGS_SEARCH_INDEX: Array<{ section: SettingsSection; label: str
   { section: "stock", card: "Taking and scanning", label: "Take stock automatically", keywords: "status scan sticker take add count" },
   { section: "stock", card: "Edge tape", label: "Edge tape widths", keywords: "22 28 35 44 mm width metres order lots" },
   { section: "stock", card: "New stock", label: "Keep at least", keywords: "minimum low stock thickness defaults" },
-  { section: "stock", card: "Stickers", label: "Stock stickers", keywords: "label size qr code print names" },
+  { section: "stock", card: "Stickers", label: "Stock stickers", keywords: "label size qr code print names combine sizes tape" },
   { section: "stock", card: "Colours", label: "Stock colours", keywords: "colour photo image hex board edge tape swatch" },
   { section: "staff", card: "Staff", label: "Staff", keywords: "invite members" },
   { section: "staff", card: "Roles", label: "Roles & permissions" },

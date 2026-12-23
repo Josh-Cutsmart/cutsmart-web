@@ -11,7 +11,7 @@ import type { ProjectStatusRow } from "@/lib/project-actions";
 import { needAmount, stockNumber, type StockJobLine, type StockJobView, type StockNeed, type StockTakeAt } from "@/lib/stock";
 import { editStock, putBackEdits, takeStockForJob, undoStockEdit } from "@/lib/stock-data";
 import { tapeWidthFor, type StockSettings } from "@/lib/stock-settings";
-import { CodeTile, ItemName, Panel, PillButton, STOCK_COLOR, STOCK_ICON, StockCard, Tag, useStockPage, type StockPrefill, type StockTone } from "@/components/stock/stock-ui";
+import { called, CodeTile, ItemName, Panel, PillButton, STOCK_COLOR, STOCK_ICON, StockCard, Tag, useStockPage, type StockPrefill, type StockTone } from "@/components/stock/stock-ui";
 import styles from "@/components/stock/stock.module.css";
 
 // Stock › Jobs: what each job on the go needs, and whether it's there — from its Production page (its boards, edge tape
@@ -161,7 +161,7 @@ function JobCard({ job }: { job: StockJobView }) {
           const item = line.item;
           return (
             <div key={item?.id ?? need.key} className={`${styles.row} flex min-h-[30px] items-center gap-2 px-2 py-0.5 max-lg:min-h-9`} style={{ color: "var(--text-main)" }}>
-              {item ? <button type="button" className={styles.hit} onClick={(e) => page.openItem(item.id, e.currentTarget.parentElement)} aria-label={`Open ${item.name}`} /> : null}
+              {item ? <button type="button" className={styles.hit} onClick={(e) => page.openItem(item.id, e.currentTarget.parentElement)} aria-label={`Open ${called(item)}`} /> : null}
               {item ? <CodeTile code={item.code} size="sm" /> : null}
               <span className="min-w-0 flex-1">
                 {item ? (
