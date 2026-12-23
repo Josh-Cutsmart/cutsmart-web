@@ -81,6 +81,7 @@ import {
   type ProjectsArchivedDetail,
 } from "@/lib/project-archive";
 import type { ProductComparison } from "@/lib/cutlist-types";
+import { takeStockOnMove } from "@/lib/stock-data";
 import type { ChecklistTemplate, Cutlist, Project, ProjectChange, ProjectChecklist, ProjectImageItem, SalesQuote } from "@/lib/types";
 import { normalizeWhatsNewHighlights, type UpdateChangelogEntry } from "@/lib/update-notes-utils";
 import { buildLeadRow } from "@/lib/lead-row";
@@ -2739,6 +2740,8 @@ export async function notifyColumnAutomationMove(input: {
   }
   try {
     const companyDoc = input.companyDoc ?? (await fetchCompanyDoc(cid));
+    // Its stock, if this is where the company takes it (Stock › Jobs).
+    void takeStockOnMove({ companyId: cid, companyDoc, projectId: input.item.id, projectName: input.item.name || "A project", from: input.from, to: input.to });
     const automations = normalizeColumnAutomations(companyDoc?.columnAutomations);
     const actorUid = String(auth?.currentUser?.uid || "").trim();
     let sent = 0;

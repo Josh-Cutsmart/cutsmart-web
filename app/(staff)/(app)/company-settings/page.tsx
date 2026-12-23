@@ -101,6 +101,8 @@ import { NZ_HOLIDAY_REGION_OPTIONS, normalizeNzHolidayRegion, nzPublicHolidays, 
 import { AccessCodesList, CompanyJoinCodesModal } from "@/components/company-join-codes-modal";
 import { BONUS_PAID_OPTIONS, BONUS_PERIOD_MONTH_OPTIONS, completionBonusSettingsFrom } from "@/lib/completion-bonus";
 import { LeadFormsPanel, LeadInboxPanel } from "@/components/lead-forms-settings";
+import { StockSettingsPanel } from "@/components/stock/stock-settings";
+import type { StockSettings } from "@/lib/stock-settings";
 import { normalizeLeadForms, type LeadForm } from "@/lib/lead-forms";
 import {
   cancelCompanyInvite,
@@ -445,6 +447,8 @@ const desktopPermissionKeys = [
   "production.view",
   "production.edit",
   "production.key",
+  "stock.view",
+  "stock.edit",
   "staff.add",
   "staff.remove",
   "staff.change.role",
@@ -462,6 +466,7 @@ const PERMISSION_GROUPS: Array<{ label: string; match: (key: string) => boolean 
   { label: "Leads", match: (k) => k.startsWith("leads.") },
   { label: "Projects", match: (k) => k.startsWith("projects.") },
   { label: "Sales & Production", match: (k) => k.startsWith("sales.") || k.startsWith("production.") },
+  { label: "Stock", match: (k) => k.startsWith("stock.") },
   { label: "Staff", match: (k) => k.startsWith("staff.") },
   { label: "Calendar", match: (k) => k.startsWith("calendar.") },
 ];
@@ -509,6 +514,8 @@ const permissionLabels: Record<string, string> = {
   "production.view": "production.view - View Production Tab",
   "production.edit": "production.edit - Edit Production Tab",
   "production.key": "production.key - Grant Temporary Production Edit Access",
+  "stock.view": "stock.view - View Stock",
+  "stock.edit": "stock.edit - Update Stock (Take, Add, Count, Order And Print Stickers)",
   "staff.add": "staff.add - Add Staff To Company",
   "staff.remove": "staff.remove - Remove Staff From Company",
   "staff.change.role": "staff.change.role - Change Staff Member Role",
@@ -5070,6 +5077,18 @@ export default function CompanySettingsPage() {
         triggerBlurAutoSave();
       }
     }
+  };
+
+  // Stock's settings are its own (components/stock/stock-settings.tsx): each saved by itself as it's changed.
+  const saveStockSettings = async (patch: Partial<StockSettings>): Promise<boolean> => {
+    if (!activeCompanyId || !canEditCompanySettings) return false;
+    const before = (company?.stockSettings as Record<string, unknown> | undefined) ?? {};
+    setCompany((prev) => (prev ? { ...prev, stockSettings: { ...((prev.stockSettings as Record<string, unknown> | undefined) ?? {}), ...patch } } : prev));
+    setSaveLabel("Autosaving...");
+    const result = await saveCompanyDocPatchDetailed(activeCompanyId, { stockSettings: patch });
+    setSaveLabel(result.ok ? "Autosaved" : `Save failed (${result.error || "stock-save-failed"})`);
+    if (!result.ok) setCompany((prev) => (prev ? { ...prev, stockSettings: before } : prev));
+    return result.ok;
   };
 
   useEffect(() => {
@@ -11547,6 +11566,10 @@ export default function CompanySettingsPage() {
                     )}
                   </div>
                 </Panel>
+              )}
+
+              {active === "stock" && activeCompanyId && company && (
+                <StockSettingsPanel key={activeCompanyId} companyId={activeCompanyId} companyDoc={company} canEdit={canEditCompanySettings} onSave={saveStockSettings} />
               )}
 
               {active === "billing" && <BillingSettings companyId={activeCompanyId} />}

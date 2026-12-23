@@ -1,10 +1,10 @@
 "use client";
 
 import type { jsPDF as JsPdf } from "jspdf";
-import qrcode from "qrcode-generator";
 import { formatShapeMetres, placeShapeLabels, segmentArcPoints, shapeGeometry, type CutlistShape, type ShapePoint } from "@/lib/cutlist-shape";
 import { shapeBandedPolylines, shapeOutlinePolyline } from "@/lib/cutlist-shape-render";
 import type { PrintTitleLogo } from "@/lib/print-title-page";
+import { qrModules } from "@/lib/qr-code";
 
 // Production › Labels: a sticky label for every piece the workshop cuts — one per piece (a part's quantity is that
 // many labels; a cabinet's, drawer's or door's own pieces each have theirs, under its ID). Each label has:
@@ -197,7 +197,7 @@ export function measureLabelText(text: string, sizePt: number, bold = false): nu
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 // Cut to fit (… when it's cut).
-function fitText(text: string, maxWidth: number, sizePt: number, bold = false): string {
+export function fitText(text: string, maxWidth: number, sizePt: number, bold = false): string {
   if (maxWidth <= 0) return "";
   if (measureLabelText(text, sizePt, bold) <= maxWidth) return text;
   let low = 0;
@@ -212,7 +212,7 @@ function fitText(text: string, maxWidth: number, sizePt: number, bold = false): 
 
 // Broken into lines that fit (a word too long for one: cut) — at most `maxLines`, the last cut (…) if there's more.
 // (maxWidth can be each line's own, by its number: a line beside the QR code has less room than one above it.)
-function wrapText(text: string, maxWidth: number | ((lineIndex: number) => number), sizePt: number, bold = false, maxLines = Infinity): string[] {
+export function wrapText(text: string, maxWidth: number | ((lineIndex: number) => number), sizePt: number, bold = false, maxLines = Infinity): string[] {
   const widthOf = (lineIndex: number) => (typeof maxWidth === "number" ? maxWidth : maxWidth(lineIndex));
   const words = String(text || "").trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
@@ -330,28 +330,9 @@ export function layoutPartLabel(label: PartLabel, size: LabelSize, logo: { width
 const QR_MOST_MM = 15;
 const QR_LEAST_MM = 11;
 
-// A link's QR code, as rows of dark (true) and light modules — worked out once a link (every copy of a part has the same).
-const qrCache = new Map<string, boolean[][]>();
-function qrModules(url: string): boolean[][] | null {
-  const cached = qrCache.get(url);
-  if (cached) return cached;
-  try {
-    // Medium error correction: still reads with a corner scuffed or a bit of glue over it.
-    const code = qrcode(0, "M");
-    code.addData(url);
-    code.make();
-    const count = code.getModuleCount();
-    const rows = Array.from({ length: count }, (_, r) => Array.from({ length: count }, (_, c) => code.isDark(r, c)));
-    qrCache.set(url, rows);
-    return rows;
-  } catch {
-    return null;
-  }
-}
-
 // The QR code at (x, y), size mm square: each row's run of dark modules one black rect (a hair taller, so rows meet
 // without a hairline between them). The white round it is the label's own (its edges and the gap to the details).
-function drawQr(ops: LabelOp[], rows: boolean[][], x: number, y: number, size: number) {
+export function drawQr(ops: LabelOp[], rows: boolean[][], x: number, y: number, size: number) {
   const count = rows.length;
   if (!count) return;
   const cell = size / count;
@@ -758,27 +739,38 @@ export function buildPartLabelsPdf(
   logo: PrintTitleLogo | null,
   layout: LabelPrintLayout = "roll",
 ): Blob | null {
+  return buildLabelsPdf(jsPDF, labels.map((label) => layoutPartLabel(label, size, logo)), size, logo, layout);
+}
+
+// Any labels as a PDF, each already laid out (Stock's stickers too — lib/stock-stickers.ts).
+export function buildLabelsPdf(
+  jsPDF: JsPdfCtor,
+  labels: LabelOp[][],
+  size: LabelSize,
+  logo: PrintTitleLogo | null,
+  layout: LabelPrintLayout = "roll",
+): Blob | null {
   if (!labels.length) return null;
   if (layout === "a4") {
     const sheet = labelSheetLayout(size);
     const doc = new jsPDF({ orientation: sheet.orientation, unit: "mm", format: "a4", compress: true });
     doc.setLineCap("round");
-    labels.forEach((label, index) => {
+    labels.forEach((ops, index) => {
       const place = index % sheet.perSheet;
       if (index > 0 && place === 0) doc.addPage("a4", sheet.orientation);
       const x = sheet.left + (place % sheet.columns) * size.width;
       const y = sheet.top + Math.floor(place / sheet.columns) * size.height;
       drawLabelOp(doc, { kind: "rect", x, y, w: size.width, h: size.height, stroke: CUT_LINE, lineWidth: 0.1 }, logo);
-      for (const op of layoutPartLabel(label, size, logo)) drawLabelOp(doc, movedLabelOp(op, x, y), logo);
+      for (const op of ops) drawLabelOp(doc, movedLabelOp(op, x, y), logo);
     });
     return doc.output("blob");
   }
   const orientation = size.width > size.height ? "landscape" : "portrait";
   const doc = new jsPDF({ orientation, unit: "mm", format: [size.width, size.height], compress: true });
   doc.setLineCap("round");
-  labels.forEach((label, index) => {
+  labels.forEach((ops, index) => {
     if (index > 0) doc.addPage([size.width, size.height], orientation);
-    for (const op of layoutPartLabel(label, size, logo)) drawLabelOp(doc, op, logo);
+    for (const op of ops) drawLabelOp(doc, op, logo);
   });
   return doc.output("blob");
 }
@@ -792,7 +784,7 @@ const SHEET_WIDER_BY_MM = 30;
 
 const escapeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-function labelOpsSvg(ops: LabelOp[], size: LabelSize, logo: PrintTitleLogo | null): string {
+export function labelOpsSvg(ops: LabelOp[], size: LabelSize, logo: PrintTitleLogo | null): string {
   const shapes = ops.map((op) => {
     if (op.kind === "rect") {
       return `<rect x="${op.x}" y="${op.y}" width="${op.w}" height="${op.h}" rx="${op.radius ?? 0}" fill="${op.fill ?? "none"}" stroke="${op.stroke ?? "none"}" stroke-width="${op.lineWidth ?? 0.3}"/>`;
@@ -813,7 +805,10 @@ function labelOpsSvg(ops: LabelOp[], size: LabelSize, logo: PrintTitleLogo | nul
 // paper's changed there). Paper smaller than a label: the label shrunk to fit it. On a sheet, a margin for what an ordinary printer
 // can't reach and a faint line to cut along.
 export function partLabelsPrintHtml(labels: PartLabel[], size: LabelSize, logo: PrintTitleLogo | null): string {
-  const cells = labels.map((label) => `<div class="label">${labelOpsSvg(layoutPartLabel(label, size, logo), size, logo)}</div>`).join("");
+  return labelsPrintHtml(labels.map((label) => layoutPartLabel(label, size, logo)), size, logo);
+}
+export function labelsPrintHtml(labels: LabelOp[][], size: LabelSize, logo: PrintTitleLogo | null): string {
+  const cells = labels.map((ops) => `<div class="label">${labelOpsSvg(ops, size, logo)}</div>`).join("");
   return `<!doctype html><html><head><meta charset="utf-8"><title>Labels</title><style>
 @page { margin: 0; }
 html, body { margin: 0; padding: 0; background: #fff; }

@@ -20,6 +20,7 @@ import { doc, serverTimestamp, setDoc } from "@/lib/firestore-client";
 import { getDownloadURL, ref as storageRef, uploadBytes } from "firebase/storage";
 import {
   Archive,
+  Boxes,
   CalendarDays,
   ChartColumn,
   Check,
@@ -116,6 +117,7 @@ import { VerifyAccountModal } from "@/components/verify-account-modal";
 import { GlassScrollbarThumb } from "@/components/glass-scrollbar-thumb";
 import { isPreviewMode } from "@/lib/preview-mode";
 import { flatPageBg, isFlatPage, startsUnderTopBar } from "@/lib/flat-page";
+import { StockNavCount } from "@/components/stock/stock-nav-count";
 import { useUndo } from "@/components/undo-bar";
 const ACTIVE_COMPANY_STORAGE_KEY = "cutsmart_active_company_id";
 // The sidebar's Downloads button and the gap below it, above the account row.
@@ -180,6 +182,8 @@ const topNav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Production" },
   // Quick jobs and small fixes, without a whole project each (lib/small-jobs.ts) — for whoever can see the Dashboard.
   { href: "/small-jobs", label: "Small Jobs", icon: Hammer, group: "Production" },
+  // What the workshop keeps (lib/stock.ts) — stock.view, or stock.edit to change it.
+  { href: "/stock", label: "Stock", icon: Boxes, group: "Production" },
   { href: "/leads", label: "Leads", icon: Inbox, group: "Sales" },
   // The company's figures — only for a role holding company.report (see canAccessReports).
   { href: "/reports", label: "Reports", icon: ChartColumn, group: "Sales" },
@@ -1692,6 +1696,12 @@ export function AppShell({
     );
   }, [normalizedEffectivePermissions, roleForUi]);
 
+  const canAccessStock = useMemo(() => {
+    const role = roleForUi;
+    if (role === "owner" || role === "admin") return true;
+    return hasPermissionKey(normalizedEffectivePermissions, "stock.view") || hasPermissionKey(normalizedEffectivePermissions, "stock.edit");
+  }, [normalizedEffectivePermissions, roleForUi]);
+
   // Reports: only a role that holds company.report (or company.*, everything) — not every owner / admin as the tabs
   // above, since a role counts as admin for holding company.settings alone.
   const canAccessReports = useMemo(
@@ -1707,11 +1717,12 @@ export function AppShell({
         if (item.href === "/contacts") return canAccessClients;
         if (item.href === "/leads") return canAccessLeads;
         if (item.href === "/calendar") return canAccessCalendar;
+        if (item.href === "/stock") return canAccessStock;
         if (item.href === "/company-settings") return canAccessCompanySettings;
         if (item.href === "/reports") return canAccessReports;
         return true;
       }),
-    [canAccessCalendar, canAccessClients, canAccessCompanySettings, canAccessDashboard, canAccessLeads, canAccessReports],
+    [canAccessCalendar, canAccessClients, canAccessCompanySettings, canAccessDashboard, canAccessLeads, canAccessReports, canAccessStock],
   );
   // The pages in their sections, in order.
   const visibleNavGroups = useMemo(() => {
@@ -3907,6 +3918,7 @@ export function AppShell({
                               >
                                 <Icon size={22} />
                                 {item.label}
+                                {item.href === "/stock" ? <StockNavCount className="ml-auto" /> : null}
                               </Link>
                             );
                           })}
@@ -4245,6 +4257,9 @@ export function AppShell({
                           >
                             <Icon size={17} className="shrink-0" />
                             {!isSidebarIconOnlyContent && <span className="sidebar-label-fade-in min-w-0 truncate">{item.label}</span>}
+                            {item.href === "/stock" ? (
+                              <StockNavCount className={isSidebarIconOnlyContent ? "absolute right-0.5 top-0.5" : "sidebar-label-fade-in ml-auto"} />
+                            ) : null}
                           </Link>
                         );
                       })}

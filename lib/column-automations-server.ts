@@ -46,6 +46,7 @@ import { isBonusPeriodKey } from "@/lib/completion-bonus";
 import { leadNameForNotification } from "@/lib/lead-notify-server";
 import { completedStatusMatcher, normalizeProjectArchiveDelay } from "@/lib/project-archive";
 import { addNotificationAndPush, isCompanyMemberUid } from "@/lib/push-server";
+import { takeStockOnServerMove } from "@/lib/stock-take-server";
 import { formatTimeSpan, nextLeadStatusHistory } from "@/lib/time-in-status";
 
 // The server's side of column automations (lib/column-automations.ts):
@@ -493,6 +494,8 @@ async function applyMove(
     }
   }
   const name = isLeads ? await leadNameForNotification(ctx.companyId, data, "A lead") : str(data.name) || "A project";
+  // Its stock, if this is where the company takes it (Stock › Jobs).
+  if (!isLeads) await takeStockOnServerMove(ctx.db, { companyId: ctx.companyId, companyData: ctx.companyData, projectId: itemId, projectName: name, from: here, to });
   return afterMove(ctx, board, ref, { id: itemId, name }, here, to, depth, actorUid, data);
 }
 

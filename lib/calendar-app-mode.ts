@@ -3,7 +3,7 @@
 import { homeScreenApp, useHomeScreenApp } from "@/lib/home-screen-app";
 
 // The Calendar's own home-screen app — see lib/home-screen-app.ts, which works out which of the
-// home-screen icons (Calendar, Leads, Contacts) opened this session.
+// home-screen icons (Calendar, Leads, Contacts, Stock) opened this session.
 
 export function isCalendarAppMode(): boolean {
   return homeScreenApp() === "calendar";

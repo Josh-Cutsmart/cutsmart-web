@@ -51,7 +51,7 @@ export async function changeCompanyOwner(caller: AdminCaller, companyId: string,
 // (A page has to fit in one answer from the server: Vercel's most is 4.5 MB.)
 const PAGE_BYTES = 3_500_000;
 const PAGE_DOCS = 200;
-const BACKUP_COLLECTION = /^(memberships|clients|leads|calendarEvents|jobs|completedProjects|companyStats|companyStats\/[^/]+\/projectContributions)$/;
+const BACKUP_COLLECTION = /^(memberships|clients|leads|calendarEvents|jobs|stock|stockJobs|stockHistory|completedProjects|companyStats|companyStats\/[^/]+\/projectContributions)$/;
 const BACKUP_PROJECT = /^jobs\/[^/]+$/;
 // What a backup doesn't need and nobody should be carrying around: the company's codes and its integrations' secrets.
 const LEFT_OUT = ["companyCode", "companyPassword", "joinCode", "joinPassword", "integrations"];

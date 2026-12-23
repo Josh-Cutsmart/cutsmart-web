@@ -1,0 +1,247 @@
+/* Stock (the sidebar's Stock page): what Tailwind can't say for it. Colours come from --tone / --shine-color, so it all
+   works in light and dark. */
+
+/* A line's or a slot's state: Low, Short… */
+.tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 21px;
+  max-width: 100%;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--tone) 15%, var(--panel-bg));
+  color: color-mix(in srgb, var(--tone) 62%, var(--text-main));
+}
+
+/* Its title bar: a wash of the card's colour. */
+.head {
+  background: linear-gradient(145deg, color-mix(in srgb, var(--shine-color) 10%, transparent), color-mix(in srgb, var(--shine-color) 20%, transparent));
+  border-bottom: 1px solid color-mix(in srgb, var(--shine-color) 28%, var(--glass-border));
+}
+
+.row {
+  position: relative;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--text-main) 4.5%, transparent);
+  transition: background 0.15s;
+}
+@media (hover: hover) {
+  .row:hover {
+    background: color-mix(in srgb, var(--text-main) 8%, transparent);
+  }
+}
+/* A row that opens from anywhere on it: its button under everything, what's over it letting clicks through — but the
+   controls (.live). */
+.hit {
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.row > *:not(.hit) {
+  position: relative;
+  pointer-events: none;
+}
+.row .live,
+.row .live * {
+  pointer-events: auto;
+}
+
+/* Just scanned, added or moved: lit up for a moment. */
+.litA {
+  animation: lit-a 2.6s ease;
+}
+.litB {
+  animation: lit-b 2.6s ease;
+}
+@keyframes lit-a {
+  0%,
+  60% {
+    background: color-mix(in srgb, var(--brand) 22%, var(--panel-bg));
+    box-shadow: 0 0 0 2px var(--brand);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+@keyframes lit-b {
+  0%,
+  60% {
+    background: color-mix(in srgb, var(--brand) 22%, var(--panel-bg));
+    box-shadow: 0 0 0 2px var(--brand);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+/* A roll of edge tape, end on. */
+.reel {
+  position: relative;
+  flex: none;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.28);
+}
+.reel::before {
+  content: "";
+  position: absolute;
+  inset: 8%;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+.reel::after {
+  content: "";
+  position: absolute;
+  inset: 32%;
+  border-radius: 999px;
+  background: var(--panel-bg);
+  border: 1px solid rgba(15, 23, 42, 0.28);
+}
+
+/* A slot on a rack: its code and how many, then its colour and name. */
+.slot {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 64px;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 6px 7px;
+  border-radius: 11px;
+  border: 1px solid color-mix(in srgb, var(--text-main) 9%, transparent);
+  background: color-mix(in srgb, var(--panel-bg) 78%, transparent);
+  transition: opacity 0.2s, transform 0.2s, box-shadow 0.2s;
+}
+@media (hover: hover) {
+  .slot:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 5px 12px rgba(15, 23, 42, 0.14);
+  }
+}
+.slotEmpty {
+  align-items: center;
+  justify-content: center;
+  border: 1.5px dashed color-mix(in srgb, var(--text-main) 20%, transparent);
+  background: none;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+/* Tape that can be dragged to another slot. (Held on a touch screen: no text picked out, no menu of the phone's.) */
+.slotGrab {
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.slotGrab:active {
+  cursor: grabbing;
+}
+.slotLow {
+  box-shadow: 0 0 0 2px #e8a838 !important;
+}
+.slotShort {
+  box-shadow: 0 0 0 2px #dc2626 !important;
+}
+.slotDim {
+  opacity: 0.22;
+}
+.slotFound {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 3px var(--brand), 0 8px 18px rgba(0, 122, 255, 0.28) !important;
+}
+/* Being carried (its place kept), and where it would go. */
+.slotLifted {
+  opacity: 0.3;
+}
+.slotOver {
+  opacity: 1;
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 14%, var(--panel-bg));
+  color: var(--brand-strong);
+  box-shadow: 0 0 0 2px var(--brand) !important;
+}
+
+/* The camera's frame, and the line running down it. */
+.aim {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(62%, 240px);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 18px;
+  box-shadow: 0 0 0 2000px rgba(0, 0, 0, 0.32);
+  pointer-events: none;
+}
+.aim i {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border: 4px solid #fff;
+  transition: border-color 0.15s;
+}
+.aim i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; border-top-left-radius: 16px; }
+.aim i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; border-top-right-radius: 16px; }
+.aim i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; border-bottom-left-radius: 16px; }
+.aim i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; border-bottom-right-radius: 16px; }
+.aim u {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 50%;
+  height: 2px;
+  background: #ff5a4f;
+  box-shadow: 0 0 8px #ff5a4f;
+  animation: sweep 1.8s ease-in-out infinite alternate;
+}
+.aimHit i {
+  border-color: #4ade80;
+}
+.aimHit u {
+  background: #4ade80;
+  box-shadow: 0 0 10px #4ade80;
+}
+@keyframes sweep {
+  from { top: 12%; }
+  to { top: 86%; }
+}
+
+/* A sticker, as it prints. */
+.sticker {
+  overflow: hidden;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14), 0 6px 18px rgba(15, 23, 42, 0.1);
+}
+.sticker svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .litA,
+  .litB,
+  .aim u {
+    animation: none;
+  }
+  .slot,
+  .row {
+    transition: none;
+  }
+}
+
+/* The whole page, opened from its own home-screen icon: the flat pages' colour (lib/flat-page.ts). */
+.ownApp {
+  background: #f5f7fa;
+}
+:global(html[data-theme="dark"]) .ownApp {
+  background: #0b0d12;
+}

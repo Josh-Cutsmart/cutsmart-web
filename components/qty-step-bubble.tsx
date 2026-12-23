@@ -21,6 +21,9 @@ export function QtyStepBubble({
   mutedColor,
   label,
   disabled = false,
+  stepBy = 1,
+  decimals = false,
+  shownAs,
   onChange,
   onCommit,
 }: {
@@ -32,6 +35,10 @@ export function QtyStepBubble({
   mutedColor: string;
   label: string;
   disabled?: boolean;
+  // How much a − or + is, whether it can be part of one (2.25), and how it's written while it's shut ("2¼").
+  stepBy?: number;
+  decimals?: boolean;
+  shownAs?: string;
   // As it's typed or stepped (not saved yet) — and kept (saved: as it's left, changed).
   onChange: (value: string) => void;
   onCommit: (value: string) => void;
@@ -53,12 +60,14 @@ export function QtyStepBubble({
   const numberWidth = Math.max(2, shown.length) * 7 + 6;
   const stepAt = Math.round(numberWidth / 2) + 13;
   const openWidth = 2 * (stepAt + 12 + 3) + 2;
-  const closedWidth = Math.max(28, shown.length * 7 + 16);
+  const shutText = shownAs ?? shown;
+  const closedWidth = Math.max(28, shutText.length * 7 + 16);
   const moves = `${MOVES} ${open ? OPENS : CLOSES}`;
 
   // (A step: shown straight away, saved as it's left.)
   const step = (by: number) => {
-    const next = String(Math.max(0, (Number.parseInt(value, 10) || 0) + by));
+    const now = decimals ? Number.parseFloat(value) : Number.parseInt(value, 10);
+    const next = String(Math.max(0, Math.round(((now || 0) + by * stepBy) * 100) / 100));
     onChange(next);
     inputRef.current?.focus({ preventScroll: true });
   };
@@ -92,8 +101,8 @@ export function QtyStepBubble({
         pointerEvents: open ? "auto" : "none",
         transform: `translate(calc(-50% + ${open ? Math.sign(by) * stepAt : 0}px), -50%) scale(${open ? 1 : 0.3})`,
       })}
-      title={by < 0 ? "1 less" : "1 more"}
-      aria-label={by < 0 ? "1 less" : "1 more"}
+      title={by < 0 ? `${stepBy} less` : `${stepBy} more`}
+      aria-label={by < 0 ? `${stepBy} less` : `${stepBy} more`}
     >
       {by < 0 ? <Minus size={12} strokeWidth={2.8} /> : <Plus size={14} strokeWidth={2.8} />}
     </button>
@@ -136,11 +145,11 @@ export function QtyStepBubble({
         {open ? (
           <input
             ref={inputRef}
-            inputMode="numeric"
+            inputMode={decimals ? "decimal" : "numeric"}
             aria-label={label}
             value={value}
             placeholder="0"
-            onChange={(e) => onChange(e.target.value.replace(/\D+/g, "").slice(0, 5))}
+            onChange={(e) => onChange(e.target.value.replace(decimals ? /[^\d.]+/g : /\D+/g, "").slice(0, decimals ? 6 : 5))}
             onBlur={keep}
             className="absolute left-1/2 top-1/2 h-6 -translate-x-1/2 -translate-y-1/2 bg-transparent p-0 text-center font-semibold leading-none outline-none"
             style={{ width: numberWidth, fontSize: 13 }}
@@ -153,11 +162,11 @@ export function QtyStepBubble({
               startRef.current = value;
               setOpen(true);
             }}
-            aria-label={`${label}: ${shown}`}
+            aria-label={`${label}: ${shutText}`}
             title={disabled ? undefined : "Click to change"}
             className="absolute inset-0 flex items-center justify-center rounded-full font-semibold leading-none disabled:cursor-default"
           >
-            {shown}
+            {shutText}
           </button>
         )}
       </span>

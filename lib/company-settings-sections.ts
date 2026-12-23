@@ -2,11 +2,11 @@
 // (plus key individual settings) and the section it's on. Used by the Company Settings page
 // (app/(staff)/(app)/company-settings/page.tsx) and the app's global search (components/global-search.tsx).
 import type React from "react";
-import { Building2, CalendarDays, CircleDollarSign, CreditCard, DatabaseBackup, Hammer, HardHat, Inbox, Layers3, LayoutDashboard, Link2, Package2, Users, Wrench, Zap } from "lucide-react";
+import { Boxes, Building2, CalendarDays, CircleDollarSign, CreditCard, DatabaseBackup, Hammer, HardHat, Inbox, Layers3, LayoutDashboard, Link2, Package2, Users, Wrench, Zap } from "lucide-react";
 
 export type SettingsSection =
   | "company" | "dashboard" | "smalljobs" | "calendar" | "automations" | "leads" | "sales" | "production" | "nesting" | "materials"
-  | "hardware" | "staff" | "integrations" | "backup" | "billing";
+  | "hardware" | "stock" | "staff" | "integrations" | "backup" | "billing";
 
 export const SETTINGS_SECTIONS: Array<{
   key: SettingsSection;
@@ -31,6 +31,8 @@ export const SETTINGS_SECTIONS: Array<{
   { key: "nesting", label: "Machining", group: "Workshop", icon: Layers3, description: "Your machines, their settings, servicing and nesting rules." },
   { key: "materials", label: "Materials & Boards", group: "Workshop", icon: Package2, description: "Sheet thicknesses, finishes, sizes and remembered board colours." },
   { key: "hardware", label: "Hardware", group: "Workshop", icon: HardHat, description: "Hardware brands with their drawers, hinges and other parts." },
+  // Same icon as the sidebar's Stock item.
+  { key: "stock", label: "Stock", group: "Workshop", icon: Boxes, description: "What you keep, your edge tape racks, colours, stickers and how stock's taken." },
   { key: "staff", label: "Staff & Permissions", group: "Team & Data", icon: Users, description: "Who's in your company, their roles and what each role can do." },
   { key: "integrations", label: "Integrations", group: "Team & Data", icon: Link2, description: "Connect outside tools to CutSmart." },
   { key: "backup", label: "Backup & Output", group: "Team & Data", icon: DatabaseBackup, description: "Download a backup of everything, and get reminded to." },
@@ -81,6 +83,13 @@ export const SETTINGS_SEARCH_INDEX: Array<{ section: SettingsSection; label: str
   { section: "materials", card: "Board colour memory", label: "Board colour memory", keywords: "edging" },
   { section: "hardware", card: "Hardware brands", label: "Hardware brands", keywords: "drawers hinges" },
   { section: "hardware", card: "Hardware brands", label: "Copy for cart format", keywords: "ordering order quick order blum cart id number item number quantity placeholders paste" },
+  { section: "stock", card: "Categories", label: "Stock categories", keywords: "boards edge tape hardware misc offcuts letters codes bin shelf rack" },
+  { section: "stock", card: "Edge tape racks", label: "Edge tape racks", keywords: "rack rows across down slots a1 letters numbers" },
+  { section: "stock", card: "Taking and scanning", label: "Take stock automatically", keywords: "status scan sticker take add count" },
+  { section: "stock", card: "Edge tape", label: "Edge tape widths", keywords: "22 28 35 44 mm width metres order lots" },
+  { section: "stock", card: "New stock", label: "Keep at least", keywords: "minimum low stock thickness defaults" },
+  { section: "stock", card: "Stickers", label: "Stock stickers", keywords: "label size qr code print names" },
+  { section: "stock", card: "Colours", label: "Stock colours", keywords: "colour photo image hex board edge tape swatch" },
   { section: "staff", card: "Staff", label: "Staff", keywords: "invite members" },
   { section: "staff", card: "Roles", label: "Roles & permissions" },
   { section: "staff", card: "Audit log", label: "Audit log", keywords: "roles permissions changes history who changed" },

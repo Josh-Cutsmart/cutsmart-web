@@ -24,7 +24,7 @@ import { getBlob, ref as storageRef } from "firebase/storage";
 import { PROJECT_COLLECTIONS } from "@/lib/company-backup-parts";
 import { ORDER_LIST_FIELD } from "@/lib/firestore-data";
 
-export type BackupSectionKey = "settings" | "contacts" | "leads" | "calendar" | "projects" | "archive" | "reports" | "files";
+export type BackupSectionKey = "settings" | "contacts" | "leads" | "calendar" | "projects" | "archive" | "stock" | "reports" | "files";
 export type BackupSelections = Record<BackupSectionKey, boolean>;
 
 export const BACKUP_SECTIONS: ReadonlyArray<{ key: BackupSectionKey; label: string; description: string }> = [
@@ -38,6 +38,7 @@ export const BACKUP_SECTIONS: ReadonlyArray<{ key: BackupSectionKey; label: stri
     description: "A folder each: its details, Initial Measure, Materials, Quote, Specifications, Upgrades, cutlist, order, checklists and drawing.",
   },
   { key: "archive", label: "Archived projects", description: "Archived projects, in the same folders as the rest." },
+  { key: "stock", label: "Stock", description: "Everything in stock and every change to it — in full, and as spreadsheets." },
   { key: "reports", label: "Reports", description: "The completed-projects record and each year's figures." },
   {
     key: "files",
@@ -53,6 +54,7 @@ export const DEFAULT_BACKUP_SELECTIONS: BackupSelections = {
   calendar: true,
   projects: true,
   archive: true,
+  stock: true,
   reports: true,
   files: true,
 };
@@ -218,6 +220,8 @@ function toCsv(rows: Array<Record<string, unknown>>, first: string[] = []): stri
 
 const CUTLIST_COLUMNS = ["room", "partType", "name", "board", "height", "width", "depth", "quantity", "clashing", "information", "grain", "grainValue"];
 const PERSON_COLUMNS = ["name", "firstName", "lastName", "displayName", "email", "phone", "mobile", "address", "status", "category", "source", "message", "createdAtIso", "id"];
+const STOCK_COLUMNS = ["category", "code", "name", "thickness", "finish", "sheetSize", "tapeThickness", "tapeWidth", "brand", "pack", "qty", "min", "onTheWay", "supplier", "orderCode", "id"];
+const STOCK_HISTORY_COLUMNS = ["at", "who", "what", "by", "unit", "code", "name", "why", "itemId", "id"];
 const EVENT_COLUMNS = ["title", "startMs", "endMs", "allDay", "projectName", "location", "notes", "categoryId", "id"];
 
 const json = (value: unknown) => JSON.stringify(value, null, 2);
@@ -356,6 +360,32 @@ export async function buildCompanyBackup(
       await writeProject(await from.project(project.id), folder, project, put, queueFiles);
     }
     report("Projects", included.length, included.length);
+  }
+
+  if (selections.stock) {
+    report("Stock");
+    const kept = await from.rows("stock");
+    const items = kept.flatMap((row) =>
+      Object.entries((row.data.items && typeof row.data.items === "object" ? row.data.items : {}) as Record<string, Record<string, unknown>>).map(([id, item]) => ({
+        id,
+        category: row.id,
+        ...item,
+      })),
+    );
+    counts.stock = items.length;
+    put(["Stock"], "stock.json", json(items));
+    // (The photos its colours are from.)
+    queueFiles(["Stock", "Colours"], items);
+    const stockCsv = toCsv(items, STOCK_COLUMNS);
+    if (stockCsv) put(["Stock"], "stock.csv", stockCsv);
+    const jobs = await from.rows("stockJobs");
+    put(["Stock"], "jobs.json", json(jobs.map((row) => ({ id: row.id, ...row.data }))));
+    const changes = (await from.rows("stockHistory"))
+      .map((row): Record<string, unknown> => ({ id: row.id, ...row.data, at: new Date(Number(row.data.atMs) || 0).toISOString() }))
+      .sort((a, b) => (Number(b.atMs) || 0) - (Number(a.atMs) || 0));
+    put(["Stock"], "history.json", json(changes));
+    const historyCsv = toCsv(changes, STOCK_HISTORY_COLUMNS);
+    if (historyCsv) put(["Stock"], "history.csv", historyCsv);
   }
 
   if (selections.reports) {
@@ -510,6 +540,7 @@ function readMe(
     selections.calendar ? `  Calendar - ${n("events", "event", "events")}` : null,
     selections.projects ? `  Projects - ${n("projects", "project", "projects")}, and ${n("smallJobs", "small job", "small jobs")} (Small Jobs)` : null,
     selections.archive ? `  Archive - ${n("archived", "archived project", "archived projects")}` : null,
+    selections.stock ? `  Stock - ${n("stock", "line", "lines")}, and every change` : null,
     selections.reports ? "  Reports - the completed-projects record and each year's figures" : null,
     selections.files ? `  Photos and files - ${n("files", "file", "files")}, beside what each belongs to` : null,
     missedFiles ? `  (${missedFiles} couldn't be downloaded - see "Photos and files not downloaded.txt")` : null,

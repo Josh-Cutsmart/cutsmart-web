@@ -309,6 +309,26 @@ service cloud.firestore {
         }
       }
 
+      // Stock (lib/stock.ts): what's kept (a doc for each category), what each job needs and what's been taken for it, and
+      // every change — added to, never edited or deleted. Who can see and change it is the role's stock.view / stock.edit
+      // permissions, in the app; here it's the same company-member access as the company's other shared data (a job takes
+      // its own stock as whoever's moving it moves it).
+      match /stock/{docId} {
+        allow read: if isCompanyMember(companyId);
+        allow create, update: if canWriteCompany(companyId);
+        allow delete: if false;
+      }
+      match /stockJobs/{projectId} {
+        allow read: if isCompanyMember(companyId);
+        allow create, update: if canWriteCompany(companyId);
+        allow delete: if false;
+      }
+      match /stockHistory/{changeId} {
+        allow read: if isCompanyMember(companyId);
+        allow create: if canWriteCompany(companyId);
+        allow update, delete: if false;
+      }
+
       // Column automations' log (Company Settings › Automations): added to as they run, never changed.
       match /automationRuns/{runId} {
         allow read: if isCompanyMember(companyId);

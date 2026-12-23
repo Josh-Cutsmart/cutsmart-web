@@ -250,6 +250,7 @@ import { KitchenDrawing, type KitchenFront, type KitchenUnit } from "@/component
 import { CabinetDrawing, cabinetPartMenuItems, type CabinetDrawingPartType, type CabinetPartHandlers } from "@/components/cabinet-drawing";
 import { CellWarningBubble } from "@/components/cell-warning-bubble";
 import { SlideOpen } from "@/components/slide-open";
+import { JobStockNeeds, type JobNeeds } from "@/components/stock/job-stock-needs";
 import { BarOutOfButton } from "@/components/bar-out-of-button";
 import {
   CABINET_PANEL_SIDE_LABELS,
@@ -48715,6 +48716,72 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
   })();
   const orderMiscQtyTotal = orderMiscLines.reduce((sum, line) => sum + (Number(line.qty) || 0), 0);
 
+  // What this job needs from the company's stock (the Stock page's Jobs): what's on its order here — the boards' sheets,
+  // the edge tape's metres, and the hardware by its ID numbers (each part of an item that comes in parts on its own).
+  // Not until it's all loaded, nor for a job that's finished. Boards only where their sheets are worked out.
+  const jobStockNeedsOf = (): JobNeeds | null => {
+    if (!project || !companyDocLoaded || productionCutlistState.status !== "ready" || isProjectArchived(project)) return null;
+    if (completedStatusMatcher(companyDoc?.projectStatuses)(project.statusLabel)) return null;
+    const metres = (value: unknown) => Math.max(0, Number.parseFloat(String(value ?? "").replace(/,/g, ".")) || 0);
+    const tape: NonNullable<JobNeeds["tape"]> = [];
+    for (const row of productionForm.boardTypes) {
+      const qty = metres(requiredEdgetapeByBoardRowId[row.id]);
+      if (!qty || !row.colour.trim()) continue;
+      const edging = row.edging.trim();
+      const other = edging && edging !== "Matching" ? edgeTapeForManualColour(edging) : undefined;
+      if (other) tape.push({ kind: "tape", name: other.name, qty, tapeThickness: String(other.thicknessMm || ""), tapeWidth: String(other.widthMm || "") });
+      else tape.push({ kind: "tape", name: edging && edging !== "Matching" ? edging : boardDisplayLabel(row.colour), qty, forThickness: row.thickness });
+    }
+    for (const line of edgeTapeOrderTotals) {
+      tape.push({ kind: "tape", name: line.name, qty: metres(line.total), tapeThickness: String(line.thicknessMm || ""), tapeWidth: String(line.widthMm || "") });
+    }
+    for (const entry of manualEdgeTapes) {
+      const known = edgeTapeForManualColour(entry.colour);
+      tape.push({
+        kind: "tape",
+        name: known?.name || entry.colour,
+        qty: metres(entry.metres),
+        tapeThickness: String(known?.thicknessMm || ""),
+        tapeWidth: String(known?.widthMm || ""),
+      });
+    }
+    const hardware: NonNullable<JobNeeds["hardware"]> = [];
+    const addHardware = (name: string, brand: string, qty: number, codes: ReturnType<typeof orderLineCodes>) => {
+      if (!codes.length) hardware.push({ kind: "hardware", name, brand, qty });
+      for (const item of codes) if (item.on) hardware.push({ kind: "hardware", name: item.name ? `${name} (${item.name})` : name, brand, code: item.code, qty });
+    };
+    for (const group of orderDrawerGroupedRows) {
+      if (group.backHeight === "-" || group.drawerType === "Unassigned") continue;
+      const name = `${group.drawerType} ${group.backHeight} ${group.hardwareLength}${group.weight ? ` ${group.weight}kg` : ""}${group.pushToOpen ? " push to open" : ""}`;
+      addHardware(name, group.hardware, group.total, orderLineCodes(`drawer:${group.key}`, orderDrawerItemNumber(group)));
+    }
+    for (const [kind, rows] of [["hinge", orderHingeRows], ["other", orderOtherRows]] as const) {
+      for (const line of rows) {
+        if (line.name.trim()) addHardware(line.name.trim(), orderHardwareName, Number(line.qty) || 0, orderLineCodes(`${kind}:${line.id}`, hardwareItemNumber(orderSelectedHardwareRow, kind, line.name)));
+      }
+    }
+    for (const line of orderMiscLines) hardware.push({ kind: "misc", name: line.name.trim(), notes: line.notes.trim(), qty: Number(line.qty) || 0 });
+    return {
+      tape,
+      hardware,
+      ...(shouldComputeNesting
+        ? {
+            boards: productionForm.boardTypes
+              .filter((row) => row.colour.trim())
+              .map((row) => ({
+                kind: "boards" as const,
+                name: boardDisplayLabel(row.colour),
+                thickness: row.thickness,
+                finish: row.finish,
+                sheetSize: row.sheetSize || boardSizeFor(row.colour),
+                qty: Math.max(0, requiredSheetCountByBoardRowId[row.id] ?? 0),
+              })),
+          }
+        : {}),
+    };
+  };
+  const jobStockNeeds = project?.companyId ? <JobStockNeeds key={project.id} companyId={project.companyId} projectId={project.id} needsOf={jobStockNeedsOf} /> : null;
+
   const startInitialCellEdit = (row: CutlistRow, key: CutlistEditableField) => {
     // (A Custom row's Height, Width and banding: its shape's — changed in the shape editor, as Production's.)
     if ((key === "height" || key === "width" || key === "clashing") && cutlistRowShape(row)) return;
@@ -54678,6 +54745,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     return (
       <ProtectedRoute>
         {renderSaveStatusPill()}
+        {jobStockNeeds}
         <div className="flex h-[100svh] min-h-0 flex-col overflow-hidden bg-[var(--bg-app)]">
           {/* data-app-top-bar/-content: this fullscreen view has no GlobalAppTabsBar (chromeHidden
               pages unmount it entirely) but the app-shell's pulldown-nav gesture still runs here —
@@ -58803,6 +58871,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
       return (
         <ProtectedRoute>
           {renderSaveStatusPill()}
+          {jobStockNeeds}
           {/* (+ − × ÷ = over the keyboard while a Height / Width / Depth box is typed in.) */}
           <DimensionMathBar />
           <div
@@ -59231,6 +59300,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
     return (
       <ProtectedRoute>
         {renderSaveStatusPill()}
+        {jobStockNeeds}
         {/* (Over it: a row's right-click menu — the List's or the Entry's — and Edit piece's pop-up from it.) */}
         {renderCutlistRowMenu()}
         {renderEntryRowMenu()}
@@ -69395,6 +69465,7 @@ const cutlistListColumnStyle = (key: CutlistEditableField) => {
      so the sticky bars start flush with zero gap on load without touching any ancestor margin. */
   return (
         <div>
+          {jobStockNeeds}
           {/* Row 1 (project name/tags left, notifications/delete/status right) is its own sticky
               bar — sticks immediately, just under the fixed GlobalAppTabsBar: lg:top-12 where the
               window scrolls; top-0 below lg, where <main> scrolls and reaches up under the bar on this

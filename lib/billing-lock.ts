@@ -23,7 +23,7 @@ export function billingBlocks(path: string): boolean {
 
 // What the app keeps up by itself, not anything someone's done: who's in a cutlist (lib/use-cutlist-presence.ts) and the year's
 // totals.
-const KEPT_UP_BY_ITSELF = /^companies\/[^/]+\/(companyStats\/|jobs\/[^/]+\/cutlistData\/\w+Presence$)/;
+const KEPT_UP_BY_ITSELF = /^companies\/[^/]+\/(companyStats\/|stockJobs\/|stock\/summary$|jobs\/[^/]+\/cutlistData\/\w+Presence$)/;
 
 // Says why something wasn't saved (components/billing-notices.tsx shows it).
 export function sayBillingBlocked(path: string) {

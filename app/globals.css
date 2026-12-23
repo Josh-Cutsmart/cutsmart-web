@@ -937,6 +937,10 @@ body .drawer-toolbar-slim .cutsmart-quote-document-toolbar > .ck.ck-toolbar > .c
 [data-bottom-bar] {
   transition: opacity 180ms ease, visibility 0s linear 0s;
 }
+/* (A notice that has to be seen: just over it.) */
+body[data-undo-bar] [data-over-undo] {
+  bottom: calc(76px + env(safe-area-inset-bottom)) !important;
+}
 body[data-undo-bar] [data-bottom-bar] {
   opacity: 0 !important;
   visibility: hidden !important;

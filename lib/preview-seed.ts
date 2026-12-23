@@ -3,6 +3,7 @@ import { parseUpdateNotesText } from "@/lib/update-notes-utils";
 import { newLeadForm } from "@/lib/lead-forms";
 import { notificationText } from "@/lib/notification-messages";
 import { COMPANY_BACKUP_NOTIFICATION_TYPE } from "@/lib/company-backup-schedule";
+import { PREVIEW_HARDWARE, previewOrderSettings, previewStock } from "@/lib/preview-stock";
 
 // The made-up company CutSmart Preview opens on (lib/preview-mode.ts): a joinery with a team, jobs at
 // every stage, cutlists, a week in the calendar, contacts, leads and notifications. Written into the
@@ -49,6 +50,8 @@ const ALL_PERMISSIONS = {
   "production.view": true,
   "production.edit": true,
   "production.key": true,
+  "stock.view": true,
+  "stock.edit": true,
   "staff.add": true,
   "staff.remove": true,
   "staff.change.role": true,
@@ -76,6 +79,8 @@ const ROLES = [
       "projects.view.others": true,
       "production.view": true,
       "production.edit": true,
+      "stock.view": true,
+      "stock.edit": true,
       "clients.view": true,
       "leads.view": true,
     },
@@ -697,6 +702,8 @@ export async function seedPreviewDatabase(db: Firestore): Promise<void> {
     salesAllowReopenForEditing: true,
     salesMinusOffQuoteTotal: false,
     integrations: { zapierLeads: { enabled: false } },
+    hardwareSettings: [PREVIEW_HARDWARE],
+    stockSettings: { takeAt: { status: "Production", subStage: "Installs" }, racks: { list: [{ id: "rack1", name: "", rows: 4, columns: 8 }], letters: "down", next: "letters" } },
     createdAtIso: iso(monthStartMs),
     updatedAtIso: iso(nowMs),
   });
@@ -805,6 +812,7 @@ export async function seedPreviewDatabase(db: Firestore): Promise<void> {
         standardHandles: true,
         wrapOverHandles: false,
         topScribers: false,
+        ...previewOrderSettings(job.id),
       },
       sales: {
         rooms: salesRooms(job),
@@ -861,6 +869,9 @@ export async function seedPreviewDatabase(db: Firestore): Promise<void> {
       history: [history],
     });
   });
+
+  // Its stock (lib/preview-stock.ts): what's kept, what the jobs on the go need, and the last few changes.
+  for (const [path, data] of previewStock(nowMs, { you: TEAM[0], mere: TEAM[1], liam: TEAM[2], sophie: TEAM[3] })) put(`${company}/${path}`, data);
 
   const otherContacts = [
     { id: "prv_contact_supplier", name: "Timber & Board Supplies", email: "orders@example.com", phone: "07 555 0190", category: "Supplier", notes: "Board orders by 2pm for next-day delivery." },

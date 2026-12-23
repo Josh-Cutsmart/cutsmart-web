@@ -14,13 +14,16 @@ import { isPreviewMode } from "@/lib/preview-mode";
 // components/undo-bar.tsx): while it shows, the other bars along the bottom of the screen step aside for it (body
 // data-undo-bar — app/globals.css), it in their place; any other notice is one of those (data-bottom-bar). While the
 // mouse is over it, it stays (its time paused — carrying on from there, or 1.5s at least, as the mouse leaves).
+// `overUndo`: shown just over the Undo bar while that's there, rather than stepping aside for it — for one that says why
+// something wasn't done, straight after something else was.
 // `onHidden`: as it goes (its time up, closed, or its action pressed) — not when show() swaps in another.
 export function useFloatingNotice({
   durationMs = 4000,
   tone = "glass",
   takesBottom = false,
+  overUndo = false,
   onHidden,
-}: { durationMs?: number; tone?: "glass" | "yellow"; takesBottom?: boolean; onHidden?: () => void } = {}) {
+}: { durationMs?: number; tone?: "glass" | "yellow"; takesBottom?: boolean; overUndo?: boolean; onHidden?: () => void } = {}) {
   const [notice, setNotice] = useState<{
     text: string;
     icon: ReactNode;
@@ -88,7 +91,8 @@ export function useFloatingNotice({
     notice && typeof document !== "undefined"
       ? createPortal(
           <div
-            data-bottom-bar={takesBottom ? undefined : ""}
+            data-bottom-bar={takesBottom || overUndo ? undefined : ""}
+            data-over-undo={overUndo ? "" : undefined}
             // (The Undo bar over everything — any pop-up too, a phone's whole-screen ones included: what it undoes can be in one.)
             className={`pointer-events-none fixed inset-x-0 flex justify-center px-4 ${takesBottom ? "z-[2147483647]" : "z-[1800]"}`}
             // (In the CutSmart Preview, above its own bar along the bottom — but the Undo bar, which takes its place.)

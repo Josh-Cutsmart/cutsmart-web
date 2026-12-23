@@ -623,12 +623,14 @@ export function useGlassPrompt() {
 
 // A glass replacement for window.confirm(), for taking something away: `const confirmRemove = useGlassConfirm();` then
 // `if (await confirmRemove.ask({ title, message, confirmLabel }, event)) …` and render `{confirmRemove.element}`. Rounded
-// glass buttons — Cancel, and the confirm in red.
+// glass buttons — Cancel (or `cancelLabel`), and the confirm in red (or blue, `tone` "brand", when nothing's being lost).
 export function useGlassConfirm() {
   const [request, setRequest] = useState<{
     title: string;
     message: ReactNode;
     confirmLabel?: string;
+    cancelLabel?: string;
+    tone?: "danger" | "brand";
     resolve: (ok: boolean) => void;
   } | null>(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -638,7 +640,7 @@ export function useGlassConfirm() {
   const shouldRender = useGlassModalPopOrigin(isOpen, origin, panelRef, undefined, originElRef);
 
   const ask = useCallback(
-    (options: { title: string; message: ReactNode; confirmLabel?: string }, event?: React.MouseEvent<HTMLElement>) =>
+    (options: { title: string; message: ReactNode; confirmLabel?: string; cancelLabel?: string; tone?: "danger" | "brand" }, event?: React.MouseEvent<HTMLElement>) =>
       new Promise<boolean>((resolve) => {
         if (event) {
           originElRef.current = event.currentTarget;
@@ -676,14 +678,14 @@ export function useGlassConfirm() {
                     className="glass-shine glass-shine-neutral h-9 rounded-full border px-5 text-[12.5px] font-medium"
                     style={{ color: "var(--text-main)" }}
                   >
-                    Cancel
+                    {request.cancelLabel || "Cancel"}
                   </button>
                   <button
                     type="button"
                     autoFocus
                     onClick={() => finish(true)}
                     className="glass-shine h-9 rounded-full border px-5 text-[12.5px] font-medium text-white transition hover:brightness-105"
-                    style={glassShineStyle("var(--danger)")}
+                    style={glassShineStyle(request.tone === "brand" ? "var(--brand)" : "var(--danger)")}
                   >
                     {request.confirmLabel || "Remove"}
                   </button>

@@ -127,6 +127,7 @@ export function CompanyBackupModal() {
         selections.contacts ? plural(c.contacts ?? 0, "contact", "contacts") : "",
         selections.leads ? plural(c.leads ?? 0, "lead", "leads") : "",
         selections.calendar ? plural(c.events ?? 0, "event", "events") : "",
+        selections.stock && c.stock ? plural(c.stock, "stock line", "stock lines") : "",
         selections.files && c.files ? plural(c.files, "photo or file", "photos and files") : "",
       ].filter(Boolean);
       const missed = result.missedFiles ? ` ${plural(result.missedFiles, "file", "files")} couldn't be downloaded — they're listed in it.` : "";
