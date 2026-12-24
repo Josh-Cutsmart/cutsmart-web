@@ -22,10 +22,11 @@ const GIVE_UP_MS = 4000;
 const FRAME_SHARE = 0.62;
 const FRAME_MOST_PX = 240;
 
-// How big things are on the picture: what's on screen of it (it fills its box, its edges cut off) and the frame.
+// How big things are on the picture: what's on screen of it (it fills its box, its edges cut off — more of them when it's
+// shown bigger, data-closer: lib/scan-zoom.ts) and the frame.
 function viewOf(video: HTMLVideoElement) {
   const { videoWidth: vw, videoHeight: vh, clientWidth: cw, clientHeight: ch } = video;
-  const scale = Math.max(cw / vw, ch / vh) || 1;
+  const scale = Math.max(cw / vw, ch / vh) * (Number(video.dataset.closer) || 1) || 1;
   return { vw, vh, seenW: Math.min(vw, cw / scale || vw), seenH: Math.min(vh, ch / scale || vh), frame: Math.min(cw * FRAME_SHARE, FRAME_MOST_PX) / scale || Math.min(vw, vh) / 2 };
 }
 

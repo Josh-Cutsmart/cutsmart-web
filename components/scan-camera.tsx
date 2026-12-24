@@ -4,12 +4,15 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Camera, Flashlight } from "lucide-react";
 import styles from "@/components/scan-camera.module.css";
 import { makeScanReader, type ScanReader } from "@/lib/scan-reader";
+import { PICTURE, setLight as setCameraLight, zoomIn } from "@/lib/scan-zoom";
 
 // A phone's camera, looking for a QR code (lib/scan-reader.ts reads them): Stock's Scan pop-up, and the Scan page. Each
 // code's told once, until it's been looked away from.
 
 const EVERY_MS = 120;
 const SAME_AGAIN_MS = 2200;
+// Nothing read for this long: what to try.
+const SLOW_MS = 5000;
 
 // Whether the app's on screen: a phone cuts the camera off when it isn't, so it's let go, and started again on coming back.
 const onVisibility = (changed: () => void) => {
@@ -41,6 +44,9 @@ export function ScanCamera({ active, full = false, held = false, canType = true,
   const [problem, setProblem] = useState<Problem>("");
   const [hit, setHit] = useState(false);
   const [light, setLight] = useState<"none" | "off" | "on">("none");
+  // How much bigger its picture's shown, when the camera can't zoom in itself.
+  const [closer, setCloser] = useState(1);
+  const [slow, setSlow] = useState(false);
 
   useEffect(() => {
     if (!active || !shown) return;
@@ -50,6 +56,7 @@ export function ScanCamera({ active, full = false, held = false, canType = true,
     let timer = 0;
     let hitTimer = 0;
     let last = { text: "", atMs: 0 };
+    let readAtMs = 0;
     const stop = () => {
       stopped = true;
       window.clearTimeout(timer);
@@ -64,8 +71,7 @@ export function ScanCamera({ active, full = false, held = false, canType = true,
           setProblem("none");
           return;
         }
-        // (In detail: a part label's code is small, with a lot in it.)
-        const got = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+        const got = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: "environment" }, ...PICTURE } });
         stream = got;
         const video = videoRef.current;
         if (stopped || !video) {
@@ -79,17 +85,22 @@ export function ScanCamera({ active, full = false, held = false, canType = true,
         const abilities = track?.getCapabilities?.() as { torch?: boolean } | undefined;
         setLight(abilities?.torch ? "off" : "none");
         setProblem("");
-        const readerNow = await makeScanReader();
+        setSlow(false);
+        const [readerNow, bigger] = await Promise.all([makeScanReader(), track ? zoomIn(track).catch(() => 1) : 1]);
         if (stopped) {
           readerNow.stop();
           return;
         }
         reader = readerNow;
+        setCloser(bigger);
+        readAtMs = Date.now();
         const look = async () => {
           if (stopped) return;
           const text = video.readyState >= 2 && !heldRef.current ? await readerNow.read(video).catch(() => "") : "";
           if (stopped) return;
           const now = Date.now();
+          if (text || heldRef.current) readAtMs = now;
+          setSlow(now - readAtMs > SLOW_MS);
           if (text && !heldRef.current) {
             if (text !== last.text || now - last.atMs > SAME_AGAIN_MS) {
               setHit(true);
@@ -113,15 +124,12 @@ export function ScanCamera({ active, full = false, held = false, canType = true,
 
   const flipLight = () => {
     const next = light === "on" ? "off" : "on";
-    void trackRef.current
-      ?.applyConstraints({ advanced: [{ torch: next === "on" } as unknown as MediaTrackConstraintSet] })
-      .then(() => setLight(next))
-      .catch(() => setLight("none"));
+    if (trackRef.current) void setCameraLight(trackRef.current, next === "on").then((ok) => setLight(ok ? next : "none"));
   };
 
   return (
     <div className={full ? "absolute inset-0 overflow-hidden" : `relative w-full overflow-hidden rounded-[16px] ${problem ? "h-[150px]" : "h-[min(52svh,420px)]"}`} style={{ backgroundColor: "#101418" }}>
-      <video ref={videoRef} playsInline muted className="absolute inset-0 h-full w-full object-cover" />
+      <video ref={videoRef} playsInline muted data-closer={closer} className="absolute inset-0 h-full w-full object-cover" style={closer > 1 ? { transform: `scale(${closer})` } : undefined} />
       {problem ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center text-[13.5px] font-medium text-white">
           <Camera size={26} />
@@ -137,7 +145,7 @@ export function ScanCamera({ active, full = false, held = false, canType = true,
           <i />
           <i />
           <u />
-          {hint ? <b>{hint}</b> : null}
+          {slow && !held ? <b>Hold it a little further away</b> : hint ? <b>{hint}</b> : null}
         </span>
       )}
       {light !== "none" && !problem && !held ? (
